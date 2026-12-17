@@ -266,3 +266,60 @@ export const DII_MAS_SIGNATURE_COMPONENTS = Object.freeze({
   request: REQUEST_COMPONENTS,
   response: RESPONSE_COMPONENTS,
 });
+
+
+/**
+ * Transport-neutral MAS -> DII exchange orchestration.
+ *
+ * The injected send callback is responsible for using the approved mTLS
+ * transport and returning the authenticated peer identity supplied by that
+ * transport. This function signs the exact request bytes, sends them without
+ * rewriting them, and verifies the exact response bytes before returning.
+ * It owns no network client, endpoint path, retry policy, replay store or state.
+ */
+export async function sendSignedDiiRequest({
+  request,
+  rawBody,
+  keyId,
+  signer,
+  created,
+  expiresAfter,
+  send,
+  tenantContext,
+  validatePeerIdentity,
+  validateRequestTarget,
+  resolveTrustedKey,
+  verifySignature,
+  now,
+  clockSkew,
+  validateFreshness,
+}) {
+  if (typeof send !== 'function') {
+    fail('An explicitly configured DII transport callback is required.', 'MAS_DII_TRANSPORT_REQUIRED');
+  }
+  await signMasRequest({ request, rawBody, keyId, signer, created, expiresAfter });
+  const exchange = await send({ request, rawBody: new Uint8Array(rawBody) });
+  if (!exchange || !exchange.response || !(exchange.rawBody instanceof Uint8Array) || !exchange.peerIdentity) {
+    fail('DII transport must return a response, exact raw response bytes and authenticated peer identity.', 'MAS_DII_TRANSPORT_RESPONSE_INVALID');
+  }
+  const responseBody = new Uint8Array(exchange.rawBody);
+  const verification = await verifyDiiResponse({
+    response: exchange.response,
+    request,
+    rawBody: responseBody,
+    tenantContext,
+    peerIdentity: exchange.peerIdentity,
+    validatePeerIdentity,
+    validateRequestTarget,
+    resolveTrustedKey,
+    verifySignature,
+    now,
+    clockSkew,
+    validateFreshness,
+  });
+  return Object.freeze({
+    response: exchange.response,
+    rawBody: responseBody,
+    verification,
+  });
+}
