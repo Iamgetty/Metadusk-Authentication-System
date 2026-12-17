@@ -302,3 +302,12 @@ The DII canonicalization contract remains unresolved, so MAS must not implement 
 The DII feature branch now contains an isolated encoder for the proposed v0.2 typed/length-prefixed registration frame and a language-neutral baseline fixture. The same fixture is mirrored here at `docs/architecture/fixtures/dii-mas-registration-v0.2-baseline.json`.
 
 The fixture demonstrates deterministic field ordering and byte encoding only. Its status explicitly remains `candidate-framing-vector-only-normalization-unapproved`: it does not approve the field registry, email/display-name normalization, identifier syntax, Unicode policy or production MAC contract. MAS must not add runtime canonicalization or alter its v0.1 enrollment flow based on this single candidate vector. Once the full protocol is approved, both repositories must test against the same reviewed fixture set and include acceptance/rejection vectors, not only this baseline.
+
+
+## Candidate DII identifier-fingerprint framing (reference only)
+
+The DII branch now carries a candidate identifier fingerprint frame and a language-neutral fixture mirrored at `docs/architecture/fixtures/dii-identifier-fingerprint-v1-candidate.json`. The frame binds tenant ID, the DII schema identifier type (`email`, `phone`, `government_id`, or `provider_subject`), and the already-normalized identifier value using typed, length-prefixed UTF-8 fields and a DII-specific domain prefix.
+
+This fixture is **not a normative MAS registration protocol** and does not authorize MAS to normalize identifiers, compute DII fingerprints, or call DII KMS. MAS must not implement a local copy of the encoder. DII alone owns identifier normalization, fingerprint generation, the identifier-purpose KMS keyring, historical-key lookup and re-indexing. The candidate vectors are shared only to support review and cross-language compatibility discussion. Email/phone/government-ID/provider-subject normalization semantics remain explicitly unapproved.
+
+During DII key rotation, the DII state authority must generate lookup fingerprints for every retained logical identifier-key version using its own trusted keyring. MAS receives no DII key material, key ARNs, KMS permissions or MAC-generation responsibility.
