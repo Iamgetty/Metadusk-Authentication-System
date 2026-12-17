@@ -311,3 +311,42 @@ The DII branch now carries a candidate identifier fingerprint frame and a langua
 This fixture is **not a normative MAS registration protocol** and does not authorize MAS to normalize identifiers, compute DII fingerprints, or call DII KMS. MAS must not implement a local copy of the encoder. DII alone owns identifier normalization, fingerprint generation, the identifier-purpose KMS keyring, historical-key lookup and re-indexing. The candidate vectors are shared only to support review and cross-language compatibility discussion. Email/phone/government-ID/provider-subject normalization semantics remain explicitly unapproved.
 
 During DII key rotation, the DII state authority must generate lookup fingerprints for every retained logical identifier-key version using its own trusted keyring. MAS receives no DII key material, key ARNs, KMS permissions or MAC-generation responsibility.
+
+
+## 18. Proposed shared normalization contract for owner review — 2026-12-18
+
+**Status: proposal only; not approved or normative. No runtime or fixture changes are authorized by this section.**
+
+This proposal separates raw input, validated semantic value, and canonical bytes. The same reviewed rules and language-neutral vectors must be implemented by DII and consumed by MAS; MAS must not create a second identity-normalization authority. The existing v0.1 behavior remains unchanged.
+
+### Proposed field rules
+
+| Field | Raw-input handling | Proposed canonical value | Rationale / unresolved decision |
+|---|---|---|---|
+| tenantId, clientId, registrationRequestRef | Require ASCII strings matching a versioned, bounded identifier grammar; reject whitespace, controls and non-ASCII rather than silently repairing them. | Preserve exact bytes; case-sensitive and opaque. | Avoid Unicode/case collisions in authority scope. Exact grammar and byte limits must be agreed against existing issued IDs. |
+| email | Require a string; reject C0 controls, DEL and malformed Unicode. Apply edge trimming only. Parse local part and domain separately. | Preserve local-part case and bytes; convert domain to IDNA2008 A-label form and lowercase ASCII domain. Reject unsupported internationalized local parts until EAI behavior is specified. | Avoid assuming all mail systems treat local parts as case-insensitive. Confirm IDNA profile, trailing-dot handling, quoted local parts and compatibility with existing DII identities. |
+| displayName | Require valid Unicode scalar values; reject C0 controls and DEL; normalize to NFC; trim Unicode whitespace at edges; preserve internal whitespace and case. | NFC UTF-8, edge-trimmed; 1–100 Unicode scalar values and bounded UTF-8 bytes. | NFC makes canonically equivalent text deterministic without compatibility-folding. Confirm whether current UTF-16-unit limit is retained or replaced by scalar/byte limits. |
+| phone | Require explicit country/region context when input is not already international; never infer a default country from deployment/user locale. Parse using a pinned numbering-plan library/version. | E.164 digits with leading ; reject extensions in the identifier value or model them as a separate field. | Library/version and treatment of short codes, shared numbers and extensions need agreement. |
+| government_id | Require explicit issuing authority/jurisdiction and identifier type; reject missing issuer context. | Preserve issuer, jurisdiction, type and value as separate typed fields; preserve value exactly after only transport-level validation. No punctuation stripping, zero removal or case folding by default. | Issuer-specific normalization may be added only through a versioned issuer profile with collision analysis. |
+| provider_subject | Require explicit issuer/authority identifier plus subject; do not accept a delimiter-concatenated opaque string. | Encode issuer and subject as separate typed fields. Preserve subject exactly; issuer normalization follows a pinned URI/authority profile. | Prevent collisions across identity providers and avoid ambiguous delimiter parsing. |
+
+### Cross-cutting rules
+
+1. Validate Unicode scalar sequences before normalization or UTF-8 encoding; reject unpaired surrogates and malformed UTF-8.
+2. Reject prohibited controls before trimming. Trimming must never erase a prohibited control and turn an invalid input into a valid one.
+3. Define field limits in both semantic units (where relevant) and UTF-8 bytes. Enforce the 4096-byte canonical-frame ceiling before KMS calls.
+4. Pin Unicode, IDNA and phone-number metadata/library versions. A library upgrade that changes canonical output requires a protocol-version decision and migration analysis.
+5. Keep raw input, normalized semantic value and canonical bytes distinct in tests and documentation. Never log raw identifiers or canonical frames.
+6. Do not normalize government identifiers or provider subjects with generic lowercase, punctuation removal, Unicode compatibility folding or whitespace collapsing.
+7. The registration field registry must include every DII-idempotent attribute and authenticated tenant/client scope. Authentication secrets remain excluded.
+8. Identifier fingerprint framing must encode issuer/jurisdiction components explicitly where applicable; the current candidate three-field frame is insufficient for government IDs and provider subjects if those semantics are adopted.
+9. A normalization change that can merge previously distinct identifiers requires a collision report, dual-read/re-index strategy and separately approved migration. Do not rewrite existing identity records in place.
+10. v0.1 records and behavior must not be silently reinterpreted as v0.2.
+
+### Required shared review vectors
+
+For each field, fixtures should contain raw input, expected accept/reject result, normalized semantic components, UTF-8 byte lengths and canonical frame hex. Include email local-part/domain case variations, Unicode domain variants and IDNA edge cases; composed/decomposed display names and whitespace/control cases; phone inputs with and without explicit region; government IDs with issuer differences, leading zeroes and punctuation; provider subjects with same subject under different issuers; and tenant/client/reference case and non-ASCII cases.
+
+### Decisions still required
+
+The proposal needs explicit agreement on identifier grammar/limits, email syntax and IDNA profile, EAI support, display-name length units, pinned Unicode/phone library versions, government-ID issuer profile format, provider issuer URI rules, and whether these choices are compatible with existing identity records. Until then, retain the existing candidate encoders as isolated testable framing only; do not wire them into handlers or create normative vectors.
