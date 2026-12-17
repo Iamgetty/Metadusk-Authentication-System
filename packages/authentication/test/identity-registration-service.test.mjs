@@ -12,6 +12,8 @@ const at = '2026-12-18T12:00:00.000Z';
 function fixture({ registrationStatus = 'created', failDii = false } = {}) {
   const calls = { dii: [], reserve: [], complete: [], outbox: [], order: [] };
   const records = new Map();
+  let activeBindingVersion = 'test-mas-binding-v1';
+  const bindingVersionsUsed = [];
   const keyOf = key => key.tenantId + ':' + key.clientId + ':' + key.enrollmentRequestRef;
   const repository = {
     async reserveEnrollmentIntent(record) {
@@ -68,15 +70,19 @@ function fixture({ registrationStatus = 'created', failDii = false } = {}) {
     enrollmentIntentRepository: repository,
     createPasswordVerifier: async () => verifier,
     verifyPassword: async (password, storedVerifier) => password === 'correct-password' && storedVerifier === verifier,
-    createIdentityRequestBinding: async ({ tenantId, clientId, enrollmentRequestRef, identity }) => ({
-      keyVersion: 'test-mas-binding-v1',
-      mac: createHmac('sha256', 'test-only-not-production-key')
-        .update(JSON.stringify([tenantId, clientId, enrollmentRequestRef, identity]))
-        .digest('hex'),
-    }),
+    createIdentityRequestBinding: async ({ tenantId, clientId, enrollmentRequestRef, identity, version }) => {
+      const keyVersion = version ?? activeBindingVersion;
+      bindingVersionsUsed.push(keyVersion);
+      return {
+        keyVersion,
+        mac: createHmac('sha256', 'test-only-not-production-key')
+          .update(JSON.stringify([tenantId, clientId, enrollmentRequestRef, identity]))
+          .digest('hex'),
+      };
+    },
     clock: () => new Date(at),
   });
-  return { service, calls, records };
+  return { service, calls, records, setBindingVersion: value => { activeBindingVersion = value; }, bindingVersionsUsed };
 }
 
 const input = {
@@ -171,4 +177,16 @@ test('rejects malformed context and password payload before creating an intent',
   await assert.rejects(() => service.register({ ...input, password: 'x'.repeat(1025) }));
   assert.equal(calls.reserve.length, 0);
   assert.equal(calls.dii.length, 0);
+});
+
+test('same enrollment retries continue using the retained historical MAS binding key', async () => {
+  const { service, calls, setBindingVersion, bindingVersionsUsed } = fixture();
+  const first = await service.register(input);
+  setBindingVersion('test-mas-binding-v2');
+  const second = await service.register(input);
+  assert.equal(first.outcome, 'completed');
+  assert.equal(second.outcome, 'completed');
+  assert.ok(bindingVersionsUsed.includes('test-mas-binding-v2'));
+  assert.ok(bindingVersionsUsed.includes('test-mas-binding-v1'));
+  assert.equal(calls.complete.length, 1);
 });
