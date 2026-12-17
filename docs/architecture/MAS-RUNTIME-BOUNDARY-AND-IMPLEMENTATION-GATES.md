@@ -1,6 +1,6 @@
 # MAS runtime boundary and implementation gates
 
-**Status:** Architecture decision record — proposed, not approved for production.
+**Status:** Architecture decision record — owner-approved for implementation of the MAS–DII trusted channel; independent security review and all remaining launch gates are mandatory before production.
 **Applies to:** Metadusk Authentication System (MAS) and its integration with Metadusk Identity (DII).
 **Parent foundation:** MAS monorepo and credential-port work on PR #3.
 **Purpose:** Define the runtime components and the decisions that must be closed before authentication code is exposed to clients. This record deliberately does not select a database, cloud service, transport, endpoint path, token issuer value, cryptographic algorithm or token lifetime.
@@ -92,7 +92,11 @@ The decision must separately account for password verifiers, passkey/MFA secrets
 
 **Non-decisions:** This record does not select PostgreSQL, DynamoDB, Redis, a cloud vendor, a schema tool, a cache, a KMS/HSM product or a region. It does not authorize a DII-owned database. DII's optional customer-supplied storage plug-in is not an MAS persistence authority.
 
-## 6. Transport and protocol decision — intentionally unresolved
+## 6. Transport and protocol decision — trusted channel approved, remaining profile gates open
+
+The DII owner approved **layered mutual TLS plus RFC 9421 HTTP Message Signatures** for MAS–DII service-to-service calls on 2026-12-17. RFC 9530 `Content-Digest` is the required content-integrity field and must be recomputed against the exact received body bytes. TLS remains mandatory on every hop. This approval authorizes implementation and test work only; independent security review is required before production use.
+
+The concrete signature algorithm/key profile, service identity names, mTLS trust roots/certificate issuer, key custody/KMS/HSM, rotation/revocation, freshness/clock-skew parameters and actual proxy topology remain unresolved. No implementation may guess these values, provision keys/certificates or fall back to an unauthenticated channel. Use explicit injected signing/verification and peer-identity interfaces; an unconfigured interface must fail closed.
 
 Before implementation is exposed outside the repository, approve versioned contracts for:
 
@@ -118,7 +122,7 @@ Do not infer endpoint paths or token values from repository naming. Do not publi
 - Approve the DII–MAS ownership and subject-binding contract in both repositories.
 - Approve the authentication and authorization operation schemas.
 - Approve token profile, signing and key-rotation policy.
-- Approve service-to-service trust, freshness, timeout and replay semantics.
+- Implement the approved layered mTLS + RFC 9421/RFC 9530 channel and test service identity, audience, freshness, timeout, replay and response binding; close the remaining algorithm, PKI/key custody and topology decisions.
 - Complete abuse, account recovery, tenant-isolation and failure-mode threat models.
 
 ### Gate B — select persistence and key authorities
