@@ -1,6 +1,6 @@
 # MAS durable enrollment intent and DII registration recovery
 
-**Status:** Architecture proposal for review only. Not an approved implementation contract.  
+**Status:** Historical proposal; superseded by [MAS free-infrastructure architecture and DynamoDB decision](MAS-FREE-INFRASTRUCTURE-AND-DYNAMODB-DECISION.md). Retained for design history; do not treat its database non-selection as current.  
 **Date:** 2026-12-17  
 **Related:** MAS #12 credential repository documentation; DII #278 registration authority and state architecture; DII–MAS registration contract v0.1.
 
