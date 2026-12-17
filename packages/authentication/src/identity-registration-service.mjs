@@ -25,11 +25,12 @@ function exactObject(value, allowed, field) {
 
 function validateIdentity(identity) {
   exactObject(identity, ['email', 'displayName'], 'Identity attributes');
-  requiredString(identity.email, 'email', 254);
-  requiredString(identity.displayName, 'displayName', 100);
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(identity.email)) {
-    throw new TypeError('email must be a valid address.');
+  if (typeof identity.email !== 'string' || identity.email.length === 0 ||
+      typeof identity.displayName !== 'string' || identity.displayName.length === 0) {
+    throw new TypeError('Identity email and displayName must be non-empty strings.');
   }
+  // DII owns v0.2 normalization and validation. MAS preserves submitted
+  // identity strings and must not maintain a competing normalizer.
 }
 
 function credentialIdFor(tenantId, enrollmentRequestRef) {
@@ -107,8 +108,8 @@ export class IdentityRegistrationService {
       principalType: 'person',
       registrationRequestRef,
       identity: Object.freeze({
-        email: identity.email.trim().toLowerCase(),
-        displayName: identity.displayName.trim(),
+        email: identity.email,
+        displayName: identity.displayName,
       }),
     });
 
