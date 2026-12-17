@@ -230,6 +230,9 @@ export class IdentityRegistrationService {
           completed.tenantId !== context.tenantId ||
           completed.clientId !== context.clientId ||
           completed.enrollmentRequestRef !== registrationRequestRef ||
+          completed.intentId !== reserved.intentId ||
+          completed.version !== reserved.version + 1 ||
+          completed.verifier !== reserved.verifier ||
           completed.identityRequestBinding.keyVersion !== expectedBinding.keyVersion ||
           !timingSafeEqual(Buffer.from(completed.identityRequestBinding.mac, 'hex'), Buffer.from(expectedBinding.mac, 'hex')) ||
           completed.subjectRef !== resolved.subjectRef ||
