@@ -275,3 +275,14 @@ This is a design proposal only. Do not implement a local MAS canonicalizer or de
 The DII companion note docs/architecture/DII-MAS-ENROLLMENT-INTENT-STATE-MACHINE-V0.2.md now proposes a four-state MAS intent lifecycle (RESERVED, COMPLETED, REJECTED, EXPIRED_TOMBSTONED), a bounded lease with fencing generation for DII calls, exact retry after ambiguous outcomes, and an atomic credential + intent + outbox completion transaction. It explicitly distinguishes retryable transport failures from terminal business rejection and prohibits tuple reuse after an ambiguous DII outcome.
 
 These are design candidates only. State names, lease/fencing semantics, retention, MAC lifecycle, canonicalization, repository interfaces and the transaction model still require joint approval and independent security review. No MAS runtime change is authorized.
+
+
+## 15. DII normalization parity audit — 2026-12-17
+
+Source inspection of DII main `apps/identity-core/src/identity-service.mjs` confirms:
+- email uses JavaScript `trim()`, then `toLowerCase()`, then a 254 UTF-16-code-unit bound and the current address regex;
+- displayName rejects U+0000–U+001F and U+007F, trims edges and requires 1–100 UTF-16 code units; internal whitespace is retained and no NFC/NFKC is applied.
+
+MAS main currently requires email/displayName to be pre-trimmed before constructing its DII request. It lowercases email and trims displayName but does not enforce DII's displayName control-character rule. DII's email regex also lacks a complete control-character guard (notably NUL). Thus current raw-input acceptance is not identical across the two services.
+
+The DII canonicalization proposal records a candidate v0.2 parity policy, including a shared control-character guard, Unicode/runtime determinism, malformed-surrogate rejection and common golden vectors. These are proposed changes only. Do not change MAS or DII v0.1 runtime behavior or infer normative rules from current MAS code.
