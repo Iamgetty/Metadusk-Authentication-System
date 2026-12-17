@@ -1,0 +1,10 @@
+{
+  "name": "@metadusk/mas-authentication-core",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Metadusk Authentication System core primitives",
+  "type": "module",
+  "engines": { "node": ">=24" },
+  "scripts": { "test": "node --test" },
+  "dependencies": { "argon2": "0.44.0" }
+}
