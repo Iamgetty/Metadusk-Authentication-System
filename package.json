@@ -10,6 +10,6 @@
     "packages/*"
   ],
   "scripts": {
-    "test": "npm run test --workspace @metadusk/mas-credentials"
+    "test": "npm run test --workspaces --if-present && node --test tests/contracts/*.test.mjs"
   }
 }

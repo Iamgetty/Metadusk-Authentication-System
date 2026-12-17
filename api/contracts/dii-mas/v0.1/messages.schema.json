@@ -1,0 +1,412 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "DII–MAS logical message schemas",
+  "description": "Transport-neutral proposal. These schemas define message payloads only; they do not define HTTP paths, authentication transport, signatures, token profiles, or deployment endpoints.",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/SubjectResolutionRequest"
+    },
+    {
+      "$ref": "#/$defs/SubjectResolutionResponse"
+    },
+    {
+      "$ref": "#/$defs/AuthorizationDecisionRequest"
+    },
+    {
+      "$ref": "#/$defs/AuthorizationDecisionResponse"
+    },
+    {
+      "$ref": "#/$defs/IdentityRegistrationRequest"
+    },
+    {
+      "$ref": "#/$defs/IdentityRegistrationResponse"
+    }
+  ],
+  "$defs": {
+    "TenantId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+    },
+    "OpaqueReference": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512
+    },
+    "ScopeList": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 256
+      },
+      "uniqueItems": true,
+      "maxItems": 256
+    },
+    "SubjectResolutionRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "contractVersion",
+        "tenantId",
+        "principalType",
+        "principalRef",
+        "clientId"
+      ],
+      "properties": {
+        "contractVersion": {
+          "const": "0.1"
+        },
+        "tenantId": {
+          "$ref": "#/$defs/TenantId"
+        },
+        "principalType": {
+          "enum": [
+            "person",
+            "organisation",
+            "service"
+          ]
+        },
+        "principalRef": {
+          "$ref": "#/$defs/OpaqueReference",
+          "description": "DII-issued non-secret principal registration reference; not a credential or secret."
+        },
+        "clientId": {
+          "$ref": "#/$defs/OpaqueReference"
+        }
+      }
+    },
+    "SubjectResolutionResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "contractVersion",
+        "tenantId",
+        "status"
+      ],
+      "properties": {
+        "contractVersion": {
+          "const": "0.1"
+        },
+        "tenantId": {
+          "$ref": "#/$defs/TenantId"
+        },
+        "status": {
+          "enum": [
+            "active",
+            "disabled",
+            "not_found",
+            "ambiguous"
+          ]
+        },
+        "subjectRef": {
+          "$ref": "#/$defs/OpaqueReference",
+          "description": "Immutable DII subject reference; present only for active status."
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "active"
+              }
+            },
+            "required": [
+              "status"
+            ]
+          },
+          "then": {
+            "required": [
+              "subjectRef"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "enum": [
+                  "disabled",
+                  "not_found",
+                  "ambiguous"
+                ]
+              }
+            },
+            "required": [
+              "status"
+            ]
+          },
+          "then": {
+            "not": {
+              "required": [
+                "subjectRef"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "AuthorizationDecisionRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "contractVersion",
+        "tenantId",
+        "subjectRef",
+        "clientId",
+        "audience",
+        "resource",
+        "requestedScopes"
+      ],
+      "properties": {
+        "contractVersion": {
+          "const": "0.1"
+        },
+        "tenantId": {
+          "$ref": "#/$defs/TenantId"
+        },
+        "subjectRef": {
+          "$ref": "#/$defs/OpaqueReference"
+        },
+        "clientId": {
+          "$ref": "#/$defs/OpaqueReference"
+        },
+        "audience": {
+          "$ref": "#/$defs/OpaqueReference"
+        },
+        "resource": {
+          "$ref": "#/$defs/OpaqueReference"
+        },
+        "requestedScopes": {
+          "$ref": "#/$defs/ScopeList"
+        }
+      }
+    },
+    "AuthorizationDecisionResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "contractVersion",
+        "decision",
+        "tenantId",
+        "subjectRef",
+        "clientId",
+        "resource",
+        "audience",
+        "grantedScopes",
+        "policyVersion",
+        "evaluatedAt",
+        "expiresAt"
+      ],
+      "properties": {
+        "contractVersion": {
+          "const": "0.1"
+        },
+        "decision": {
+          "enum": [
+            "allow",
+            "deny"
+          ]
+        },
+        "tenantId": {
+          "$ref": "#/$defs/TenantId"
+        },
+        "subjectRef": {
+          "$ref": "#/$defs/OpaqueReference"
+        },
+        "audience": {
+          "$ref": "#/$defs/OpaqueReference"
+        },
+        "grantedScopes": {
+          "$ref": "#/$defs/ScopeList"
+        },
+        "policyVersion": {
+          "$ref": "#/$defs/OpaqueReference"
+        },
+        "evaluatedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "expiresAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "clientId": {
+          "$ref": "#/$defs/OpaqueReference"
+        },
+        "resource": {
+          "$ref": "#/$defs/OpaqueReference"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "decision": {
+                "const": "deny"
+              }
+            },
+            "required": [
+              "decision"
+            ]
+          },
+          "then": {
+            "properties": {
+              "grantedScopes": {
+                "maxItems": 0
+              }
+            }
+          }
+        }
+      ]
+    },
+    "IdentityRegistrationRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "contractVersion",
+        "tenantId",
+        "clientId",
+        "principalType",
+        "registrationRequestRef",
+        "identity"
+      ],
+      "properties": {
+        "contractVersion": {
+          "const": "0.1"
+        },
+        "tenantId": {
+          "$ref": "#/$defs/TenantId"
+        },
+        "clientId": {
+          "$ref": "#/$defs/OpaqueReference"
+        },
+        "principalType": {
+          "const": "person"
+        },
+        "registrationRequestRef": {
+          "$ref": "#/$defs/OpaqueReference",
+          "description": "MAS-generated opaque idempotency reference unique to this registration attempt; not a credential."
+        },
+        "identity": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "email",
+            "displayName"
+          ],
+          "properties": {
+            "email": {
+              "type": "string",
+              "format": "email",
+              "maxLength": 254
+            },
+            "displayName": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            }
+          }
+        }
+      },
+      "description": "MAS-to-DII request to create a person identity after MAS has accepted and enrolled the authentication credential. Must be sent only over the separately approved authenticated service channel."
+    },
+    "IdentityRegistrationResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "contractVersion",
+        "tenantId",
+        "clientId",
+        "registrationRequestRef",
+        "status"
+      ],
+      "properties": {
+        "contractVersion": {
+          "const": "0.1"
+        },
+        "tenantId": {
+          "$ref": "#/$defs/TenantId"
+        },
+        "clientId": {
+          "$ref": "#/$defs/OpaqueReference"
+        },
+        "registrationRequestRef": {
+          "$ref": "#/$defs/OpaqueReference"
+        },
+        "status": {
+          "enum": [
+            "created",
+            "already_processed",
+            "conflict",
+            "rejected"
+          ]
+        },
+        "principalRef": {
+          "$ref": "#/$defs/OpaqueReference",
+          "description": "DII-issued non-secret principal reference; present only for a successfully created or idempotently replayed registration."
+        },
+        "subjectRef": {
+          "$ref": "#/$defs/OpaqueReference",
+          "description": "Immutable DII subject reference; present only when registration succeeded."
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "enum": [
+                  "created",
+                  "already_processed"
+                ]
+              }
+            },
+            "required": [
+              "status"
+            ]
+          },
+          "then": {
+            "required": [
+              "principalRef",
+              "subjectRef"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "enum": [
+                  "conflict",
+                  "rejected"
+                ]
+              }
+            },
+            "required": [
+              "status"
+            ]
+          },
+          "then": {
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "principalRef"
+                  ]
+                },
+                {
+                  "required": [
+                    "subjectRef"
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "description": "DII result. A duplicate identity submitted under a different registrationRequestRef returns conflict without revealing the existing subject or account."
+    }
+  }
+}
