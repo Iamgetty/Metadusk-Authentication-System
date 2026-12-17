@@ -45,6 +45,7 @@ test('identity registration request is credential-free and MAS-scoped', () => {
   assert.deepEqual(request.properties.principalType, { const: 'person' });
   assert.deepEqual(request.properties.identity.required, ['email', 'displayName']);
   assert.deepEqual(Object.keys(request.properties.identity.properties).sort(), ['displayName', 'email']);
+  assert.match(request.description, /before MAS persists its verifier/);
   const serialized = JSON.stringify(request).toLowerCase();
   for (const forbidden of ['password', 'passwordhash', 'verifier', 'passkey', 'totp', 'secret', 'token']) {
     assert.equal(serialized.includes(forbidden), false, `Registration schema must not accept ${forbidden}`);
