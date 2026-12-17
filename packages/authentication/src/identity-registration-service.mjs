@@ -148,11 +148,21 @@ export class IdentityRegistrationService {
       const reserved = validateEnrollmentIntentRecord(
         await this.enrollmentIntentRepository.reserveEnrollmentIntent(reservationCandidate),
       );
+      let expectedBinding = identityRequestBinding;
+      if (reserved.identityRequestBinding.keyVersion !== identityRequestBinding.keyVersion) {
+        expectedBinding = validateIdentityRequestBinding(await this.createIdentityRequestBinding({
+          tenantId: context.tenantId,
+          clientId: context.clientId,
+          enrollmentRequestRef: registrationRequestRef,
+          identity,
+          version: reserved.identityRequestBinding.keyVersion
+        }));
+      }
       if (reserved.tenantId !== key.tenantId ||
           reserved.clientId !== key.clientId ||
           reserved.enrollmentRequestRef !== key.enrollmentRequestRef ||
-          reserved.identityRequestBinding.keyVersion !== identityRequestBinding.keyVersion ||
-          !timingSafeEqual(Buffer.from(reserved.identityRequestBinding.mac, 'hex'), Buffer.from(identityRequestBinding.mac, 'hex')) ||
+          reserved.identityRequestBinding.keyVersion !== expectedBinding.keyVersion ||
+          !timingSafeEqual(Buffer.from(reserved.identityRequestBinding.mac, 'hex'), Buffer.from(expectedBinding.mac, 'hex')) ||
           await this.verifyPassword(password, reserved.verifier) !== true) {
         return pending(registrationRequestRef);
       }
@@ -221,8 +231,8 @@ export class IdentityRegistrationService {
           completed.tenantId !== context.tenantId ||
           completed.clientId !== context.clientId ||
           completed.enrollmentRequestRef !== registrationRequestRef ||
-          completed.identityRequestBinding.keyVersion !== identityRequestBinding.keyVersion ||
-          !timingSafeEqual(Buffer.from(completed.identityRequestBinding.mac, 'hex'), Buffer.from(identityRequestBinding.mac, 'hex')) ||
+          completed.identityRequestBinding.keyVersion !== expectedBinding.keyVersion ||
+          !timingSafeEqual(Buffer.from(completed.identityRequestBinding.mac, 'hex'), Buffer.from(expectedBinding.mac, 'hex')) ||
           completed.subjectRef !== resolved.subjectRef ||
           completed.credentialId !== credentialRecord.credentialId) {
         return pending(registrationRequestRef);
