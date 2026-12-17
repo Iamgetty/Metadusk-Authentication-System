@@ -66,3 +66,12 @@ This contract does not select PostgreSQL, DynamoDB, Redis, a cloud vendor, a sch
 `packages/credentials/src/credential-repository.mjs` defines the abstract repository port and validates canonical records, tenant-scoped subject and enrollment-request lookup keys, and versioned mutation commands. Package tests live in `packages/credentials/test/`. There is no production persistence adapter or deployable authentication flow.
 
 The current internal `IdentityRegistrationService` calls the DII registrar before it looks up or creates the MAS credential record. It does not yet persist a durable MAS enrollment intent before the DII call. Existing unit tests cover changed-password rejection after a credential record exists, but do not prove changed-password binding when DII has succeeded and MAS credential persistence has not yet committed. This cross-service failure window remains a design and qualification blocker; do not treat the orchestration foundation as production-ready.
+
+
+## Registration scope compatibility note
+
+The repository interface and validators currently implement the v0.1 tenant + enrollmentRequestRef lookup/uniqueness shape. They do not accept or enforce clientId. This is consistent with the current source, but it is not sufficient for the DII registrar's tenant + client + registrationRequestRef idempotency scope.
+
+The proposed v0.2 enrollment-intent design requires the full tuple (tenantId, clientId, enrollmentRequestRef) for reservation, retry lookup, uniqueness and credential binding. This is a future contract change, not a capability of the current port. Do not implement a partial workaround by changing only the lookup while leaving deterministic credential IDs, record uniqueness, create/recover semantics or DII request binding at the old scope.
+
+A v0.2 change must update the record/lookup validators and repository operations consistently, specify whether credential IDs remain opaque random identifiers or are deterministically derived from the full tuple, and provide a migration/rollback strategy for existing tenant + reference records. Until then, v0.1 behavior and its narrower scope remain explicit and unqualified for the v0.2 workflow.
