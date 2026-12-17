@@ -403,3 +403,15 @@ This is a compatibility baseline, not permission to activate v0.2 in production.
 Phone, government-ID and provider-subject normalization are outside this registration baseline and require separately versioned typed schemas. The candidate three-field identifier fingerprint frame is not approved for government IDs or provider subjects.
 
 The owner approved branch-only docs, fixtures, tests and code changes for this baseline. No merge, deployment, production cutover, AWS provisioning, KMS key creation, IAM changes or production data modification is authorized.
+
+
+## 21. Implementation update — 2026-12-18
+
+**Status:** Intent-first orchestration and the durable repository contract are now implemented on this branch; no production persistence adapter exists.
+
+- `packages/authentication/src/enrollment-intent-repository.mjs` defines the repository port, strict reservation/completion validators, a domain-separated exact-raw-identity request digest, and the atomic completion envelope.
+- `IdentityRegistrationService` now calls `reserveEnrollmentIntent` before DII, verifies retries against the stored Argon2id verifier, rejects changed identity/password attempts, and leaves the reservation resumable on DII conflict or outage.
+- Successful completion is delegated to one `completeEnrollmentIntent` transaction. The adapter contract requires credential persistence, intent completion and secret-free outbox insertion to commit atomically.
+- MAS preserves raw identity strings and delegates v0.2 normalization to DII. The MAS intent digest is a separate SHA-256 binding over exact raw input; it is not a DII fingerprint, authentication token or substitute for DII's KMS MAC.
+- Unit tests use an in-memory fake solely to test ordering and state transitions. No in-memory production fallback exists.
+- No MAS database or persistence product has been selected. A durable adapter, schema/migrations, transaction qualification, backup/restore, IAM and key custody remain launch blockers. The prior architecture proposal's keyed request-binding MAC is not implemented; the current exact-raw-input digest is intentionally conservative and must not be treated as protection against offline dictionary attacks. A future storage design must reassess whether this binding should be keyed and where its key is held.
