@@ -3,7 +3,7 @@
 **Status:** Architecture decision record — owner-approved for implementation of the MAS–DII trusted channel; independent security review and all remaining launch gates are mandatory before production.
 **Applies to:** Metadusk Authentication System (MAS) and its integration with Metadusk Identity (DII).
 **Parent foundation:** MAS monorepo and credential-port work on PR #3.
-**Purpose:** Define the runtime components and the decisions that must be closed before authentication code is exposed to clients. This record deliberately does not select a database, cloud service, transport, endpoint path, token issuer value, cryptographic algorithm or token lifetime.
+**Purpose:** Define the runtime components and the decisions that must be closed before authentication code is exposed to clients. This record deliberately does not select a database, cloud service, endpoint path, token issuer value or token lifetime.
 
 ## 1. Decision summary
 
@@ -96,7 +96,7 @@ The decision must separately account for password verifiers, passkey/MFA secrets
 
 The DII owner approved **layered mutual TLS plus RFC 9421 HTTP Message Signatures** for MAS–DII service-to-service calls on 2026-12-17. RFC 9530 `Content-Digest` is the required content-integrity field and must be recomputed against the exact received body bytes. TLS remains mandatory on every hop. This approval authorizes implementation and test work only; independent security review is required before production use.
 
-The concrete signature algorithm/key profile, service identity names, mTLS trust roots/certificate issuer, key custody/KMS/HSM, rotation/revocation, freshness/clock-skew parameters and actual proxy topology remain unresolved. No implementation may guess these values, provision keys/certificates or fall back to an unauthenticated channel. Use explicit injected signing/verification and peer-identity interfaces; an unconfigured interface must fail closed.
+The owner approved Ed25519 (`ed25519`, RFC 9421 algorithm identifier) as the sole initial HTTP Message Signature algorithm on 2026-12-17. Implementations must pin this algorithm and reject negotiation, fallback or downgrade. This applies only to application-level HTTP Message Signatures; it does not select the mTLS certificate algorithm, TLS cipher suites, certificate issuer/trust roots, service identity names, private-key custody/KMS/HSM, rotation/revocation, freshness/clock-skew parameters or proxy topology. Those remain unresolved. No implementation may guess these values, provision keys/certificates or fall back to an unauthenticated channel. Use explicit injected signing/verification and peer-identity interfaces; an unconfigured interface must fail closed.
 
 Before implementation is exposed outside the repository, approve versioned contracts for:
 
@@ -111,7 +111,7 @@ Before implementation is exposed outside the repository, approve versioned contr
 
 Each operation needs canonical request/response schemas, error taxonomy, authentication and authorization requirements, rate limits, idempotency/replay rules, deadlines, retry rules, compatibility policy and audit semantics.
 
-The DII and MAS owners must jointly approve the transport authentication and message-integrity mechanism. Mutual TLS and signed, audience-bound decision assertions are candidates for evaluation, not decisions made by this record.
+The layered mTLS + RFC 9421/RFC 9530 channel and Ed25519 HTTP signature algorithm are owner-approved for implementation. Service identity, mTLS PKI/key custody, freshness and proxy-topology gates remain open; independent security review is mandatory before production.
 
 Do not infer endpoint paths or token values from repository naming. Do not publish a production issuer, audience, algorithm, key size, token lifetime or claim profile until it is approved and tested.
 
@@ -122,7 +122,7 @@ Do not infer endpoint paths or token values from repository naming. Do not publi
 - Approve the DII–MAS ownership and subject-binding contract in both repositories.
 - Approve the authentication and authorization operation schemas.
 - Approve token profile, signing and key-rotation policy.
-- Implement the approved layered mTLS + RFC 9421/RFC 9530 channel and test service identity, audience, freshness, timeout, replay and response binding; close the remaining algorithm, PKI/key custody and topology decisions.
+- Implement the approved layered mTLS + RFC 9421/RFC 9530 channel with pinned Ed25519 HTTP signatures; test service identity, audience, freshness, timeout, replay and response binding; close the remaining PKI/key custody and topology decisions.
 - Complete abuse, account recovery, tenant-isolation and failure-mode threat models.
 
 ### Gate B — select persistence and key authorities
