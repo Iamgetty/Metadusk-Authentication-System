@@ -183,6 +183,7 @@ test('MAS signer supports Node HTTP getHeaders/setHeader request objects', async
 
 test('MAS accepts an independently generated Node crypto DII response signature over the independently reconstructed request-bound profile base', async () => {
   const { publicKey, privateKey } = generateKeyPairSync('ed25519');
+  const importedPublicKey = await webcrypto.subtle.importKey('spki', publicKey.export({ type: 'spki', format: 'der' }), { name: 'Ed25519' }, true, ['verify']);
   const keyId = 'independent-dii-node-ed25519-01';
   const created = nowSeconds;
   const expires = nowSeconds + 120;
@@ -226,6 +227,7 @@ test('MAS accepts an independently generated Node crypto DII response signature 
   response.headers['signature-input'] = `mas-dii-v1=${signatureParams}`;
   response.headers.signature = `mas-dii-v1=:${signature.toString('base64')}:`;
 
+  let receivedSigningBase;
   const result = await verifyDiiResponse({
     response,
     request,
@@ -234,10 +236,10 @@ test('MAS accepts an independently generated Node crypto DII response signature 
     tenantContext: { tenant: 'test-tenant' },
     validatePeerIdentity: async (peer) => peer?.service === 'dii-independent-test',
     validateRequestTarget: (target) => target.url === 'https://dii.test/v1/identities' && target.method === 'POST',
-    resolveTrustedKey: async ({ keyId: requested }) => requested === keyId ? publicKey : undefined,
-    verifySignature: async ({ key, signature: received, signingString }) => {
-      assert.equal(signingString, expectedSigningBase, 'request-bound RFC 9421 canonical base must match independent profile fixture');
-      return cryptoVerify(null, Buffer.from(signingString, 'utf8'), key, Buffer.from(received));
+    resolveTrustedKey: async ({ keyId: requested }) => requested === keyId ? importedPublicKey : undefined,
+    verifySignature: async ({ signature: received, signingString }) => {
+      receivedSigningBase = signingString;
+      return cryptoVerify(null, Buffer.from(signingString, 'utf8'), publicKey, Buffer.from(received));
     },
     now: clock,
     clockSkew,
@@ -247,4 +249,5 @@ test('MAS accepts an independently generated Node crypto DII response signature 
   assert.equal(result.verified, true);
   assert.equal(result.algorithm, 'ed25519');
   assert.equal(result.keyId, keyId);
+  assert.equal(receivedSigningBase, expectedSigningBase, 'request-bound RFC 9421 canonical base must match independent profile fixture');
 });
