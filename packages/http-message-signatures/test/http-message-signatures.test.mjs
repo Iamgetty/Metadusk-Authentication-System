@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createHash, webcrypto } from 'node:crypto';
+import { createHash, generateKeyPairSync, sign as cryptoSign, verify as cryptoVerify, webcrypto } from 'node:crypto';
 import * as sh from 'structured-headers';
 import { signAsRFC9421ToRequestOrResponse } from '@misskey-dev/node-http-message-signatures';
 import {
@@ -178,4 +178,73 @@ test('MAS signer supports Node HTTP getHeaders/setHeader request objects', async
   await signMasRequest({ request, rawBody: body, keyId, signer, created: nowSeconds, expiresAfter: 120 });
   const result = await verifyMasRequest({ request: { ...request, headers: backingHeaders }, rawBody: body, ...trust });
   assert.equal(result.verified, true);
+});
+
+
+test('MAS accepts an independently generated Node crypto DII response signature over the independently reconstructed request-bound profile base', async () => {
+  const { publicKey, privateKey } = generateKeyPairSync('ed25519');
+  const keyId = 'independent-dii-node-ed25519-01';
+  const created = nowSeconds;
+  const expires = nowSeconds + 120;
+  const requestBody = encoder.encode('{"request":"independent"}');
+  const responseBody = encoder.encode('{"response":"independent"}');
+  const requestDigest = `sha-256=:${createHash('sha256').update(requestBody).digest('base64')}:`;
+  const responseDigest = `sha-256=:${createHash('sha256').update(responseBody).digest('base64')}:`;
+  const request = {
+    url: 'https://dii.test/v1/identities',
+    method: 'POST',
+    headers: {
+      host: 'dii.test',
+      'content-type': 'application/json',
+      'content-digest': requestDigest,
+      [CORRELATION_HEADER]: 'corr-independent-response-01',
+    },
+  };
+  const response = {
+    req: request,
+    statusCode: 201,
+    headers: {
+      'content-type': 'application/json',
+      'content-digest': responseDigest,
+    },
+  };
+  const componentList = `"@status" "content-type" "content-digest" "@method";req "@authority";req "@path";req "content-type";req "content-digest";req "${CORRELATION_HEADER}";req`;
+  const signatureParams = `(${componentList});created=${created};expires=${expires};keyid="${keyId}";alg="ed25519"`;
+  const expectedSigningBase = [
+    '"@status": 201',
+    '"content-type": application/json',
+    `"content-digest": ${responseDigest}`,
+    '"@method";req: POST',
+    '"@authority";req: dii.test',
+    '"@path";req: /v1/identities',
+    '"content-type";req: application/json',
+    `"content-digest";req: ${requestDigest}`,
+    `"${CORRELATION_HEADER}";req: corr-independent-response-01`,
+    `"@signature-params": ${signatureParams}`,
+  ].join('\n');
+  const signature = cryptoSign(null, Buffer.from(expectedSigningBase, 'utf8'), privateKey);
+  response.headers['signature-input'] = `mas-dii-v1=${signatureParams}`;
+  response.headers.signature = `mas-dii-v1=:${signature.toString('base64')}:`;
+
+  const result = await verifyDiiResponse({
+    response,
+    request,
+    rawBody: responseBody,
+    peerIdentity: { service: 'dii-independent-test' },
+    tenantContext: { tenant: 'test-tenant' },
+    validatePeerIdentity: async (peer) => peer?.service === 'dii-independent-test',
+    validateRequestTarget: (target) => target.url === 'https://dii.test/v1/identities' && target.method === 'POST',
+    resolveTrustedKey: async ({ keyId: requested }) => requested === keyId ? publicKey : undefined,
+    verifySignature: async ({ key, signature: received, signingString }) => {
+      assert.equal(signingString, expectedSigningBase, 'request-bound RFC 9421 canonical base must match independent profile fixture');
+      return cryptoVerify(null, Buffer.from(signingString, 'utf8'), key, Buffer.from(received));
+    },
+    now: clock,
+    clockSkew,
+    validateFreshness,
+  });
+
+  assert.equal(result.verified, true);
+  assert.equal(result.algorithm, 'ed25519');
+  assert.equal(result.keyId, keyId);
 });
