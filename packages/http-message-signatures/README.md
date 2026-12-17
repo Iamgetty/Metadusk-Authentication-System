@@ -8,6 +8,7 @@ This workspace exercises the approved MAS side of the DII–MAS service channel:
 - RFC 9530 SHA-256 `Content-Digest` calculated from the exact raw request bytes.
 - MAS-side verification of DII responses, including RFC 9421 related-request (`;req`) binding.
 - Injected signer, trusted-key resolver, verifier, mTLS peer validator, trusted request-target validator, clock and freshness policy.
+- Transport-neutral `sendSignedDiiRequest` orchestration that preflights response trust, calls an injected mTLS transport callback and verifies exact response bytes before returning.
 
 The package dependencies are declared as development-only workspace dependencies. The package is not imported by a production MAS service, and no HTTP endpoint, listener, key provider, certificate, token issuer or deployment is created.
 
