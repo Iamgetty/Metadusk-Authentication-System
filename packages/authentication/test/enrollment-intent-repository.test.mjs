@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  createIdentityRequestDigest,
+  validateIdentityRequestBinding,
   validateEnrollmentIntentRecord,
   validateEnrollmentIntentKey,
   validateEnrollmentIntentCompletion,
@@ -21,16 +21,17 @@ const credentialRecord = {
   verifier, status: 'active', version: 1, createdAt: at, updatedAt: at
 };
 
-test('identity request digest is deterministic and binds exact raw values', () => {
-  const a = createIdentityRequestDigest({ email: ' Person@Example.com ', displayName: ' Person ' });
-  assert.equal(a, createIdentityRequestDigest({ email: ' Person@Example.com ', displayName: ' Person ' }));
-  assert.notEqual(a, createIdentityRequestDigest({ email: 'person@example.com', displayName: ' Person ' }));
+test('identity request binding requires a versioned keyed MAC', () => {
+  const binding = validateIdentityRequestBinding({ keyVersion: 'mas-binding-v1', mac: 'a'.repeat(64) });
+  assert.ok(Object.isFrozen(binding));
+  assert.throws(() => validateIdentityRequestBinding({ keyVersion: 'mas-binding-v1', mac: 'email@example.test' }));
+  assert.throws(() => validateIdentityRequestBinding({ keyVersion: 'mas-binding-v1', mac: 'a'.repeat(64), digest: 'raw' }));
 });
 
 test('enrollment intent reservation record is immutable and contains no raw identity fields', () => {
   const record = validateEnrollmentIntentRecord({
     intentId: 'intent-123', ...key,
-    identityRequestDigest: createIdentityRequestDigest({ email: 'person@example.com', displayName: 'Person' }),
+    identityRequestBinding: { keyVersion: 'mas-binding-v1', mac: 'a'.repeat(64) },
     verifier, status: 'reserved', version: 1, subjectRef: null, credentialId: null,
     createdAt: at, updatedAt: at
   });
