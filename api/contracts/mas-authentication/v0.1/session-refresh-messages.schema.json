@@ -1,0 +1,341 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "MAS session and refresh-token lifecycle messages",
+  "description": "Transport-neutral draft for durable MAS session creation, refresh-token rotation and revocation. This contract does not define access-token issuance or public endpoints.",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/SessionCreateRequest"
+    },
+    {
+      "$ref": "#/$defs/SessionCreated"
+    },
+    {
+      "$ref": "#/$defs/RefreshRotationRequest"
+    },
+    {
+      "$ref": "#/$defs/RefreshRotationResult"
+    },
+    {
+      "$ref": "#/$defs/SessionRevocationRequest"
+    },
+    {
+      "$ref": "#/$defs/RefreshFamilyRevocationRequest"
+    },
+    {
+      "$ref": "#/$defs/RevocationResult"
+    }
+  ],
+  "$defs": {
+    "Ref": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512
+    },
+    "TenantId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+    },
+    "Timestamp": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "ScopeList": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 256
+      },
+      "uniqueItems": true,
+      "maxItems": 256
+    },
+    "SessionCreateRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "contractVersion",
+        "operationRef",
+        "tenantId",
+        "subjectRef",
+        "clientId",
+        "authenticationTime",
+        "assurance",
+        "policyVersion",
+        "expiresAt"
+      ],
+      "properties": {
+        "contractVersion": {
+          "const": "0.1"
+        },
+        "operationRef": {
+          "$ref": "#/$defs/Ref"
+        },
+        "tenantId": {
+          "$ref": "#/$defs/TenantId"
+        },
+        "subjectRef": {
+          "$ref": "#/$defs/Ref"
+        },
+        "clientId": {
+          "$ref": "#/$defs/Ref"
+        },
+        "authenticationTime": {
+          "$ref": "#/$defs/Timestamp"
+        },
+        "assurance": {
+          "$ref": "#/$defs/Ref"
+        },
+        "policyVersion": {
+          "$ref": "#/$defs/Ref"
+        },
+        "grantedScopes": {
+          "$ref": "#/$defs/ScopeList"
+        },
+        "expiresAt": {
+          "$ref": "#/$defs/Timestamp"
+        }
+      }
+    },
+    "SessionCreated": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "contractVersion",
+        "operationRef",
+        "tenantId",
+        "subjectRef",
+        "clientId",
+        "sessionRef",
+        "createdAt",
+        "expiresAt",
+        "sessionVersion"
+      ],
+      "properties": {
+        "contractVersion": {
+          "const": "0.1"
+        },
+        "operationRef": {
+          "$ref": "#/$defs/Ref"
+        },
+        "tenantId": {
+          "$ref": "#/$defs/TenantId"
+        },
+        "subjectRef": {
+          "$ref": "#/$defs/Ref"
+        },
+        "clientId": {
+          "$ref": "#/$defs/Ref"
+        },
+        "sessionRef": {
+          "$ref": "#/$defs/Ref"
+        },
+        "createdAt": {
+          "$ref": "#/$defs/Timestamp"
+        },
+        "expiresAt": {
+          "$ref": "#/$defs/Timestamp"
+        },
+        "sessionVersion": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "RefreshRotationRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "contractVersion",
+        "operationRef",
+        "tenantId",
+        "presentedRefreshToken",
+        "requestedAt"
+      ],
+      "properties": {
+        "contractVersion": {
+          "const": "0.1"
+        },
+        "operationRef": {
+          "$ref": "#/$defs/Ref"
+        },
+        "tenantId": {
+          "$ref": "#/$defs/TenantId"
+        },
+        "presentedRefreshToken": {
+          "type": "string",
+          "minLength": 32,
+          "maxLength": 4096,
+          "writeOnly": true,
+          "description": "Transient bearer secret; never log, persist or trace. Persist only a cryptographic digest."
+        },
+        "requestedAt": {
+          "$ref": "#/$defs/Timestamp"
+        }
+      }
+    },
+    "RefreshRotationResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "contractVersion",
+        "operationRef",
+        "outcome",
+        "tenantId",
+        "subjectRef",
+        "clientId",
+        "sessionRef",
+        "familyRef",
+        "successorRefreshToken",
+        "rotatedAt",
+        "familyVersion"
+      ],
+      "properties": {
+        "contractVersion": {
+          "const": "0.1"
+        },
+        "operationRef": {
+          "$ref": "#/$defs/Ref"
+        },
+        "outcome": {
+          "const": "rotated"
+        },
+        "tenantId": {
+          "$ref": "#/$defs/TenantId"
+        },
+        "subjectRef": {
+          "$ref": "#/$defs/Ref"
+        },
+        "clientId": {
+          "$ref": "#/$defs/Ref"
+        },
+        "sessionRef": {
+          "$ref": "#/$defs/Ref"
+        },
+        "familyRef": {
+          "$ref": "#/$defs/Ref"
+        },
+        "successorRefreshToken": {
+          "type": "string",
+          "minLength": 32,
+          "maxLength": 4096,
+          "description": "One-time bearer secret returned to the client over the approved protected channel. Never log, persist or expose again.",
+          "readOnly": true
+        },
+        "rotatedAt": {
+          "$ref": "#/$defs/Timestamp"
+        },
+        "familyVersion": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "SessionRevocationRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "contractVersion",
+        "operationRef",
+        "tenantId",
+        "subjectRef",
+        "sessionRef",
+        "requestedAt"
+      ],
+      "properties": {
+        "contractVersion": {
+          "const": "0.1"
+        },
+        "operationRef": {
+          "$ref": "#/$defs/Ref"
+        },
+        "tenantId": {
+          "$ref": "#/$defs/TenantId"
+        },
+        "subjectRef": {
+          "$ref": "#/$defs/Ref"
+        },
+        "sessionRef": {
+          "$ref": "#/$defs/Ref"
+        },
+        "requestedAt": {
+          "$ref": "#/$defs/Timestamp"
+        }
+      }
+    },
+    "RefreshFamilyRevocationRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "contractVersion",
+        "operationRef",
+        "tenantId",
+        "subjectRef",
+        "familyRef",
+        "requestedAt"
+      ],
+      "properties": {
+        "contractVersion": {
+          "const": "0.1"
+        },
+        "operationRef": {
+          "$ref": "#/$defs/Ref"
+        },
+        "tenantId": {
+          "$ref": "#/$defs/TenantId"
+        },
+        "subjectRef": {
+          "$ref": "#/$defs/Ref"
+        },
+        "familyRef": {
+          "$ref": "#/$defs/Ref"
+        },
+        "requestedAt": {
+          "$ref": "#/$defs/Timestamp"
+        }
+      }
+    },
+    "RevocationResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "contractVersion",
+        "operationRef",
+        "outcome",
+        "tenantId",
+        "subjectRef",
+        "revokedAt"
+      ],
+      "properties": {
+        "contractVersion": {
+          "const": "0.1"
+        },
+        "operationRef": {
+          "$ref": "#/$defs/Ref"
+        },
+        "outcome": {
+          "enum": [
+            "revoked",
+            "already_inactive",
+            "denied"
+          ]
+        },
+        "tenantId": {
+          "$ref": "#/$defs/TenantId"
+        },
+        "subjectRef": {
+          "$ref": "#/$defs/Ref"
+        },
+        "sessionRef": {
+          "$ref": "#/$defs/Ref"
+        },
+        "familyRef": {
+          "$ref": "#/$defs/Ref"
+        },
+        "revokedAt": {
+          "$ref": "#/$defs/Timestamp"
+        }
+      }
+    }
+  }
+}

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   CredentialRepository,
   validateCredentialLookupKey,
+  validateEnrollmentRequestLookupKey,
   validatePasswordCredentialRecord,
   validatePasswordCredentialStatusChange,
   validatePasswordVerifierReplacement,
@@ -12,6 +13,7 @@ const validRecord = Object.freeze({
   credentialId: 'cred_01',
   tenantId: 'tenant_01',
   subjectRef: 'dii_subject_01',
+  enrollmentRequestRef: 'enrollment_01',
   verifier: '$argon2id$v=19$m=19456,t=2,p=1$c2FsdHNhbHRzYWx0MTIzNA$aGFzaGFzaGFzaGFzaGFzaA',
   status: 'active',
   version: 1,
@@ -69,6 +71,21 @@ test('lookup keys require tenant and immutable DII subject references', () => {
   assert.throws(
     () => validateCredentialLookupKey({ tenantId: 'tenant_01', subjectRef: '' }),
     /subjectRef/,
+  );
+});
+
+test('enrollment retry lookup is tenant-scoped and rejects extra fields', () => {
+  assert.deepEqual(
+    validateEnrollmentRequestLookupKey({ tenantId: 'tenant_01', enrollmentRequestRef: 'enrollment_01' }),
+    { tenantId: 'tenant_01', enrollmentRequestRef: 'enrollment_01' },
+  );
+  assert.throws(
+    () => validateEnrollmentRequestLookupKey({ tenantId: 'tenant_01' }),
+    /enrollmentRequestRef/,
+  );
+  assert.throws(
+    () => validateEnrollmentRequestLookupKey({ tenantId: 'tenant_01', enrollmentRequestRef: 'enrollment_01', subjectRef: 'extra' }),
+    /unsupported fields/,
   );
 });
 

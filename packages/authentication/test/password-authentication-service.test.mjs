@@ -1,0 +1,221 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { PasswordAuthenticationService } from '../src/password-authentication-service.mjs';
+
+const context = Object.freeze({
+  authenticationRequestRef: 'auth-req-1',
+  tenantId: 'tenant-a',
+  principalType: 'person',
+  principalRef: 'dii-principal-1',
+  clientId: 'client-a',
+});
+const activeResolution = Object.freeze({
+  contractVersion: '0.1',
+  tenantId: 'tenant-a',
+  status: 'active',
+  subjectRef: 'dii-subject-1',
+});
+const activeCredential = Object.freeze({
+  tenantId: 'tenant-a',
+  subjectRef: 'dii-subject-1',
+  status: 'active',
+  verifier: '$argon2id$test-only',
+});
+
+function harness(overrides = {}) {
+  const calls = [];
+  const dependencies = {
+    subjectAuthority: {
+      async resolveSubject(input) {
+        calls.push(['resolveSubject', input]);
+        return activeResolution;
+      },
+    },
+    credentialRepository: {
+      async findPasswordCredential(input) {
+        calls.push(['findPasswordCredential', input]);
+        return activeCredential;
+      },
+    },
+    abuseGuard: {
+      async check(input) {
+        calls.push(['abuseCheck', input]);
+        return true;
+      },
+    },
+    riskPolicy: {
+      async evaluate(input) {
+        calls.push(['riskEvaluate', input]);
+        return { outcome: 'allow' };
+      },
+    },
+    challengeService: {
+      async createChallenge(input) {
+        calls.push(['createChallenge', input]);
+        return {
+          contractVersion: '0.1',
+          authenticationRequestRef: input.authenticationRequestRef,
+          tenantId: input.tenantId,
+          subjectRef: input.subjectRef,
+          clientId: input.clientId,
+          challengeRef: 'challenge-1',
+          factorType: input.factorType,
+          expiresAt: '2026-12-17T12:05:00.000Z',
+        };
+      },
+    },
+    auditSink: {
+      async append(input) {
+        calls.push(['audit', input]);
+      },
+    },
+    async verifyPassword(password, verifier) {
+      calls.push(['verifyPassword', password, verifier]);
+      return password === 'correct-password';
+    },
+    clock: () => new Date('2026-12-17T12:00:00.000Z'),
+    ...overrides,
+  };
+  return { service: new PasswordAuthenticationService(dependencies), calls };
+}
+
+test('password factor succeeds only after trusted DII subject resolution and active credential verification', async () => {
+  const { service, calls } = harness();
+  const result = await service.authenticate({ context, password: 'correct-password' });
+  assert.equal(result.outcome, 'password_verified');
+  assert.equal(result.subjectRef, 'dii-subject-1');
+  assert.equal(result.tenantId, context.tenantId);
+  assert.deepEqual(calls.map((call) => call[0]), [
+    'abuseCheck', 'resolveSubject', 'findPasswordCredential',
+    'verifyPassword', 'riskEvaluate', 'audit',
+  ]);
+  assert.equal(calls[3][1], 'correct-password');
+  assert.equal(Object.hasOwn(calls[1][1], 'password'), false);
+  assert.equal(Object.hasOwn(calls[2][1], 'password'), false);
+  assert.equal(Object.hasOwn(calls.at(-1)[1], 'password'), false);
+});
+
+test('inactive or ambiguous DII subject fails closed before credential lookup', async () => {
+  const { service, calls } = harness({
+    subjectAuthority: {
+      async resolveSubject() {
+        return { contractVersion: '0.1', tenantId: 'tenant-a', status: 'ambiguous' };
+      },
+    },
+  });
+  const result = await service.authenticate({ context, password: 'correct-password' });
+  assert.equal(result.outcome, 'denied');
+  assert.equal(Object.hasOwn(result, 'subjectRef'), false);
+  assert.equal(calls.some((call) => call[0] === 'findPasswordCredential'), false);
+});
+
+test('invalid password returns identity-neutral denial', async () => {
+  const { service } = harness();
+  const result = await service.authenticate({ context, password: 'wrong-password' });
+  assert.deepEqual(result, {
+    contractVersion: '0.1',
+    authenticationRequestRef: context.authenticationRequestRef,
+    tenantId: context.tenantId,
+    clientId: context.clientId,
+    outcome: 'denied',
+    occurredAt: '2026-12-17T12:00:00.000Z',
+  });
+  assert.equal(Object.hasOwn(result, 'subjectRef'), false);
+  assert.equal(Object.hasOwn(result, 'challengeRef'), false);
+});
+
+test('risk policy requiring step-up creates a context-bound challenge but no session or token', async () => {
+  const { service, calls } = harness({
+    riskPolicy: { async evaluate() { return { outcome: 'step_up_required', factorType: 'totp' }; } },
+  });
+  const result = await service.authenticate({ context, password: 'correct-password' });
+  assert.equal(result.outcome, 'step_up_required');
+  assert.equal(result.challengeRef, 'challenge-1');
+  assert.equal(result.subjectRef, 'dii-subject-1');
+  const challengeCall = calls.find((call) => call[0] === 'createChallenge')[1];
+  assert.equal(challengeCall.tenantId, context.tenantId);
+  assert.equal(challengeCall.subjectRef, 'dii-subject-1');
+  assert.equal(challengeCall.clientId, context.clientId);
+  assert.equal(Object.hasOwn(result, 'sessionId'), false);
+  assert.equal(Object.hasOwn(result, 'accessToken'), false);
+});
+
+test('abuse guard, repository, risk or audit dependency failures never grant a factor result', async () => {
+  const brokenCases = [
+    { abuseGuard: { async check() { throw new Error('private failure'); } } },
+    { credentialRepository: { async findPasswordCredential() { throw new Error('private failure'); } } },
+    { riskPolicy: { async evaluate() { throw new Error('private failure'); } } },
+    { auditSink: { async append() { throw new Error('private failure'); } } },
+  ];
+  for (const overrides of brokenCases) {
+    const { service } = harness(overrides);
+    const result = await service.authenticate({ context, password: 'correct-password' });
+    assert.equal(result.outcome, 'denied');
+    assert.equal(Object.hasOwn(result, 'subjectRef'), false);
+  }
+});
+
+test('credential tenant/subject mismatch and disabled credentials fail closed', async () => {
+  for (const credential of [
+    { ...activeCredential, tenantId: 'tenant-b' },
+    { ...activeCredential, subjectRef: 'other-subject' },
+    { ...activeCredential, status: 'disabled' },
+  ]) {
+    const { service } = harness({
+      credentialRepository: { async findPasswordCredential() { return credential; } },
+    });
+    const result = await service.authenticate({ context, password: 'correct-password' });
+    assert.equal(result.outcome, 'denied');
+  }
+});
+
+test('malformed trusted context is rejected before any dependency call', async () => {
+  const { service, calls } = harness();
+  await assert.rejects(
+    () => service.authenticate({ context: { ...context, tenantId: '' }, password: 'correct-password' }),
+    TypeError,
+  );
+  assert.equal(calls.length, 0);
+});
+
+
+test('rejects oversized UTF-8 password input before invoking the verifier', async () => {
+  let verifierCalled = false;
+  const { service } = harness({
+    async verifyPassword() {
+      verifierCalled = true;
+      return true;
+    },
+  });
+  const result = await service.authenticate({ context, password: 'é'.repeat(600) });
+  assert.equal(result.outcome, 'denied');
+  assert.equal(verifierCalled, false);
+});
+
+test('step-up challenge with mismatched factor or expired context fails closed', async () => {
+  const cases = [
+    { factorType: 'webauthn', expiresAt: '2026-12-17T12:05:00.000Z' },
+    { factorType: 'totp', expiresAt: '2026-12-17T11:59:59.000Z' },
+  ];
+  for (const challenge of cases) {
+    const { service } = harness({
+      riskPolicy: { async evaluate() { return { outcome: 'step_up_required', factorType: 'totp' }; } },
+      challengeService: {
+        async createChallenge(input) {
+          return {
+            contractVersion: '0.1',
+            authenticationRequestRef: input.authenticationRequestRef,
+            tenantId: input.tenantId,
+            subjectRef: input.subjectRef,
+            clientId: input.clientId,
+            challengeRef: 'challenge-1',
+            ...challenge,
+          };
+        },
+      },
+    });
+    const result = await service.authenticate({ context, password: 'correct-password' });
+    assert.equal(result.outcome, 'denied');
+    assert.equal(Object.hasOwn(result, 'challengeRef'), false);
+  }
+});
