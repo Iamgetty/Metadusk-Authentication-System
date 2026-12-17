@@ -38,7 +38,7 @@ function setHeader(target, name, value) {
 
 function getHeader(target, name) {
   const wanted = name.toLowerCase();
-  const headers = target.headers || {};
+  const headers = typeof target.getHeaders === 'function' ? target.getHeaders() : (target.headers || {});
   for (const [key, value] of Object.entries(headers)) {
     if (key.toLowerCase() === wanted) {
       if (Array.isArray(value)) return value.length === 1 ? String(value[0]) : undefined;
@@ -61,7 +61,8 @@ function countHeader(target, wanted) {
     const entry = Object.entries(target.headersDistinct).find(([key]) => key.toLowerCase() === name);
     return entry ? (Array.isArray(entry[1]) ? entry[1].length : 0) : 0;
   }
-  const entries = Object.entries(target.headers || {}).filter(([key]) => key.toLowerCase() === name);
+  const headers = typeof target.getHeaders === 'function' ? target.getHeaders() : (target.headers || {});
+  const entries = Object.entries(headers).filter(([key]) => key.toLowerCase() === name);
   if (entries.length !== 1) return entries.length;
   const value = entries[0][1];
   return Array.isArray(value) ? value.length : value == null ? 0 : 1;
@@ -145,7 +146,7 @@ function assertVerifierConfig(options) {
       fail(`Required trust provider ${name} is not configured.`, 'MAS_DII_TRUST_PROVIDER_REQUIRED');
     }
   }
-  if (!options.clockSkew || !Number.isFinite(options.clockSkew.forward) || !Number.isFinite(options.clockSkew.delay)) {
+  if (!options.clockSkew || !Number.isFinite(options.clockSkew.forward) || !Number.isFinite(options.clockSkew.delay) || options.clockSkew.forward < 0 || options.clockSkew.delay < 0) {
     fail('Explicit parser clock-skew policy is required.', 'MAS_DII_FRESHNESS_POLICY_REQUIRED');
   }
 }
