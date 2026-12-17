@@ -173,3 +173,8 @@ The following are blockers, not tasks that can be silently assumed complete:
 This work must not introduce a DII-owned database, use MIS as an authentication store, create a fourth DII launch state authority, or modify MTS/shared DII infrastructure. TradeMate is not a launch dependency. No AWS/Cloudflare resources, production secrets, deployments or customer data are changed by this record.
 
 Any implementation that changes an authority boundary, introduces a new durable state authority, or requires a DII/MTS shared component must be separately reviewed and explicitly approved.
+
+
+## RFC 9421 implementation candidate assessment
+
+The engineering assessment at [MAS–DII HTTP Message Signature library assessment](../security/MAS-DII-HTTP-MESSAGE-SIGNATURE-LIBRARY-ASSESSMENT.md) selects `@misskey-dev/node-http-message-signatures@1.1.3` for isolated interoperability testing only. It is not yet a runtime dependency or production approval. The wrapper must call only the RFC 9421 APIs, pin `ed25519`, require RFC 9530 SHA-256 Content-Digest over exact received bytes, and use injected signer/verifier/key-resolution interfaces. The package's legacy-draft API must never be used. Freshness values, replay-state authority, mTLS PKI/key custody and proxy topology remain separate gates. The library and its dependencies require source/dependency review, conformance testing and independent security review before production.
