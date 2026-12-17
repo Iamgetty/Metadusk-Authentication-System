@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createHmac } from 'node:crypto';
 import { IdentityRegistrationService } from '../src/identity-registration-service.mjs';
 import { validateEnrollmentIntentCompletion } from '../src/enrollment-intent-repository.mjs';
 
@@ -67,6 +68,12 @@ function fixture({ registrationStatus = 'created', failDii = false } = {}) {
     enrollmentIntentRepository: repository,
     createPasswordVerifier: async () => verifier,
     verifyPassword: async (password, storedVerifier) => password === 'correct-password' && storedVerifier === verifier,
+    createIdentityRequestBinding: async ({ tenantId, clientId, enrollmentRequestRef, identity }) => ({
+      keyVersion: 'test-mas-binding-v1',
+      mac: createHmac('sha256', 'test-only-not-production-key')
+        .update(JSON.stringify([tenantId, clientId, enrollmentRequestRef, identity]))
+        .digest('hex'),
+    }),
     clock: () => new Date(at),
   });
   return { service, calls, records };
