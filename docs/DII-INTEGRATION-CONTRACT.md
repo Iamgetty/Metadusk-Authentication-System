@@ -1,6 +1,6 @@
 # MAS–DII Integration Contract (proposal)
 
-**Status:** Draft 0.1 — architecture proposal only; not an implemented API or production contract.  
+**Status:** Draft 0.1 — logical ownership proposal; service-channel mechanism owner-approved for implementation, but no API/production contract is implemented.  
 **Owners:** Metadusk Authentication System (MAS) and Metadusk Identity (DII/MIVC).  
 **Purpose:** Establish a single owner for authentication credentials and define the service boundary before either repository implements the integration.
 
@@ -56,7 +56,7 @@ This sequence is a target design, not a claim that endpoints or adapters current
 2. MAS validates the credential, factor, challenge, tenant binding and applicable risk/assurance requirements.
 3. MAS resolves the immutable DII subject reference associated with the authenticated principal. If the reference is missing, disabled or ambiguous, authentication fails closed.
 4. MAS obtains an authorization decision from DII for the requested tenant, client, audience, resource and requested scopes. DII evaluates identity status, organisation membership and policy.
-5. DII returns a bounded authorization result containing the subject, tenant, audience, granted scopes, policy version and expiry. The production transport and integrity mechanism (mutual TLS plus a signed, audience-bound decision assertion or an equivalently reviewed design) must be specified before implementation.
+5. DII returns a bounded authorization result containing the subject, tenant, audience, granted scopes, policy version and expiry. The production transport and integrity mechanism is owner-approved as layered mTLS plus RFC 9421 HTTP Message Signatures, with RFC 9530 `Content-Digest` over the exact message content. TLS is mandatory on every hop. The concrete signature algorithm/key profile, service identity names, certificate trust roots/issuer, key custody, freshness parameters and proxy topology remain implementation gates; unconfigured dependencies must fail closed. Independent security review is mandatory before production use.
 6. MAS issues the access token and owns its signing, expiry, refresh and revocation semantics.
 7. Resource services validate the MAS issuer, audience, signature against MAS JWKS, expiry and token identifiers. They enforce the authorization claims and consult the approved revocation/introspection mechanism where immediate revocation is required.
 
@@ -132,4 +132,4 @@ The integration is not production-ready until both repositories have:
 
 ## 9. Implementation status
 
-This file is an architecture proposal only. It does not establish that MAS has a running service, issuer, JWKS endpoint, API, database, key store or deployed infrastructure. No DII integration is enabled by this document.
+This file remains a logical architecture proposal; the trusted-channel mechanism is approved for implementation, but the protocol is not implemented. It does not establish that MAS has a running service, issuer, JWKS endpoint, API, database, key store or deployed infrastructure. No DII integration is enabled by this document.
