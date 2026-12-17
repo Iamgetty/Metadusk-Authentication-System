@@ -1,8 +1,8 @@
 {
   "protocol": "DII-MAS-REGISTRATION",
   "version": "v0.2",
-  "status": "candidate-framing-vector-only-normalization-unapproved",
-  "encoding": "UTF-8 scalar strings; uint16be field ID + uint32be byte length + value",
+  "status": "approved-v0.2-compatibility-first-normalization-baseline",
+  "encoding": "ASCII domain prefix DII-MAS-REGISTRATION NUL v0.2 NUL, then UTF-8 scalar strings; uint16be field ID + uint32be UTF-8 byte length + exact normalized value; fields 1-5 in order; maximum total frame 4096 bytes.",
   "fields": [
     {
       "id": 1,
@@ -33,7 +33,16 @@
   "canonicalHex": "4449492d4d41532d524547495354524154494f4e0076302e320000010000000874656e616e742d61000200000008636c69656e742d610003000000077265712d303031000400000011616c696365406578616d706c652e636f6d00050000000d416c696365204578616d706c65",
   "canonicalByteLength": 109,
   "notes": [
-    "Values are already normalized; this vector does not approve email or display-name normalization.",
-    "Test data only. No MAC output or production key material is included."
-  ]
+    "Normative shared v0.2 compatibility-first baseline approved by project owner on 2026-12-18.",
+    "This baseline example remains a deterministic framing vector; additional raw-input acceptance/rejection vectors are required for conformance.",
+    "No MAC output or production key material is included.",
+    "v0.1 behavior and existing records are not retroactively reinterpreted."
+  ],
+  "normalization": {
+    "tenantId": "Preserve exact validated string and case; reject malformed Unicode scalar sequences; no trim or case folding.",
+    "clientId": "Preserve exact authenticated client identifier and case; reject malformed Unicode scalar sequences; no trim or case folding.",
+    "registrationRequestRef": "Preserve exact validated request reference and case; reject malformed Unicode scalar sequences; no trim or case folding.",
+    "email": "Reject C0 controls and DEL before trimming; ECMAScript edge trim then default Unicode toLowerCase over the entire address; 1-254 UTF-16 code units; existing DII address-shape predicate; no IDNA, EAI, NFC or NFKC.",
+    "displayName": "Reject C0 controls and DEL before trimming; ECMAScript edge trim; preserve internal whitespace, case and scalar sequence; 1-100 UTF-16 code units; no NFC or NFKC."
+  }
 }
