@@ -81,3 +81,12 @@ The dependency is declared as development-only. MAS pins the library and all thr
 The first test suite covers Ed25519 request signing/verification, exact raw-body SHA-256 digest verification, algorithm downgrade and missing-algorithm rejection, freshness-policy rejection, duplicate header rejection, injected mTLS/key/trust providers and DII response request binding. These are prototype tests, not an independent security audit or production qualification.
 
 The prototype deliberately does not select production freshness numbers, mTLS PKI/certificate algorithms, key custody/KMS/HSM, service identity names, proxy topology, endpoint paths or replay-state authority. It adds no replay cache or durable state.
+
+
+## 2026-12-17 — transport-neutral orchestration follow-up
+
+The isolated MAS workspace now includes `sendSignedDiiRequest`. It validates that DII response-verification trust providers are configured before any outbound request is sent, signs the exact request bytes, calls an injected transport callback, requires exact response bytes plus an authenticated peer identity, and verifies the DII response before returning. The transport callback is responsible for the approved mTLS connection and deriving peer identity from the verified TLS peer.
+
+The DII side now has a matching transport-neutral `processVerifiedMasRequest` pipeline. It verifies the request before invoking an explicit DII application callback, preflights response-signing configuration before that callback, and signs the resulting response with `;req` binding. The callback must enforce DII authorization and atomic replay/idempotency through the selected identity authority. Neither helper registers a route, chooses an endpoint path, creates a concrete network client, implements retry/replay storage, or changes production runtime dependencies.
+
+Latest code/test heads: MAS PR #11 `98e3165e18d2386696fa9a9d59762e4233746251`; DII PR #277 `d6244123fdd8b5cdb73cb50001235eaf1e6ba047`. MAS workspace signature tests: 13 passed; DII Identity Core: 831 passed. Exact-head workflows and remaining release boundaries are recorded in the DII consolidation ledger. This remains an isolated prototype and not a production approval.
