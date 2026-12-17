@@ -119,3 +119,11 @@ test('rejects malformed context and password payload before calling DII', async 
   }));
   assert.equal(calls.dii.length, 0);
 });
+
+test('MAS preserves raw identity strings and delegates v0.2 normalization to DII', async () => {
+  const { service, calls } = fixture();
+  const rawIdentity = { email: ' Person@Example.COM ', displayName: '  Person One  ' };
+  const result = await service.register({ ...input, identity: rawIdentity });
+  assert.equal(result.outcome, 'completed');
+  assert.deepEqual(calls.dii[0].identity, rawIdentity);
+});
