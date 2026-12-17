@@ -1,0 +1,39 @@
+{
+  "protocol": "DII-MAS-REGISTRATION",
+  "version": "v0.2",
+  "status": "candidate-framing-vector-only-normalization-unapproved",
+  "encoding": "UTF-8 scalar strings; uint16be field ID + uint32be byte length + value",
+  "fields": [
+    {
+      "id": 1,
+      "name": "tenantId",
+      "value": "tenant-a"
+    },
+    {
+      "id": 2,
+      "name": "clientId",
+      "value": "client-a"
+    },
+    {
+      "id": 3,
+      "name": "registrationRequestRef",
+      "value": "req-001"
+    },
+    {
+      "id": 4,
+      "name": "email",
+      "value": "alice@example.com"
+    },
+    {
+      "id": 5,
+      "name": "displayName",
+      "value": "Alice Example"
+    }
+  ],
+  "canonicalHex": "4449492d4d41532d524547495354524154494f4e0076302e320000010000000874656e616e742d61000200000008636c69656e742d610003000000077265712d303031000400000011616c696365406578616d706c652e636f6d00050000000d416c696365204578616d706c65",
+  "canonicalByteLength": 109,
+  "notes": [
+    "Values are already normalized; this vector does not approve email or display-name normalization.",
+    "Test data only. No MAC output or production key material is included."
+  ]
+}
