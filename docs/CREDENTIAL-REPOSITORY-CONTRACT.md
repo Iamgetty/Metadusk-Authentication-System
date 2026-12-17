@@ -12,7 +12,7 @@ A record contains only:
 - credentialId: opaque MAS credential identifier.
 - tenantId: tenant identifier from the approved DII binding.
 - subjectRef: immutable DII subject reference.
-- verifier: Argon2id PHC verifier; never the raw password.
+- verifier: a bounded, supported Argon2id PHC verifier validated by the same policy used for password verification; never the raw password.
 - status: active or disabled.
 - version: positive monotonically increasing credential version.
 - createdAt and updatedAt: canonical UTC timestamps.
@@ -27,12 +27,21 @@ The MAS persistence adapter must implement:
 - replacePasswordVerifier(input): compare-and-swap using the expected credential version; increment version atomically and update timestamp.
 - setPasswordCredentialStatus(input): atomically change active/disabled status using an expected version; idempotency and audit semantics must be specified.
 
-The production adapter must guarantee durable writes, cross-instance consistency, transaction/conditional-write semantics, tenant isolation, backup and recovery, encryption at rest, key management, retention, auditability and tested restore procedures. Unique constraints and version checks must be enforced by the persistence authority, not only in application code.
+### Mutation command shapes
+
+The current package validators accept these command fields:
+
+- Verifier replacement: tenantId, subjectRef, expectedVersion, verifier, updatedAt.
+- Status change: tenantId, subjectRef, expectedVersion, status, updatedAt.
+
+Both commands require a tenant and immutable DII subject reference, a positive safe-integer expectedVersion, and a canonical UTC timestamp. The verifier replacement accepts only an Argon2id PHC verifier that passes the password-verifier module's algorithm-version, encoded-work-factor, salt-length and hash-length bounds; status is limited to active or disabled. Validators return frozen copies and reject malformed input.
+
+The adapter contract remains responsible for the actual atomic operation: match the stored version to expectedVersion, then increment the version exactly once with the mutation. A mismatch must return a conflict result and must not overwrite the newer record. The package does not yet standardize adapter-specific conflict/error types or idempotency keys; those must be specified before a production adapter is built.
 
 ## Security requirements
 
 - Raw passwords are never accepted by repository methods or persisted.
-- Verifiers are accepted only in Argon2id PHC form.
+- Verifiers are accepted only when they pass the same bounded Argon2id validation used by the password verification primitive; prefix-only validation is insufficient.
 - All lookup and mutation operations are tenant-scoped.
 - A missing, disabled, malformed or ambiguous credential fails closed.
 - Verifier replacement and disablement use optimistic concurrency to prevent lost updates.
@@ -47,4 +56,4 @@ This contract does not select PostgreSQL, DynamoDB, Redis, a cloud vendor, a sch
 
 ## Implementation status
 
-src/credentials/credential-repository.mjs defines the abstract repository port and validates canonical records and tenant-scoped lookup keys. Tests cover these rules and prove the abstract port fails closed when no adapter is configured. There is no production persistence adapter or authentication flow yet.
+`packages/credentials/src/credential-repository.mjs` defines the abstract repository port and validates canonical records, tenant-scoped lookup keys and versioned mutation commands. Tests live alongside the package in `packages/credentials/test/`. There is no production persistence adapter or authentication flow yet.
