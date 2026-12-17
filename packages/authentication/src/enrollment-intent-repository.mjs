@@ -22,9 +22,24 @@ function timestamp(value, field) {
       !Number.isFinite(Date.parse(value)) || new Date(value).toISOString() !== value) throw fail(field);
 }
 
+function assertUnicodeScalars(value, field) {
+  for (let i = 0; i < value.length; i += 1) {
+    const unit = value.charCodeAt(i);
+    if (unit >= 0xd800 && unit <= 0xdbff) {
+      const next = value.charCodeAt(i + 1);
+      if (!(next >= 0xdc00 && next <= 0xdfff)) throw fail(field);
+      i += 1;
+    } else if (unit >= 0xdc00 && unit <= 0xdfff) {
+      throw fail(field);
+    }
+  }
+}
+
 export function createIdentityRequestDigest({ email, displayName } = {}) {
   if (typeof email !== 'string' || email.length === 0 ||
       typeof displayName !== 'string' || displayName.length === 0) throw fail('identity');
+  assertUnicodeScalars(email, 'email');
+  assertUnicodeScalars(displayName, 'displayName');
   const prefix = Buffer.from('MAS-ENROLLMENT-IDENTITY-REQUEST\0v1\0', 'ascii');
   const fields = [email, displayName].map(value => Buffer.from(value, 'utf8'));
   const chunks = [prefix];
