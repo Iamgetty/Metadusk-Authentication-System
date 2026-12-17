@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { validatePasswordCredentialRecord } from '@metadusk/mas-credentials/credential-repository';
 import { isSupportedArgon2idVerifier } from '@metadusk/mas-credentials/password-verifier';
 
@@ -22,44 +21,22 @@ function timestamp(value, field) {
       !Number.isFinite(Date.parse(value)) || new Date(value).toISOString() !== value) throw fail(field);
 }
 
-function assertUnicodeScalars(value, field) {
-  for (let i = 0; i < value.length; i += 1) {
-    const unit = value.charCodeAt(i);
-    if (unit >= 0xd800 && unit <= 0xdbff) {
-      const next = value.charCodeAt(i + 1);
-      if (!(next >= 0xdc00 && next <= 0xdfff)) throw fail(field);
-      i += 1;
-    } else if (unit >= 0xdc00 && unit <= 0xdfff) {
-      throw fail(field);
-    }
-  }
-}
-
-export function createIdentityRequestDigest({ email, displayName } = {}) {
-  if (typeof email !== 'string' || email.length === 0 ||
-      typeof displayName !== 'string' || displayName.length === 0) throw fail('identity');
-  assertUnicodeScalars(email, 'email');
-  assertUnicodeScalars(displayName, 'displayName');
-  const prefix = Buffer.from('MAS-ENROLLMENT-IDENTITY-REQUEST\0v1\0', 'ascii');
-  const fields = [email, displayName].map(value => Buffer.from(value, 'utf8'));
-  const chunks = [prefix];
-  for (let index = 0; index < fields.length; index += 1) {
-    const header = Buffer.alloc(6);
-    header.writeUInt16BE(index + 1, 0);
-    header.writeUInt32BE(fields[index].byteLength, 2);
-    chunks.push(header, fields[index]);
-  }
-  return createHash('sha256').update(Buffer.concat(chunks)).digest('hex');
+export function validateIdentityRequestBinding(binding) {
+  exactKeys(binding, ['keyVersion', 'mac'], 'identity request binding');
+  required(binding.keyVersion, 'keyVersion', 64);
+  if (!/^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$/.test(binding.keyVersion) ||
+      typeof binding.mac !== 'string' || !/^[a-f0-9]{64}$/.test(binding.mac)) throw fail('identityRequestBinding');
+  return Object.freeze({ keyVersion: binding.keyVersion, mac: binding.mac });
 }
 
 export function validateEnrollmentIntentRecord(record) {
   exactKeys(record, [
     'intentId', 'tenantId', 'clientId', 'enrollmentRequestRef',
-    'identityRequestDigest', 'verifier', 'status', 'version',
+    'identityRequestBinding', 'verifier', 'status', 'version',
     'subjectRef', 'credentialId', 'createdAt', 'updatedAt'
   ], 'enrollment intent');
   for (const field of ['intentId', 'tenantId', 'clientId', 'enrollmentRequestRef']) required(record[field], field);
-  if (typeof record.identityRequestDigest !== 'string' || !/^[a-f0-9]{64}$/.test(record.identityRequestDigest)) throw fail('identityRequestDigest');
+  const identityRequestBinding = validateIdentityRequestBinding(record.identityRequestBinding);
   if (!isSupportedArgon2idVerifier(record.verifier)) throw fail('verifier');
   if (!['reserved', 'completed'].includes(record.status)) throw fail('status');
   if (!Number.isSafeInteger(record.version) || record.version < 1) throw fail('version');
@@ -71,7 +48,7 @@ export function validateEnrollmentIntentRecord(record) {
   timestamp(record.createdAt, 'createdAt');
   timestamp(record.updatedAt, 'updatedAt');
   if (Date.parse(record.updatedAt) < Date.parse(record.createdAt)) throw fail('updatedAt');
-  return Object.freeze({ ...record });
+  return Object.freeze({ ...record, identityRequestBinding });
 }
 
 export function validateEnrollmentIntentKey(key) {
