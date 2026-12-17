@@ -330,3 +330,27 @@ test('MAS transport orchestrator signs the request and verifies exact DII respon
   assert.equal(result.verification.algorithm, 'ed25519');
   assert.deepEqual(result.rawBody, responseBody);
 });
+
+
+test('MAS transport preflights DII response trust before sending a request', async () => {
+  const { keyId, signer, trust } = await fixture();
+  const request = requestObject();
+  const { verifySignature, ...incompleteTrust } = trust;
+  let sent = false;
+
+  await assert.rejects(() => sendSignedDiiRequest({
+    request,
+    rawBody: encoder.encode('{"must-not-send":true}'),
+    keyId,
+    signer,
+    created: nowSeconds,
+    expiresAfter: 120,
+    send: async () => {
+      sent = true;
+      return {};
+    },
+    ...incompleteTrust,
+  }));
+  assert.equal(sent, false);
+  assert.equal(request.headers['Signature-Input'], undefined);
+});
