@@ -1,6 +1,6 @@
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import {
-  DynamoDBDocumentClient, GetCommand, PutCommand, TransactWriteCommand,
+  DynamoDBDocumentClient, GetCommand, PutCommand, UpdateCommand, TransactWriteCommand,
 } from '@aws-sdk/lib-dynamodb';
 import {
   EnrollmentIntentRepository,
@@ -24,13 +24,13 @@ function intentPartition(key) {
 function intentKey(key) {
   return { pk: intentPartition(key), sk: 'INTENT' };
 }
-function credentialKey(tenantId, subjectRef) {
+function enrollmentCredentialKey(tenantId, enrollmentRequestRef) {\n  return { pk: 'TENANT#' + encoded(tenantId), sk: 'ENROLLMENT#' + encoded(enrollmentRequestRef) };\n}\nfunction credentialKey(tenantId, subjectRef) {
   return {
     pk: 'TENANT#' + encoded(tenantId),
     sk: 'CREDENTIAL#SUBJECT#' + encoded(subjectRef),
   };
 }
-function fromIntentItem(item) {
+function stripStorageFields(item) {\n  const { pk: _pk, sk: _sk, entityType: _entityType, ...record } = item;\n  return record;\n}\nfunction fromIntentItem(item) {
   if (!item || item.entityType !== 'enrollment_intent') return null;
   const { pk: _pk, sk: _sk, entityType: _entityType, ...record } = item;
   return validateEnrollmentIntentRecord(record);
@@ -52,7 +52,7 @@ export class DynamoDbEnrollmentIntentRepository extends EnrollmentIntentReposito
     this.tableName = tableName;
   }
 
-  async reserveEnrollmentIntent(record) {
+  async createPasswordCredential(input) {\n    const record = validatePasswordCredentialRecord(input);\n    const item = { ...credentialKey(record.tenantId, record.subjectRef), entityType: 'password_credential', ...record };\n    const requestItem = { ...enrollmentCredentialKey(record.tenantId, record.enrollmentRequestRef), entityType: 'credential_enrollment_lookup', credentialId: record.credentialId, subjectRef: record.subjectRef };\n    try {\n      await this.documentClient.send(new TransactWriteCommand({ TransactItems: [\n        { Put: { TableName: this.tableName, Item: item, ConditionExpression: 'attribute_not_exists(pk) AND attribute_not_exists(sk)' } },\n        { Put: { TableName: this.tableName, Item: requestItem, ConditionExpression: 'attribute_not_exists(pk) AND attribute_not_exists(sk)' } },\n      ] }));\n      return record;\n    } catch (error) {\n      if (!isConditionalFailure(error)) throw new Error('MAS credential creation failed.');\n      const existing = await this.findPasswordCredentialByEnrollmentRequest({ tenantId: record.tenantId, enrollmentRequestRef: record.enrollmentRequestRef });\n      if (existing && existing.subjectRef === record.subjectRef && existing.verifier === record.verifier) return existing;\n      throw new Error('MAS credential uniqueness conflict.');\n    }\n  }\n\n  async findPasswordCredential(input) {\n    const key = validateCredentialLookupKey(input);\n    const response = await this.documentClient.send(new GetCommand({ TableName: this.tableName, Key: credentialKey(key.tenantId, key.subjectRef), ConsistentRead: true }));\n    return response.Item?.entityType === 'password_credential' ? validatePasswordCredentialRecord(stripStorageFields(response.Item)) : null;\n  }\n\n  async findPasswordCredentialByEnrollmentRequest(input) {\n    const key = validateEnrollmentRequestLookupKey(input);\n    const response = await this.documentClient.send(new GetCommand({ TableName: this.tableName, Key: enrollmentCredentialKey(key.tenantId, key.enrollmentRequestRef), ConsistentRead: true }));\n    if (response.Item?.entityType !== 'credential_enrollment_lookup') return null;\n    return this.findPasswordCredential({ tenantId: key.tenantId, subjectRef: response.Item.subjectRef });\n  }\n\n  async replacePasswordVerifier(input) {\n    const change = validatePasswordVerifierReplacement(input);\n    try {\n      const response = await this.documentClient.send(new UpdateCommand({\n        TableName: this.tableName, Key: credentialKey(change.tenantId, change.subjectRef),\n        UpdateExpression: 'SET #verifier = :verifier, #version = #version + :one, #updatedAt = :updatedAt',\n        ConditionExpression: '#entityType = :credential AND #version = :expectedVersion AND #status = :active',\n        ExpressionAttributeNames: { '#entityType': 'entityType', '#verifier': 'verifier', '#version': 'version', '#updatedAt': 'updatedAt', '#status': 'status' },\n        ExpressionAttributeValues: { ':credential': 'password_credential', ':verifier': change.verifier, ':one': 1, ':updatedAt': change.updatedAt, ':expectedVersion': change.expectedVersion, ':active': 'active' },\n        ReturnValues: 'ALL_NEW',\n      }));\n      return validatePasswordCredentialRecord(stripStorageFields(response.Attributes));\n    } catch (error) {\n      if (isConditionalFailure(error)) throw new Error('MAS credential verifier version conflict.');\n      throw new Error('MAS credential verifier update failed.');\n    }\n  }\n\n  async setPasswordCredentialStatus(input) {\n    const change = validatePasswordCredentialStatusChange(input);\n    try {\n      const response = await this.documentClient.send(new UpdateCommand({\n        TableName: this.tableName, Key: credentialKey(change.tenantId, change.subjectRef),\n        UpdateExpression: 'SET #status = :status, #version = #version + :one, #updatedAt = :updatedAt',\n        ConditionExpression: '#entityType = :credential AND #version = :expectedVersion',\n        ExpressionAttributeNames: { '#entityType': 'entityType', '#status': 'status', '#version': 'version', '#updatedAt': 'updatedAt' },\n        ExpressionAttributeValues: { ':credential': 'password_credential', ':status': change.status, ':one': 1, ':updatedAt': change.updatedAt, ':expectedVersion': change.expectedVersion },\n        ReturnValues: 'ALL_NEW',\n      }));\n      return validatePasswordCredentialRecord(stripStorageFields(response.Attributes));\n    } catch (error) {\n      if (isConditionalFailure(error)) throw new Error('MAS credential status version conflict.');\n      throw new Error('MAS credential status update failed.');\n    }\n  }\n\n  async reserveEnrollmentIntent(record) {
     const valid = validateEnrollmentIntentRecord(record);
     const key = validateEnrollmentIntentKey({
       tenantId: valid.tenantId,
