@@ -8,6 +8,7 @@ import {
   signMasRequest,
   verifyMasRequest,
   verifyDiiResponse,
+  sendSignedDiiRequest,
 } from '../src/index.mjs';
 
 const encoder = new TextEncoder();
@@ -250,4 +251,82 @@ test('MAS accepts an independently generated Node crypto DII response signature 
   assert.equal(result.algorithm, 'ed25519');
   assert.equal(result.keyId, keyId);
   assert.equal(receivedSigningBase, expectedSigningBase, 'request-bound RFC 9421 canonical base must match independent profile fixture');
+});
+
+
+test('MAS transport orchestrator signs the request and verifies exact DII response bytes before returning', async () => {
+  const { keyId, signer, trust } = await fixture();
+  const request = requestObject();
+  const requestBody = encoder.encode('{"transport":"request"}');
+  const responseBody = encoder.encode('{"transport":"response"}');
+  const diiPair = await webcrypto.subtle.generateKey({ name: 'Ed25519' }, true, ['sign', 'verify']);
+  const diiKeyId = 'test-dii-transport-ed25519-01';
+  const responseHeaders = { 'content-type': 'application/json' };
+  const response = {
+    req: request,
+    statusCode: 201,
+    getHeaders: () => responseHeaders,
+    setHeader: (name, value) => { responseHeaders[name.toLowerCase()] = value; },
+  };
+  const send = async ({ request: sentRequest, rawBody }) => {
+    assert.equal(Buffer.from(rawBody).toString('utf8'), Buffer.from(requestBody).toString('utf8'));
+    assert.ok(sentRequest.headers['Signature-Input']);
+    assert.ok(sentRequest.headers.Signature);
+    responseHeaders['content-digest'] = `sha-256=:${createHash('sha256').update(responseBody).digest('base64')}:`;
+    const diiKey = {
+      keyId: diiKeyId,
+      algorithm: { name: 'Ed25519' },
+      signatureAlgorithm: 'ed25519',
+      signer: async ({ signingString }) => new Uint8Array(await webcrypto.subtle.sign(
+        'Ed25519', diiPair.privateKey, encoder.encode(signingString),
+      )),
+    };
+    await signAsRFC9421ToRequestOrResponse(response, {
+      'mas-dii-v1': {
+        key: diiKey,
+        identifiers: [
+          '@status',
+          ['@method', { req: true }],
+          ['@authority', { req: true }],
+          ['@path', { req: true }],
+          'content-type',
+          'content-digest',
+          ['content-type', { req: true }],
+          ['content-digest', { req: true }],
+          [CORRELATION_HEADER, { req: true }],
+        ],
+        created: nowSeconds,
+        expiresAfter: 120,
+      },
+    });
+    return {
+      response,
+      rawBody: responseBody,
+      peerIdentity: { service: 'dii-test' },
+    };
+  };
+
+  const result = await sendSignedDiiRequest({
+    request,
+    rawBody: requestBody,
+    keyId,
+    signer,
+    created: nowSeconds,
+    expiresAfter: 120,
+    send,
+    tenantContext: trust.tenantContext,
+    validatePeerIdentity: async (peer) => peer?.service === 'dii-test',
+    validateRequestTarget: trust.validateRequestTarget,
+    resolveTrustedKey: async ({ keyId: requested, peerIdentity }) =>
+      requested === diiKeyId && peerIdentity?.service === 'dii-test' ? diiPair.publicKey : undefined,
+    verifySignature: async ({ key, signature, signingString }) =>
+      webcrypto.subtle.verify('Ed25519', key, signature, encoder.encode(signingString)),
+    now: clock,
+    clockSkew,
+    validateFreshness,
+  });
+
+  assert.equal(result.verification.verified, true);
+  assert.equal(result.verification.algorithm, 'ed25519');
+  assert.deepEqual(result.rawBody, responseBody);
 });
