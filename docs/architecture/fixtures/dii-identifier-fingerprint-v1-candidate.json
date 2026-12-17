@@ -1,0 +1,42 @@
+{
+  "protocol": "DII-IDENTIFIER-FINGERPRINT",
+  "version": "v1",
+  "status": "candidate-framing-vectors-only-normalization-unapproved",
+  "normalization": "Inputs are assumed already normalized. No trimming, case folding, Unicode normalization, phone parsing, government-ID interpretation, or provider-subject parsing is specified or performed.",
+  "fields": [
+    "tenantId",
+    "identifierType",
+    "identifierValue"
+  ],
+  "encoding": "ASCII domain prefix followed by uint16 big-endian field ID, uint32 big-endian UTF-8 byte length, and UTF-8 value for each field in order.",
+  "vectors": [
+    {
+      "tenantId": "tenant-a",
+      "identifierType": "email",
+      "identifierValue": "alice@example.com",
+      "canonicalByteLength": 78,
+      "canonicalHex": "4449492d4944454e5449464945522d46494e4745525052494e540076310000010000000874656e616e742d61000200000005656d61696c000300000011616c696365406578616d706c652e636f6d"
+    },
+    {
+      "tenantId": "tenant-a",
+      "identifierType": "phone",
+      "identifierValue": "+14155550100",
+      "canonicalByteLength": 73,
+      "canonicalHex": "4449492d4944454e5449464945522d46494e4745525052494e540076310000010000000874656e616e742d6100020000000570686f6e6500030000000c2b3134313535353530313030"
+    },
+    {
+      "tenantId": "tenant-a",
+      "identifierType": "government_id",
+      "identifierValue": "ID-12345",
+      "canonicalByteLength": 77,
+      "canonicalHex": "4449492d4944454e5449464945522d46494e4745525052494e540076310000010000000874656e616e742d6100020000000d676f7665726e6d656e745f696400030000000849442d3132333435"
+    },
+    {
+      "tenantId": "tenant-a",
+      "identifierType": "provider_subject",
+      "identifierValue": "issuer|subject-001",
+      "canonicalByteLength": 90,
+      "canonicalHex": "4449492d4944454e5449464945522d46494e4745525052494e540076310000010000000874656e616e742d6100020000001070726f76696465725f7375626a6563740003000000126973737565727c7375626a6563742d303031"
+    }
+  ]
+}\n
