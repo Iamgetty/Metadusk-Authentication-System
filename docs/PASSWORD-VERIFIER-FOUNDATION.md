@@ -9,8 +9,9 @@ The initial MAS code package provides a password-verifier primitive using Argon2
 - 19 MiB memory cost, two iterations, one lane and a 32-byte output.
 - UTF-8 input bounded to 1,024 bytes to limit pathological inputs.
 - No silent trimming or normalization of passwords.
-- Malformed or unsupported stored verifier values fail closed.
-- Unit tests cover successful verification, wrong passwords, malformed verifiers, unique salts and input boundaries.
+- Stored verifier parameters are parsed and bounded before verification: Argon2id version 19, memory from 19 MiB to 256 MiB, iterations from 2 to 6, parallelism from 1 to 4, and minimum salt/hash lengths.
+- Malformed, unsupported or out-of-policy stored verifier values fail closed before expensive verification.
+- Unit tests cover successful verification, wrong passwords, malformed verifiers, unique salts, input boundaries and unsafe encoded work factors.
 
 ## Ownership and storage
 
@@ -31,7 +32,7 @@ Do not expose this primitive directly as a public endpoint. A production authent
 
 ## Parameter review
 
-The Argon2id parameters are an initial baseline, not a universal production setting. Benchmark on the intended MAS runtime and hardware, review current OWASP guidance, and set parameters so verification cost is resistant to offline attacks while remaining safe under expected concurrency. Parameter changes require tests and a migration/rehash strategy.
+The generation parameters are an initial baseline, not a universal production setting. Benchmark on the intended MAS runtime and hardware, review current OWASP guidance, and set parameters so verification cost is resistant to offline attacks while remaining safe under expected concurrency. The accepted verifier parameter bounds are defensive limits, not a substitute for request-level concurrency controls and rate limiting. Parameter changes require tests and a migration/rehash strategy.
 
 ## Runtime
 
