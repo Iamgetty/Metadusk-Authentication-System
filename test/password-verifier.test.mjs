@@ -7,7 +7,7 @@ import {
 
 test('creates a PHC-encoded Argon2id verifier', async () => {
   const verifier = await createPasswordVerifier('correct horse battery staple');
-  assert.match(verifier, /^\\$argon2id\\$/);
+  assert.match(verifier, /^\$argon2id\$/);
 });
 
 test('uses a unique salt for each password verifier', async () => {
