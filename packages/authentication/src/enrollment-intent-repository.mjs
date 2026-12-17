@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { validatePasswordCredentialRecord } from '@metadusk/mas-credentials/credential-repository';
+import { isSupportedArgon2idVerifier } from '@metadusk/mas-credentials/password-verifier';
 
 function fail(field) {
   return new TypeError(field + ' is invalid.');
@@ -44,7 +45,7 @@ export function validateEnrollmentIntentRecord(record) {
   ], 'enrollment intent');
   for (const field of ['intentId', 'tenantId', 'clientId', 'enrollmentRequestRef']) required(record[field], field);
   if (typeof record.identityRequestDigest !== 'string' || !/^[a-f0-9]{64}$/.test(record.identityRequestDigest)) throw fail('identityRequestDigest');
-  if (typeof record.verifier !== 'string' || !record.verifier.startsWith('$argon2id$')) throw fail('verifier');
+  if (!isSupportedArgon2idVerifier(record.verifier)) throw fail('verifier');
   if (!['reserved', 'completed'].includes(record.status)) throw fail('status');
   if (!Number.isSafeInteger(record.version) || record.version < 1) throw fail('version');
   if (record.status === 'reserved' && (record.subjectRef !== null || record.credentialId !== null)) throw fail('reservation');
