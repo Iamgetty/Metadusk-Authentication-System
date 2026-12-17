@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
 import {
   createPasswordVerifier as defaultCreatePasswordVerifier,
   verifyPassword as defaultVerifyPassword,
@@ -7,7 +7,7 @@ import {
   validatePasswordCredentialRecord,
 } from '@metadusk/mas-credentials/credential-repository';
 import {
-  createIdentityRequestDigest,
+  validateIdentityRequestBinding,
   validateEnrollmentIntentRecord,
   validateEnrollmentIntentKey,
   validateEnrollmentIntentCompletion,
@@ -82,11 +82,12 @@ export class IdentityRegistrationService {
     enrollmentIntentRepository,
     createPasswordVerifier = defaultCreatePasswordVerifier,
     verifyPassword = defaultVerifyPassword,
+    createIdentityRequestBinding,
     clock = () => new Date(),
   }) {
     for (const [name, dependency] of Object.entries({
       identityRegistrar, enrollmentIntentRepository,
-      createPasswordVerifier, verifyPassword, clock,
+      createPasswordVerifier, verifyPassword, createIdentityRequestBinding, clock,
     })) {
       if (!dependency) throw new TypeError(name + ' dependency is required.');
     }
@@ -95,12 +96,12 @@ export class IdentityRegistrationService {
         typeof enrollmentIntentRepository.findEnrollmentIntent !== 'function' ||
         typeof enrollmentIntentRepository.completeEnrollmentIntent !== 'function' ||
         typeof createPasswordVerifier !== 'function' ||
-        typeof verifyPassword !== 'function' || typeof clock !== 'function') {
+        typeof verifyPassword !== 'function' || typeof createIdentityRequestBinding !== 'function' || typeof clock !== 'function') {
       throw new TypeError('Identity registration dependencies do not implement the required durable ports.');
     }
     Object.assign(this, {
       identityRegistrar, enrollmentIntentRepository,
-      createPasswordVerifier, verifyPassword, clock,
+      createPasswordVerifier, verifyPassword, createIdentityRequestBinding, clock,
     });
   }
 
@@ -120,15 +121,22 @@ export class IdentityRegistrationService {
       clientId: context.clientId,
       enrollmentRequestRef: registrationRequestRef,
     });
-    const identityRequestDigest = createIdentityRequestDigest(identity);
     const occurredAt = this.clock().toISOString();
+    const identityRequestBinding = validateIdentityRequestBinding(
+      await this.createIdentityRequestBinding({
+        tenantId: context.tenantId,
+        clientId: context.clientId,
+        enrollmentRequestRef: registrationRequestRef,
+        identity
+      })
+    );
 
     try {
       const candidateVerifier = await this.createPasswordVerifier(password);
       const reservationCandidate = validateEnrollmentIntentRecord({
         intentId: randomUUID(),
         ...key,
-        identityRequestDigest,
+        identityRequestBinding,
         verifier: candidateVerifier,
         status: 'reserved',
         version: 1,
@@ -143,7 +151,8 @@ export class IdentityRegistrationService {
       if (reserved.tenantId !== key.tenantId ||
           reserved.clientId !== key.clientId ||
           reserved.enrollmentRequestRef !== key.enrollmentRequestRef ||
-          reserved.identityRequestDigest !== identityRequestDigest ||
+          reserved.identityRequestBinding.keyVersion !== identityRequestBinding.keyVersion ||
+          !timingSafeEqual(Buffer.from(reserved.identityRequestBinding.mac, 'hex'), Buffer.from(identityRequestBinding.mac, 'hex')) ||
           await this.verifyPassword(password, reserved.verifier) !== true) {
         return pending(registrationRequestRef);
       }
@@ -212,7 +221,8 @@ export class IdentityRegistrationService {
           completed.tenantId !== context.tenantId ||
           completed.clientId !== context.clientId ||
           completed.enrollmentRequestRef !== registrationRequestRef ||
-          completed.identityRequestDigest !== identityRequestDigest ||
+          completed.identityRequestBinding.keyVersion !== identityRequestBinding.keyVersion ||
+          !timingSafeEqual(Buffer.from(completed.identityRequestBinding.mac, 'hex'), Buffer.from(identityRequestBinding.mac, 'hex')) ||
           completed.subjectRef !== resolved.subjectRef ||
           completed.credentialId !== credentialRecord.credentialId) {
         return pending(registrationRequestRef);
