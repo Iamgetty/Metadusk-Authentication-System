@@ -50,7 +50,7 @@ DII PR #277 now contains a matching test-only `processVerifiedMasRequest` pipeli
 
 ### Current blockers confirmed by source audit
 
-- DII's current `POST /v1/identities` route still calls the existing password-based `IdentityService.register`; that service hashes and stores a DII-local password verifier. It is not the credential-free MAS v0.1 registration message.
+- DII's HTTP server is dependency-injected and its `POST /v1/identities` route forwards the body to the supplied `identityService.register`. The built-in `IdentityService.register` requires a password and hashes it locally; the source audit does not establish which implementation is injected in a deployed instance. The route does not invoke the new MAS signed-request pipeline or the v0.1 credential-free schema validator.
 - DII's current in-memory identity repository is development/test-only and cannot provide durable cross-instance request-reference idempotency.
 - The DII six-profile gate still lacks a first-party `identity.registration` runner mapping.
 - MAS `CredentialRepository` remains an interface; no production persistence authority or adapter is selected/qualified.
