@@ -297,6 +297,7 @@ export async function sendSignedDiiRequest({
   if (typeof send !== 'function') {
     fail('An explicitly configured DII transport callback is required.', 'MAS_DII_TRANSPORT_REQUIRED');
   }
+  assertVerifierConfig({ validatePeerIdentity, validateRequestTarget, resolveTrustedKey, verifySignature, now, clockSkew, validateFreshness });
   await signMasRequest({ request, rawBody, keyId, signer, created, expiresAfter });
   const exchange = await send({ request, rawBody: new Uint8Array(rawBody) });
   if (!exchange || !exchange.response || !(exchange.rawBody instanceof Uint8Array) || !exchange.peerIdentity) {
