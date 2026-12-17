@@ -71,3 +71,13 @@ The MAS and DII adapters must enforce the following outside the generic library:
 ## Explicit non-actions
 
 No runtime dependency was added. No API path, endpoint, freshness value, nonce store, key provider, certificate, service identity, KMS/HSM, database, secret, IAM policy, Cloudflare/AWS resource, production route or deployment was selected or changed. DII's zero-DII-database rule, six-profile launch gate, MIS storage-only boundary, MTS isolation and TradeMate post-launch boundary remain unchanged.
+
+## 2026-12-17 — isolated prototype implementation
+
+A test-only prototype now exercises the selected library in both repositories. MAS has a private workspace package under `packages/http-message-signatures` with an outbound request signer and DII response verifier. DII has an Identity Core test-only verifier for MAS requests and a response signer with RFC 9421 `;req` binding.
+
+The dependency is declared as development-only. MAS pins the library and all three runtime dependencies with exact package versions and root npm overrides. DII pins the library in `apps/identity-core/package-lock.json`; the package is a development dependency used by the conformance test only. Neither production runtime imports the prototype module.
+
+The first test suite covers Ed25519 request signing/verification, exact raw-body SHA-256 digest verification, algorithm downgrade and missing-algorithm rejection, freshness-policy rejection, duplicate header rejection, injected mTLS/key/trust providers and DII response request binding. These are prototype tests, not an independent security audit or production qualification.
+
+The prototype deliberately does not select production freshness numbers, mTLS PKI/certificate algorithms, key custody/KMS/HSM, service identity names, proxy topology, endpoint paths or replay-state authority. It adds no replay cache or durable state.
