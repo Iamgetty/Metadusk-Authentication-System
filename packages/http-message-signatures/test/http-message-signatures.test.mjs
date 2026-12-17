@@ -4,8 +4,8 @@ import { webcrypto } from 'node:crypto';
 import {
   CORRELATION_HEADER,
   signMasRequest,
-  signDiiResponse,
   verifyMasRequest,
+  verifyDiiResponse,
   verifyDiiResponse,
 } from '../src/index.mjs';
 
@@ -109,8 +109,43 @@ test('DII response signature is bound to the original request', async () => {
     headers: { 'content-type': 'application/json' },
   };
   const responseBody = encoder.encode('{"created":true}');
-  await signDiiResponse({ response, request, rawBody: responseBody, keyId, signer, created: nowSeconds, expiresAfter: 120 });
-  const result = await verifyDiiResponse({ response, request, rawBody: responseBody, ...trust });
+  const diiPair = await webcrypto.subtle.generateKey({ name: 'Ed25519' }, true, ['sign', 'verify']);
+  const diiKeyId = 'test-dii-ed25519-01';
+  const diiSigner = (bytes) => webcrypto.subtle.sign('Ed25519', diiPair.privateKey, bytes).then((value) => new Uint8Array(value));
+  const digestEntries = await genSingleRFC9530DigestHeader(responseBody, 'sha-256');
+  response.headers['Content-Digest'] = sh.serializeDictionary(new Map(digestEntries));
+  const diiKey = {
+    keyId: diiKeyId,
+    algorithm: { name: 'Ed25519' },
+    signatureAlgorithm: 'ed25519',
+    signer: async ({ signingString }) => diiSigner(encoder.encode(signingString)),
+  };
+  await signAsRFC9421ToRequestOrResponse(response, {
+    'mas-dii-v1': {
+      key: diiKey,
+      identifiers: [
+        '@status',
+        ['@method', { req: true }],
+        ['@authority', { req: true }],
+        ['@path', { req: true }],
+        'content-type',
+        'content-digest',
+        ['content-type', { req: true }],
+        ['content-digest', { req: true }],
+        [CORRELATION_HEADER, { req: true }],
+      ],
+      created: nowSeconds,
+      expiresAfter: 120,
+    },
+  });
+  const diiTrust = {
+    ...trust,
+    peerIdentity: { service: 'dii-test' },
+    validatePeerIdentity: async (peer) => peer?.service === 'dii-test',
+    resolveTrustedKey: async ({ keyId: requested, peerIdentity }) =>
+      requested === diiKeyId && peerIdentity?.service === 'dii-test' ? diiPair.publicKey : undefined,
+  };
+  const result = await verifyDiiResponse({ response, request, rawBody: responseBody, ...diiTrust });
   assert.equal(result.verified, true);
   request.method = 'PUT';
   await assert.rejects(() => verifyDiiResponse({ response, request, rawBody: responseBody, ...trust }));
