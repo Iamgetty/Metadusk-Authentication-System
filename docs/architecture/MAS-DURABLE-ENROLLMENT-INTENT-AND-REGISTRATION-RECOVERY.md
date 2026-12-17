@@ -366,3 +366,20 @@ Therefore, adopting the proposal may change duplicate detection, account matchin
 The safest migration sequence is: (1) approve semantic rules; (2) generate a read-only collision report over representative existing data; (3) define dual-version lookup and conflict handling; (4) approve a backfill/re-index and rollback plan; (5) only then activate the new normalizer and KMS fingerprints. A failed or ambiguous collision must be quarantined for review, not auto-merged.
 
 This audit is documentation only. No production data was queried or changed, and no runtime, schema, migration or index was modified.
+
+
+## 20. Recommended compatibility-first v0.2 profile — decision requested
+
+**Status: recommendation only; owner approval required.**
+
+The section 18 policy is a cleaner long-term semantic model but changes existing DII identity semantics. To avoid introducing account-matching and duplicate-detection changes as part of the KMS work, the recommended first v0.2 profile is compatibility-first:
+
+- **Email:** retain DII's current edge-trim + lowercase-entire-address behavior for the first version, but close the known control-character and malformed-Unicode gaps and pin exact validation/byte limits. Do not introduce IDNA conversion, EAI or local-part case preservation in this same change. Those can be considered in a later identifier-normalization version after a collision report and migration plan.
+- **Display name:** retain DII's current edge trim, prohibited-control rejection, internal-whitespace preservation and 1–100 UTF-16-code-unit bound for the first version. Pin Unicode scalar validation and UTF-8 encoding behavior; defer NFC until a separate versioned decision and collision analysis.
+- **Tenant/client/request references:** preserve exact existing values and case. Before constraining to ASCII, inventory actual issued IDs and authenticated principal bindings; do not retroactively reject identifiers that are already valid in deployed systems.
+- **Phone:** use an explicit international number or an explicit region supplied by the caller; pin a numbering-plan library and metadata version. Never infer the region from server location.
+- **Government ID and provider subject:** require issuer/jurisdiction components in the data model and frame; do not apply generic value normalization.
+
+This recommendation reduces avoidable v0.1→v0.2 semantic drift while still making the byte protocol deterministic. It does not claim the existing email policy is ideal; it treats identity normalization changes and cryptographic key migration as separate changes with separate risk reviews.
+
+**Owner decision required:** approve the compatibility-first profile as the v0.2 baseline, or explicitly choose the section 18 semantic changes and accept the need for a read-only collision assessment before implementation. Until then, neither profile is normative and no handler integration is safe.
