@@ -80,7 +80,7 @@ function rejectLegacyHeaders(target) {
   if (authorization?.startsWith('Signature ')) {
     fail('Legacy HTTP Signature Authorization format is not accepted.');
   }
-  if (getHeader(target, 'digest') !== undefined) {
+  if (countHeader(target, 'digest') > 0) {
     fail('Legacy Digest is not accepted; RFC 9530 Content-Digest is required.');
   }
 }
@@ -166,11 +166,8 @@ async function verifyMessage({ message, rawBody, request, role, tenantContext, p
   requireSingleHeaders(message, headers);
   rejectLegacyHeaders(message);
   assertSignatureEnvelope(message);
-  if (!isResponse) {
-    if (options.validateRequestTarget(message, tenantContext) !== true) fail('Request target is not trusted.', 'MAS_DII_REQUEST_TARGET_REJECTED');
-  } else {
-    requireSingleHeaders(request, ['content-type', 'content-digest', CORRELATION_HEADER, 'host']);
-  }
+  if (options.validateRequestTarget(isResponse ? request : message, tenantContext) !== true) fail('Request target is not trusted.', 'MAS_DII_REQUEST_TARGET_REJECTED');
+  if (isResponse) requireSingleHeaders(request, ['content-type', 'content-digest', CORRELATION_HEADER, 'host']);
   if (await options.validatePeerIdentity(peerIdentity, tenantContext) !== true) {
     fail('mTLS peer identity was not accepted.', 'MAS_DII_MTLS_PEER_REJECTED');
   }
