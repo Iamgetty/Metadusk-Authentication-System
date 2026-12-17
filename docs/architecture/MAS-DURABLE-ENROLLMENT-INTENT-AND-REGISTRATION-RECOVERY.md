@@ -350,3 +350,19 @@ For each field, fixtures should contain raw input, expected accept/reject result
 ### Decisions still required
 
 The proposal needs explicit agreement on identifier grammar/limits, email syntax and IDNA profile, EAI support, display-name length units, pinned Unicode/phone library versions, government-ID issuer profile format, provider issuer URI rules, and whether these choices are compatible with existing identity records. Until then, retain the existing candidate encoders as isolated testable framing only; do not wire them into handlers or create normative vectors.
+
+
+## 19. Compatibility impact audit — 2026-12-18
+
+A fresh read-only source check against the current default branches confirms that the proposal in section 18 is **not a drop-in continuation of v0.1**:
+
+- DII normalizeEmail() currently applies JavaScript trim() and toLowerCase() to the entire address, including the local part, then applies a 254 UTF-16-code-unit bound and a simple address-shape regex. It does not perform NFC or IDNA conversion.
+- DII display-name validation currently uses JavaScript trim(), rejects U+0000–U+001F and U+007F, and enforces 1–100 UTF-16 code units. It preserves internal whitespace and does not apply NFC.
+- MAS v0.1 requires email and display name to already be edge-trimmed, lowercases the entire email before calling DII, and trims display name. Its validator does not enforce DII's display-name control-character rule.
+- The proposed email rule (preserving local-part case and IDNA-normalizing the domain) can produce a different canonical identifier from the existing DII behavior. The proposed NFC/scalar-count display-name rule also differs from the existing UTF-16-code-unit rule.
+
+Therefore, adopting the proposal may change duplicate detection, account matching and idempotency outcomes for existing identities. Before selecting it, inventory existing email/identifier records and uniqueness constraints, calculate collision classes under each candidate policy without modifying data, and decide whether v0.2 is a new versioned identity key or a compatibility-preserving policy. Do not rewrite existing identifiers or silently merge identities.
+
+The safest migration sequence is: (1) approve semantic rules; (2) generate a read-only collision report over representative existing data; (3) define dual-version lookup and conflict handling; (4) approve a backfill/re-index and rollback plan; (5) only then activate the new normalizer and KMS fingerprints. A failed or ambiguous collision must be quarantined for review, not auto-merged.
+
+This audit is documentation only. No production data was queried or changed, and no runtime, schema, migration or index was modified.
