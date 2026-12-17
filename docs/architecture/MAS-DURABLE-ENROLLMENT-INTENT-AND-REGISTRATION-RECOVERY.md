@@ -204,3 +204,19 @@ Do not hold a database transaction open while calling DII. The reservation trans
 ### Review exit criteria
 
 Before v0.2 approval, reviewers must challenge the password-oracle risk, canonicalization mismatch, key rotation/loss, race winner semantics, reference collision, ambiguous DII response, cleanup/tombstone behavior, and the claim that an identity without an MAS credential is not password-authenticatable. The design must be reviewed against actual DII and MAS code and the candidate durable adapter, not only mocks.
+
+
+## 11. Source-level compatibility audit — current MAS implementation
+
+A read-only inspection of the current `main` source confirms that the v0.1 implementation does not yet satisfy the proposed v0.2 reservation protocol:
+
+- `IdentityRegistrationService.register()` calls `identityRegistrar.registerIdentity()` before looking up or creating a MAS credential. It creates the Argon2id verifier only after DII returns. This is the exact changed-password failure window described in section 1.
+- `validateEnrollmentRequestLookupKey()` accepts only `tenantId` and `enrollmentRequestRef`; it omits `clientId`.
+- The service constructs the lookup using only tenant + reference, despite validating a trusted `clientId` and sending that client ID to DII.
+- `credentialIdFor()` deterministically hashes only tenant + request reference. It also omits client ID. Two clients in the same tenant using the same reference therefore collide in the current identity scheme rather than being independently scoped.
+- The credential repository port documentation and record uniqueness language likewise describe tenant + reference, not the DII tenant + client + reference tuple.
+- `auditSink.append()` is called after credential persistence and is not shown to share an atomic transaction with credential creation. An audit failure can therefore occur after the credential has committed; retry behavior does not prove a transactional outbox.
+
+These are verified source/contract mismatches, not merely hypothetical requirements. The v0.2 design must resolve them explicitly before implementation. The safe design direction is to use tenant + client + reference consistently for intent reservation, credential idempotency and DII request binding; do not assume the current repository port already supports this.
+
+The current v0.1 source remains unchanged. This audit does not authorize a runtime fix, credential-ID migration, schema change, repository-interface change, or API compatibility break. Any eventual change needs a versioned contract, migration/rollback plan and multi-instance concurrency tests.
