@@ -1,0 +1,137 @@
+# MAS durable enrollment intent and DII registration recovery
+
+**Status:** Architecture proposal for review only. Not an approved implementation contract.  
+**Date:** 2026-12-17  
+**Related:** MAS #12 credential repository documentation; DII #278 registration authority and state architecture; DII–MAS registration contract v0.1.
+
+## 1. Problem statement
+
+The current internal IdentityRegistrationService calls the DII registrar before MAS has durably bound the enrollment reference to the password attempt. It then creates the Argon2id verifier only after DII returns a subject reference.
+
+If DII commits the identity and MAS fails before credential persistence, a retry with the same registration reference but a different password can reach DII, recover the same identity, find no MAS credential, and create a credential from the new password. Existing tests cover changed-password rejection only after a credential record exists; they do not cover this failure window.
+
+DII's v0.1 registration request is correctly credential-free. The fix belongs in MAS-owned durable enrollment state; it must not move password material or credential ownership into DII, MIS or MTS.
+
+## 2. Proposed invariant
+
+Before MAS sends a registration request to DII, MAS must durably and atomically reserve the enrollment attempt and bind it to:
+- tenant ID;
+- client ID;
+- stable enrollment/registration request reference;
+- a canonical identity-request binding;
+- an Argon2id password verifier created by MAS;
+- a durable intent state and timestamps.
+
+For the same (tenantId, clientId, enrollmentRequestRef):
+- an exact retry with the original identity request and password resumes the original attempt;
+- a changed identity request is rejected without disclosing a principal or subject reference;
+- a changed password is rejected by verifying against the already-persisted Argon2id verifier; the verifier is never replaced by a retry;
+- a concurrent request cannot create a second intent or credential;
+- the same reference cannot be reused across a different tenant or client to recover another enrollment.
+
+The uniqueness tuple must align with the DII registrar's tenant/client/request-reference scope. The current MAS credential lookup port accepts only (tenantId, enrollmentRequestRef); that is insufficient if DII idempotency is scoped by tenant + client + request reference. The v0.2 design must either add client scope to the MAS enrollment lookup/uniqueness contract or explicitly require tenant-wide unique references across all clients and enforce that invariant end-to-end. Preferred proposal: use the full tenant/client/reference tuple consistently.
+
+## 3. Proposed protocol sequence (not approved)
+
+### Phase A — reserve the MAS intent before DII
+
+1. Validate the trusted tenant/client context, identity attributes and password policy.
+2. Canonicalize the identity request using a documented deterministic encoding.
+3. Generate the bounded Argon2id verifier once.
+4. Compute a keyed request-binding MAC over the canonical tenant/client/reference and identity attributes. Do not use an unkeyed hash of email/name: those fields are low-entropy and susceptible to offline dictionary matching. The MAC key, key identifier, rotation and recovery process require separate security design; no key-management product is selected.
+5. In one MAS-owned durable transaction, insert the enrollment intent with the verifier, keyed request binding, key identifier/version, scope tuple and initial state. Enforce uniqueness on (tenantId, clientId, enrollmentRequestRef).
+6. If the intent already exists, load it under the same scope, compare the request binding in constant time, and verify the submitted password against the stored Argon2id verifier. Do not create or replace the verifier. A mismatch fails closed.
+7. Commit before making any DII network call.
+
+The durable intent temporarily contains a password verifier, not a raw password. It is credential-sensitive MAS data and must receive the same or stronger access controls, encryption-at-rest, logging redaction, retention and incident handling as a password credential. DII, MIS and MTS must never receive or store it.
+
+### Phase B — call DII using the existing credential-free registrar contract
+
+8. Send the v0.1-compatible DII registration request with tenant/client/reference and normalized identity attributes only. No password, verifier, MAC, MFA secret or authentication token is included in the identity payload.
+9. DII atomically creates or recovers the identity using its own durable state authority and returns the same canonical subject/principal references for an exact retry.
+10. A timeout or ambiguous transport outcome leaves the MAS intent durable and resumable. Retry uses the same tuple, request binding and stored verifier; it must not mint a new verifier or a new reference.
+11. A DII conflict/rejection remains a non-success result. MAS must not create an active credential for it. Terminal handling and safe retry policy must be specified in v0.2.
+
+### Phase C — commit the MAS credential and complete the intent
+
+12. After a valid DII created or already_processed response, MAS performs one MAS-owned transaction that:
+    - verifies the durable intent and its scope/binding;
+    - creates or recovers the credential bound to the returned immutable DII subject reference;
+    - enforces tenant + subject credential uniqueness and tenant + client + enrollment-reference idempotency;
+    - marks the intent completed;
+    - writes the corresponding secret-free audit/outbox event in the same transaction.
+13. Only after this transaction commits may the registration response report completion.
+14. Authentication must consult only a committed, enabled MAS credential and the authoritative DII identity/lifecycle result. A prepared enrollment intent is never an authentication credential and cannot be used to authenticate.
+15. If the MAS commit fails after DII success, the intent remains resumable. A retry repeats the same DII reference, receives the same DII identity result, and retries the MAS transaction. It cannot change the password or identity request.
+
+This model does not require a DII pending/activation status. DII may have an identity record before MAS has a credential; that identity is not password-authenticatable because MAS has no committed credential. DII continues to govern identity lifecycle independently. If product requirements demand a global pending/activation state across DII and MAS, that is a separate lifecycle design and requires an explicit versioned DII contract; do not invent it.
+
+## 4. MAS durable transaction and repository requirements
+
+A production MAS adapter must provide cross-instance, durable atomicity for at least:
+- reserve-or-load enrollment intent under the full tenant/client/reference tuple;
+- compare request-binding MAC and verify the submitted password against the stored verifier without replacing it;
+- bind the DII subject reference and create/recover the credential exactly once;
+- complete the intent and append a secret-free audit/outbox record atomically;
+- enforce tenant + subject credential uniqueness and request-reference uniqueness;
+- recover the canonical result after process restart and ambiguous network outcomes;
+- prevent a prepared intent from being mistaken for an active credential.
+
+The current CredentialRepository interface does not provide these intent operations or transactional outbox semantics. The existing createPasswordCredential operation alone cannot close the pre-DII failure window. A separately specified enrollment repository/transaction boundary is required. Whether it shares the MAS credential database is a later architecture decision; no database product or topology is selected.
+
+## 5. Request binding and password-verifier handling
+
+- Use the existing bounded Argon2id password-verifier policy; generate the verifier once when creating the intent.
+- Never persist the raw password, a reversible password representation, or a fast/unkeyed password hash.
+- Do not derive a deterministic credential ID or request key from the password.
+- Use a keyed MAC for the canonical identity request binding, with an explicit key version. The MAC must not include the password. Protect the key, define rotation/old-key verification, and avoid exposing whether a tenant/reference exists.
+- Compare MACs in constant time. Canonicalization must specify Unicode normalization, email normalization, field ordering, encoding and versioning; changing these rules requires compatibility handling.
+- On retry, verify the submitted password against the stored Argon2id verifier. Apply rate limits and abuse controls to avoid turning this into an online password oracle.
+- The pending verifier is a sensitive MAS credential artifact. Restrict reads to the enrollment workflow; do not expose it through general repository APIs, logs, metrics, traces, audit events or support tooling.
+- Define maximum intent lifetime, abandoned-attempt cleanup and deletion behavior without deleting an intent while a DII outcome is ambiguous. Cleanup must preserve enough tombstone/idempotency state to prevent an old reference from being rebound to a different request.
+
+## 6. Concurrency and recovery cases that must be proven
+
+| Case | Required behavior |
+|---|---|
+| Two first requests race on same tenant/client/reference | One durable intent wins; both callers resolve to the same attempt. |
+| Retry with same identity and password | Verify stored binding/verifier and resume; no new verifier or intent. |
+| Retry with changed password | Fail closed before another DII call; never replace the stored verifier. |
+| Retry with changed identity attributes | Fail closed before another DII call; no subject/principal reference disclosed. |
+| Same reference from another tenant/client | No cross-scope lookup or disclosure. |
+| DII commits but response is lost | Intent remains; same DII reference is retried and exact identity result is recovered. |
+| DII succeeds, MAS credential transaction fails | Retry recovers DII result and commits the same MAS credential using the original intent verifier. |
+| Two completion attempts race | One credential and one completed intent; loser reads canonical committed result. |
+| Audit/outbox write fails | Credential and intent completion do not partially commit. |
+| Process restarts at any boundary | Durable intent drives safe recovery; process memory is not relied upon. |
+| DII returns conflict/rejected | No active MAS credential; stable, non-enumerating response and documented terminal/retry policy. |
+| DII identity is later disabled/revoked | MAS authentication fails according to the authoritative DII lifecycle contract; credential status remains MAS-owned. |
+
+Tests must run against the actual candidate durable adapter and multiple independent service instances. In-memory fakes are useful for unit tests but cannot qualify cross-instance uniqueness, transaction isolation, crash recovery, restore or durability.
+
+## 7. Audit and privacy
+
+The MAS transaction should atomically write a minimal outbox event for intent reservation/completion/failure, correlated by tenant, client and opaque request reference. Events must not contain raw passwords, verifiers, MAC keys, full MAC values, tokens, raw identity attributes or provider payloads. DII retains its own identity audit event. Do not assume a distributed transaction or a shared audit database across DII and MAS.
+
+Define retention and deletion for incomplete intents, completed idempotency records and audit records. An ambiguous DII result must be reconciled before any cleanup that could permit reference reuse.
+
+## 8. Versioning and compatibility decisions still required
+
+The following must be resolved and approved before this becomes a v0.2 contract:
+1. Exact registration request-reference scope and uniqueness tuple across DII and MAS.
+2. Canonical identity request encoding and keyed-MAC algorithm/key-version/rotation model.
+3. Intent state transitions, terminal DII outcomes, expiration, reconciliation and tombstone retention.
+4. Exact MAS repository/transaction interfaces and whether intent + credential + outbox share one durable transaction.
+5. Credential activation and DII lifecycle interaction, including disabled/revoked identity behavior.
+6. Error mapping, retry budget, timeouts, backoff, online password-verification rate limits and enumeration resistance.
+7. Tenant isolation, data classification, encryption, backup/restore, DR, deletion and operational ownership.
+8. Compatibility and migration from the current v0.1 orchestration foundation without dual-writing or unsafe fallback.
+9. Independent security review and profile-specific conformance acceptance criteria.
+
+No endpoint path, HTTP method, status enum, schema, database engine, cloud product, region, account, topology, key-management service, IAM role or secret is selected here.
+
+## 9. Explicit non-actions
+
+This proposal does not change MAS or DII runtime code, tests, APIs, endpoints, contracts, schemas, migrations, repository interfaces, persistence adapters, infrastructure, cloud resources, IAM, secrets or deployments. It does not authorize production use or resolve DII's six-profile qualification.
+
+DII remains the identity authority; MAS remains the authentication and credential authority; MIS remains storage-only; MTS remains transient and zero-database. The standalone + first-party DII state-service approval remains scoped to that profile only. MIS + first-party remains unresolved.
