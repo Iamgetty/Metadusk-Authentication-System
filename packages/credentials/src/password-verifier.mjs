@@ -47,7 +47,7 @@ export async function verifyPassword(password, encodedVerifier) {
   }
 }
 
-function isSupportedArgon2idVerifier(encodedVerifier) {
+export function isSupportedArgon2idVerifier(encodedVerifier) {
   if (typeof encodedVerifier !== 'string' || encodedVerifier.length > 512) return false;
 
   const match = /^\$argon2id\$v=(\d+)\$m=(\d+),t=(\d+),p=(\d+)\$([A-Za-z0-9+/]+)\$([A-Za-z0-9+/]+)$/.exec(encodedVerifier);

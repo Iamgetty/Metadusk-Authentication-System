@@ -4,13 +4,15 @@ import {
   CredentialRepository,
   validateCredentialLookupKey,
   validatePasswordCredentialRecord,
-} from '../src/credentials/credential-repository.mjs';
+  validatePasswordCredentialStatusChange,
+  validatePasswordVerifierReplacement,
+} from '../src/credential-repository.mjs';
 
 const validRecord = Object.freeze({
   credentialId: 'cred_01',
   tenantId: 'tenant_01',
   subjectRef: 'dii_subject_01',
-  verifier: '$argon2id$v=19$m=19456,t=2,p=1$c2FsdA$aGFzaA',
+  verifier: '$argon2id$v=19$m=19456,t=2,p=1$c2FsdHNhbHRzYWx0MTIzNA$aGFzaGFzaGFzaGFzaGFzaA',
   status: 'active',
   version: 1,
   createdAt: '2026-12-17T10:00:00.000Z',
@@ -68,6 +70,65 @@ test('lookup keys require tenant and immutable DII subject references', () => {
     () => validateCredentialLookupKey({ tenantId: 'tenant_01', subjectRef: '' }),
     /subjectRef/,
   );
+});
+
+test('validates tenant-scoped compare-and-swap verifier replacement commands', () => {
+  const command = validatePasswordVerifierReplacement({
+    tenantId: 'tenant_01',
+    subjectRef: 'dii_subject_01',
+    expectedVersion: 4,
+    verifier: '$argon2id$v=19$m=19456,t=2,p=1$c2FsdHNhbHRzYWx0MTIzNA$aGFzaGFzaGFzaGFzaGFzaA',
+    updatedAt: '2026-12-17T11:00:00.000Z',
+  });
+
+  assert.deepEqual(command, {
+    tenantId: 'tenant_01',
+    subjectRef: 'dii_subject_01',
+    expectedVersion: 4,
+    verifier: '$argon2id$v=19$m=19456,t=2,p=1$c2FsdHNhbHRzYWx0MTIzNA$aGFzaGFzaGFzaGFzaGFzaA',
+    updatedAt: '2026-12-17T11:00:00.000Z',
+  });
+  assert.equal(Object.isFrozen(command), true);
+  assert.throws(() => validatePasswordVerifierReplacement({
+    tenantId: 'tenant_01',
+    subjectRef: 'dii_subject_01',
+    expectedVersion: 0,
+    verifier: validRecord.verifier,
+    updatedAt: '2026-12-17T11:00:00.000Z',
+  }), /expectedVersion/);
+  assert.throws(() => validatePasswordVerifierReplacement({
+    tenantId: 'tenant_01',
+    subjectRef: 'dii_subject_01',
+    expectedVersion: 4,
+    verifier: 'plaintext',
+    updatedAt: '2026-12-17T11:00:00.000Z',
+  }), /Argon2id/);
+});
+
+test('validates tenant-scoped compare-and-swap status changes', () => {
+  const command = validatePasswordCredentialStatusChange({
+    tenantId: 'tenant_01',
+    subjectRef: 'dii_subject_01',
+    expectedVersion: 7,
+    status: 'disabled',
+    updatedAt: '2026-12-17T11:00:00.000Z',
+  });
+
+  assert.deepEqual(command, {
+    tenantId: 'tenant_01',
+    subjectRef: 'dii_subject_01',
+    expectedVersion: 7,
+    status: 'disabled',
+    updatedAt: '2026-12-17T11:00:00.000Z',
+  });
+  assert.equal(Object.isFrozen(command), true);
+  assert.throws(() => validatePasswordCredentialStatusChange({
+    tenantId: 'tenant_01',
+    subjectRef: 'dii_subject_01',
+    expectedVersion: 7,
+    status: 'pending',
+    updatedAt: '2026-12-17T11:00:00.000Z',
+  }), /status/);
 });
 
 test('repository port fails closed without an explicitly configured adapter', async () => {

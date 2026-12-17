@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   createPasswordVerifier,
   verifyPassword,
-} from '../src/credentials/password-verifier.mjs';
+} from '../src/password-verifier.mjs';
 
 test('creates a PHC-encoded Argon2id verifier', async () => {
   const verifier = await createPasswordVerifier('correct horse battery staple');

@@ -7,13 +7,31 @@
 ## Mission
 Authentication products, services and infrastructure for Metadusk and external customers.
 
+## Products
+- **Metadusk Authenticator** — authentication application.
+- **Metadusk Pass** — passkey/passwordless authentication product.
+
 ## Scope
-Password, passwordless and passkey authentication; MFA, TOTP and push; risk-based authentication; authentication sessions; token issuance and validation; trusted-device management; recovery; enterprise authentication gateway; APIs and SDKs. Named products: Metadusk Authenticator and Metadusk Pass.
+Password, passwordless and passkey authentication; MFA, TOTP and push; risk-based authentication; authentication sessions; token issuance and validation; trusted-device management; recovery; enterprise authentication gateway; APIs and SDKs.
+
+## Monorepo organization
+The repository is organized as a single MAS monorepo:
+- `apps/` — product applications.
+- `services/` — authentication service domains.
+- `packages/` — shared primitives, contracts and adapters.
+- `sdks/` — developer SDKs.
+- `api/` — versioned API specifications and schemas.
+- `infrastructure/` — infrastructure and deployment automation.
+- `security/` — security engineering and qualification.
+- `tests/` — cross-cutting integration and security tests.
+- `docs/` — architecture and operating documentation.
+
+See [monorepo structure](docs/MONOREPO-STRUCTURE.md) for boundaries and migration rules.
 
 ## Ownership boundary
 MAS owns authentication credentials, authenticators, authentication mechanisms, authentication sessions and token services. DII (Metadusk Identity / MIVC) owns identity records, identity lifecycle, proofing and verification decisions, organisation relationships and authorization policy. MIS is an optional DII metadata storage provider, not a credential vault. MSOC owns group-wide security operations. Integrate through documented, versioned interfaces without blurring ownership.
 
 ## Current implementation status
-The repository contains an initial Argon2id password-verifier primitive and unit-test source. It does not yet provide a deployable authentication service, account repository, login flow, MFA, session management, token issuer, JWKS endpoint, public API, or production infrastructure. The password-verifier primitive is not production-qualified.
+The repository contains an initial Argon2id password-verifier primitive and tenant-scoped credential-repository contract with tests. It does not yet provide a deployable authentication service, durable credential repository adapter, login flow, MFA, session management, token issuer, JWKS endpoint, public API, or production infrastructure. The password-verifier primitive is not production-qualified.
 
-See the [repository charter](docs/REPOSITORY-CHARTER.md), [DII integration contract](docs/DII-INTEGRATION-CONTRACT.md), [password-verifier foundation](docs/PASSWORD-VERIFIER-FOUNDATION.md) and [quality/testing plan](docs/QUALITY-AND-TESTING-PLAN.md).
+See the [repository charter](docs/REPOSITORY-CHARTER.md), [DII integration contract](docs/DII-INTEGRATION-CONTRACT.md), [credential repository contract](docs/CREDENTIAL-REPOSITORY-CONTRACT.md), [password-verifier foundation](docs/PASSWORD-VERIFIER-FOUNDATION.md) and [quality/testing plan](docs/QUALITY-AND-TESTING-PLAN.md).

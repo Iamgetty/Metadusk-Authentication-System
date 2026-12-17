@@ -4,7 +4,7 @@
 
 ## Implemented
 
-The initial MAS code package provides a password-verifier primitive using Argon2id:
+The `@metadusk/mas-credentials` workspace package provides a password-verifier primitive using Argon2id:
 - PHC-encoded verifiers with a fresh random salt per hash.
 - 19 MiB memory cost, two iterations, one lane and a 32-byte output.
 - UTF-8 input bounded to 1,024 bytes to limit pathological inputs.

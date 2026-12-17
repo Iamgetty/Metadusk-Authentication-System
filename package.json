@@ -1,10 +1,15 @@
 {
-  "name": "@metadusk/mas-authentication-core",
+  "name": "metadusk-authentication-system",
   "version": "0.1.0",
   "private": true,
-  "description": "Metadusk Authentication System core primitives",
   "type": "module",
-  "engines": { "node": ">=24" },
-  "scripts": { "test": "node --test" },
-  "dependencies": { "argon2": "0.44.0" }
+  "engines": {
+    "node": ">=24"
+  },
+  "workspaces": [
+    "packages/*"
+  ],
+  "scripts": {
+    "test": "npm run test --workspace @metadusk/mas-credentials"
+  }
 }
