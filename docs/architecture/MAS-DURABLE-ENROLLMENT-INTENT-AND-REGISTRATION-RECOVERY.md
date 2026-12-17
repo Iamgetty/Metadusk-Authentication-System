@@ -286,3 +286,12 @@ Source inspection of DII main `apps/identity-core/src/identity-service.mjs` conf
 MAS main currently requires email/displayName to be pre-trimmed before constructing its DII request. It lowercases email and trims displayName but does not enforce DII's displayName control-character rule. DII's email regex also lacks a complete control-character guard (notably NUL). Thus current raw-input acceptance is not identical across the two services.
 
 The DII canonicalization proposal records a candidate v0.2 parity policy, including a shared control-character guard, Unicode/runtime determinism, malformed-surrogate rejection and common golden vectors. These are proposed changes only. Do not change MAS or DII v0.1 runtime behavior or infer normative rules from current MAS code.
+
+
+## 16. DII KMS HMAC approval boundary — 2026-12-18
+
+The project owner has approved AWS KMS HMAC_256 for **DII-owned** registration request MACs and identity-identifier fingerprints. The approved key custody boundary places GenerateMac/VerifyMac inside the DII identity-state-authority Lambda, with separate purpose-specific KMS keys.
+
+This does not authorize MAS to receive DII key material, invoke DII KMS keys, share DII key ARNs, or independently compute DII registration MACs. MAS continues to own its durable enrollment intent and Argon2id verifier. Its enrollment-request binding is a separate MAS-owned concern and requires its own explicit algorithm/key-custody decision if it is to use a keyed MAC.
+
+The DII canonicalization contract remains unresolved, so MAS must not implement a local canonicalizer or assume the DII KMS provider is ready for runtime use. Both services must consume the same approved canonical bytes once the shared v0.2 protocol and golden vectors are finalized.
