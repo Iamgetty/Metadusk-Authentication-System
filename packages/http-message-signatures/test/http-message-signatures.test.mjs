@@ -104,16 +104,18 @@ test('DII response signature is bound to the original request', async () => {
   const request = requestObject();
   const requestBody = encoder.encode('{"hello":"world"}');
   await signMasRequest({ request, rawBody: requestBody, keyId, signer, created: nowSeconds, expiresAfter: 120 });
+  const responseHeaders = { 'content-type': 'application/json' };
   const response = {
     req: request,
     statusCode: 201,
-    headers: { 'content-type': 'application/json' },
+    getHeaders: () => responseHeaders,
+    setHeader: (name, value) => { responseHeaders[name.toLowerCase()] = value; },
   };
   const responseBody = encoder.encode('{"created":true}');
   const diiPair = await webcrypto.subtle.generateKey({ name: 'Ed25519' }, true, ['sign', 'verify']);
   const diiKeyId = 'test-dii-ed25519-01';
   const diiSigner = (bytes) => webcrypto.subtle.sign('Ed25519', diiPair.privateKey, bytes).then((value) => new Uint8Array(value));
-  response.headers['Content-Digest'] = `sha-256=:${createHash('sha256').update(responseBody).digest('base64')}:`;
+  responseHeaders['content-digest'] = `sha-256=:${createHash('sha256').update(responseBody).digest('base64')}:`;
   const diiKey = {
     keyId: diiKeyId,
     algorithm: { name: 'Ed25519' },
@@ -157,4 +159,23 @@ test('missing mTLS peer validator fails closed', async () => {
   await signMasRequest({ request, rawBody: encoder.encode('{}'), keyId, signer, created: nowSeconds, expiresAfter: 120 });
   const { validatePeerIdentity, ...withoutPeerCheck } = trust;
   await assert.rejects(() => verifyMasRequest({ request, rawBody: encoder.encode('{}'), ...withoutPeerCheck }));
+});
+
+test('MAS signer supports Node HTTP getHeaders/setHeader request objects', async () => {
+  const { keyId, signer, trust } = await fixture();
+  const backingHeaders = {
+    host: 'dii.test',
+    'content-type': 'application/json',
+    [CORRELATION_HEADER]: 'corr-node-request-01',
+  };
+  const request = {
+    url: 'https://dii.test/v1/identities',
+    method: 'POST',
+    getHeaders: () => backingHeaders,
+    setHeader: (name, value) => { backingHeaders[name.toLowerCase()] = value; },
+  };
+  const body = encoder.encode('{"node":"http"}');
+  await signMasRequest({ request, rawBody: body, keyId, signer, created: nowSeconds, expiresAfter: 120 });
+  const result = await verifyMasRequest({ request: { ...request, headers: backingHeaders }, rawBody: body, ...trust });
+  assert.equal(result.verified, true);
 });
