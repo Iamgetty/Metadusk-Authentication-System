@@ -220,3 +220,44 @@ A read-only inspection of the current `main` source confirms that the v0.1 imple
 These are verified source/contract mismatches, not merely hypothetical requirements. The v0.2 design must resolve them explicitly before implementation. The safe design direction is to use tenant + client + reference consistently for intent reservation, credential idempotency and DII request binding; do not assume the current repository port already supports this.
 
 The current v0.1 source remains unchanged. This audit does not authorize a runtime fix, credential-ID migration, schema change, repository-interface change, or API compatibility break. Any eventual change needs a versioned contract, migration/rollback plan and multi-instance concurrency tests.
+
+
+## 12. Cross-repository v0.1 → v0.2 contract delta
+
+The current v0.1 contract deliberately describes DII identity creation before MAS persists its password verifier. The v0.2 proposal changes the MAS orchestration order by durably reserving a password-bound enrollment intent before calling DII. The DII message remains credential-free; the verifier and intent remain MAS-owned.
+
+| Concern | v0.1 current contract/source | Required v0.2 target |
+|---|---|---|
+| Registration reference scope | DII request carries tenant + client + reference; MAS repository currently uses tenant + reference | Tenant + client + reference in every MAS and DII reservation, lookup, uniqueness and recovery operation |
+| Password verifier timing | Created after DII returns | Created once and durably reserved in MAS before DII call |
+| Identity request binding | DII exact-retry semantics; MAS has no pre-DII durable request binding | Versioned keyed MAC over scope + canonical identity attributes |
+| Credential completion | Credential record created after DII response; audit sink is separate | Credential, intent completion and secret-free outbox event in one MAS transaction |
+| DII identity lifecycle | No pending/activation operation in v0.1 | No pending state required solely for password enrollment; DII lifecycle remains authoritative |
+| Retry with changed password before credential exists | Not prevented by current service ordering | Rejected by verifying against the verifier in the existing durable intent |
+| Contract version | 0.1 | A jointly pinned 0.2 contract version and schema/semantic snapshot; do not silently reinterpret v0.1 |
+
+The v0.2 payload may retain the same identity attributes and tenant/client/reference fields, but its version and processing semantics must be explicitly specified and pinned by both repositories. Do not change v0.1 in place or claim the v0.2 protocol is implemented.
+
+### Candidate v0.2 registration invariants
+
+1. MAS reserves the complete tenant/client/reference tuple before any DII call.
+2. The winning reservation fixes both the canonical identity-request MAC and the Argon2id verifier. Concurrent losers cannot overwrite either.
+3. DII receives only credential-free identity attributes and the same stable tuple.
+4. DII atomically binds that tuple to one identity result; exact retries recover the same result, while changed content or conflicting identity registration returns a privacy-safe conflict without subject/principal references.
+5. MAS commits the DII subject binding, active credential, completed intent and secret-free outbox event atomically.
+6. Only the committed credential can authenticate; DII lifecycle/status is still checked under the separately approved freshness contract.
+7. No database transaction spans the DII network call, and no distributed transaction is assumed.
+
+### Canonicalization contract work item
+
+The current MAS source lowercases and trims email and trims displayName. This is observed implementation behavior, not yet a cross-repository canonicalization standard. The v0.2 contract must explicitly define:
+- UTF-8 encoding and a canonicalization version identifier;
+- Unicode normalization policy for displayName (including whether NFC is required);
+- email trimming, case treatment and validation semantics;
+- whether displayName whitespace is only trimmed at the edges or normalized internally;
+- exact JSON field inclusion/order or a deterministic binary encoding;
+- null versus omitted field behavior;
+- tenant/client/reference byte representation;
+- golden test vectors consumed by both repositories.
+
+Do not independently normalize the same field in MAS and DII. The contract must choose one shared algorithm and both implementations must prove byte-for-byte agreement. Until then, MAC canonicalization is a blocking unresolved design decision.
