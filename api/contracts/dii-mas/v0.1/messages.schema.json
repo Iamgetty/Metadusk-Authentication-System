@@ -310,7 +310,7 @@
           }
         }
       },
-      "description": "MAS-to-DII request to create a person identity after MAS has accepted and enrolled the authentication credential. Must be sent only over the separately approved authenticated service channel."
+      "description": "MAS-to-DII request to create a person identity after MAS validates the proposed credential and before MAS persists its verifier. The request contains identity attributes only and must be sent over the separately approved authenticated service channel."
     },
     "IdentityRegistrationResponse": {
       "type": "object",
