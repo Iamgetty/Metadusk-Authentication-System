@@ -1,0 +1,32 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+
+const fixtureUrl = new URL('../../docs/architecture/fixtures/dii-mas-registration-v0.2-baseline.json', import.meta.url);
+const fixture = JSON.parse(await readFile(fixtureUrl, 'utf8'));
+
+test('MAS consumes the owner-approved shared DII/MAS v0.2 normalization fixture', () => {
+  assert.equal(fixture.protocol, 'DII-MAS-REGISTRATION');
+  assert.equal(fixture.version, 'v0.2');
+  assert.equal(fixture.status, 'approved-v0.2-compatibility-first-normalization-baseline');
+  assert.equal(fixture.canonicalByteLength, 109);
+  assert.match(fixture.canonicalHex, /^[0-9a-f]+$/);
+  assert.equal(fixture.canonicalHex.length, fixture.canonicalByteLength * 2);
+});
+
+test('shared v0.2 fixture records compatibility-first email and display-name rules', () => {
+  assert.match(fixture.normalization.email, /toLowerCase over the entire address/);
+  assert.match(fixture.normalization.email, /no IDNA, EAI, NFC or NFKC/);
+  assert.match(fixture.normalization.displayName, /preserve internal whitespace/);
+  assert.match(fixture.normalization.displayName, /1-100 UTF-16 code units/);
+  assert.match(fixture.normalization.tenantId, /Preserve exact validated string and case/);
+  assert.match(fixture.normalization.clientId, /Preserve exact authenticated client identifier and case/);
+  assert.match(fixture.normalization.registrationRequestRef, /Preserve exact validated request reference and case/);
+});
+
+test('MAS does not gain DII MAC or credential fields from the shared fixture', () => {
+  const serialized = JSON.stringify(fixture).toLowerCase();
+  for (const forbidden of ['password', 'passwordhash', 'verifier', 'mfa', 'bearer', 'kmsarn', 'secretkey']) {
+    assert.equal(serialized.includes(forbidden), false, `Fixture must not contain ${forbidden}`);
+  }
+});
