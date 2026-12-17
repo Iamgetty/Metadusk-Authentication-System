@@ -261,3 +261,10 @@ The current MAS source lowercases and trims email and trims displayName. This is
 - golden test vectors consumed by both repositories.
 
 Do not independently normalize the same field in MAS and DII. The contract must choose one shared algorithm and both implementations must prove byte-for-byte agreement. Until then, MAC canonicalization is a blocking unresolved design decision.
+
+
+## 13. Shared DII canonicalization proposal — 2026-12-17
+
+The companion DII design note docs/architecture/DII-MAS-REGISTRATION-CANONICALIZATION-V0.2.md proposes a versioned typed/length-prefixed UTF-8 framing structure and a shared golden-vector suite. It leaves email normalization, display-name normalization, identifier syntax and MAC/key lifecycle explicitly unresolved; MAS's current normalization is not treated as normative. DII identity-authority normalization remains the semantic source of truth.
+
+This is a design proposal only. Do not implement a local MAS canonicalizer or derive expected vectors from current runtime behavior. The field registry, normalization rules, canonical bytes and test-only MAC vectors require joint approval and must be consumed identically by both repositories.
