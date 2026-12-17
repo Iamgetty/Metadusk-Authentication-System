@@ -135,3 +135,72 @@ No endpoint path, HTTP method, status enum, schema, database engine, cloud produ
 This proposal does not change MAS or DII runtime code, tests, APIs, endpoints, contracts, schemas, migrations, repository interfaces, persistence adapters, infrastructure, cloud resources, IAM, secrets or deployments. It does not authorize production use or resolve DII's six-profile qualification.
 
 DII remains the identity authority; MAS remains the authentication and credential authority; MIS remains storage-only; MTS remains transient and zero-database. The standalone + first-party DII state-service approval remains scoped to that profile only. MIS + first-party remains unresolved.
+
+
+## 10. Threat model and security decision register
+
+This section makes the security assumptions and unresolved choices explicit. It does not select algorithms, keys, infrastructure or operational controls.
+
+### Assets and trust boundaries
+
+| Asset | Authoritative owner | Security consequence |
+|---|---|---|
+| Password submitted during enrollment | User; transiently processed by MAS | Must never enter logs, traces, DII, MIS, MTS or support tooling. |
+| Argon2id verifier held by an incomplete intent | MAS | Treat as a password credential from creation; encrypt/protect and restrict access accordingly. |
+| Enrollment request reference and identity-request binding | MAS + DII within their respective scopes | Prevent cross-tenant/client replay, changed-content reuse and reference probing. |
+| Identity attributes and immutable subject reference | DII | MAS must not become a parallel identity profile or identity lifecycle authority. |
+| Credential record and authentication eligibility | MAS | Only committed, enabled credentials may be used for authentication. |
+| Request-binding MAC key and key-version metadata | MAS security/key authority (not yet selected) | Key compromise can permit request-binding forgery; key loss can make in-flight intents unrecoverable. |
+| Identity and credential audit events | DII and MAS separately | No shared database or distributed transaction is assumed. |
+
+### Threats and required controls
+
+| Threat | Required control / evidence |
+|---|---|
+| Attacker reuses an enrollment reference with a different password | Existing intent is loaded under the exact tenant/client/reference scope; submitted password verifies against its stored Argon2id verifier; never replace the verifier. |
+| Attacker reuses a reference with changed email/display name | Recompute the versioned keyed request binding from canonical request content; constant-time compare; fail closed without disclosing a subject reference. |
+| Cross-tenant or cross-client reference collision | Enforce the full tenant/client/reference uniqueness tuple in durable storage and every repository operation. |
+| Concurrent first requests with different passwords | Unique insert is the single-winner reservation. Losers must load the winner's intent and verify against its verifier; they must not overwrite it. |
+| DII commits but response is lost | Retain the intent and retry the same DII request/reference; DII exact-retry contract must return the canonical result. |
+| MAS crashes after DII success | Resume from the durable intent; atomically commit credential, completion and outbox after recovering DII's result. |
+| Password-verification endpoint becomes an online oracle | Require authenticated/authorized enrollment context, generic mismatch responses, strict per-tenant/client and abuse controls, bounded attempts, telemetry without secrets, and no reference-existence disclosure. |
+| Argon2id CPU/memory exhaustion | Bound request sizes and concurrent work; apply admission/rate controls before expensive hashing; qualify parameters under production resource limits. |
+| Request-binding key rotation or loss | Version every MAC; retain old verification keys for the full lifetime of intents and idempotency tombstones that depend on them. If a required key is unavailable, fail closed and use an audited recovery procedure—never fall back to an unkeyed digest. |
+| Database read/log/backup exposure | Treat verifier and MAC metadata as credential-sensitive; encrypt and restrict access; redact logs/traces/metrics; include backups, exports and support access in threat review. |
+| Intent cleanup races an ambiguous DII outcome | Do not delete/rebind an unresolved reference. Define expiry only after reconciliation and retain a tombstone for the approved idempotency window. |
+| DII identity later becomes disabled/revoked | MAS authentication checks authoritative DII lifecycle/status under the approved freshness contract; MAS cannot reactivate DII identity. |
+
+### Canonical request binding
+
+The MAC input must be a versioned, deterministic byte representation of the exact identity attributes and scope that DII treats as idempotent. The contract must specify field inclusion, null/omitted semantics, Unicode normalization, email normalization, case handling, whitespace rules, encoding, ordering and version. The DII and MAS canonicalization rules must be tested against shared golden vectors; otherwise both services can disagree about whether two requests are identical.
+
+The MAC should bind tenant ID, client ID, registration reference and canonical identity content. It must not include the password, verifier, bearer token or other authentication secret. Use constant-time comparison. Do not store an unkeyed hash of low-entropy identity fields.
+
+Because storing only the MAC means the original canonical request may not be recoverable from the intent, old MAC verification keys may need to remain available until every intent/tombstone created under that key has expired or been safely retired. A rotation procedure cannot assume it can recompute an old MAC from data that MAS deliberately did not retain. This key-retention dependency must be reconciled with privacy retention and deletion requirements.
+
+### Concurrency ordering
+
+The durable adapter must define the following linearization points:
+1. **Intent reservation:** the successful unique insert/transaction is the only event that chooses the password verifier and request binding for a new enrollment.
+2. **Retry acceptance:** an existing intent is accepted only after scope, request binding and password verification all succeed.
+3. **Credential completion:** credential creation, subject binding, intent completion and outbox insertion commit atomically in MAS.
+4. **Authentication eligibility:** only the committed credential state is visible to authentication; an incomplete intent is never a credential.
+
+Do not hold a database transaction open while calling DII. The reservation transaction must commit before network I/O; the completion transaction begins only after DII returns a valid canonical result. This avoids a cross-service transaction and long-lived database locks.
+
+### Decisions that require explicit approval
+
+| Decision | Safe default for further design | Still needs |
+|---|---|---|
+| Idempotency scope | Full tenant + client + request reference, aligned with DII | Contract-owner confirmation and shared tests |
+| Password binding | Existing bounded Argon2id verifier, generated once and never replaced | Independent review of retry abuse/rate controls |
+| Identity request binding | Versioned keyed MAC over canonical scope + identity attributes | Algorithm, key custody, rotation, retention and recovery approval |
+| Raw identity attributes in MAS intent | Do not persist them solely to support retries; recompute MAC from retry input | Privacy review and canonicalization golden vectors |
+| Pending intent authentication | Never eligible for authentication | Authentication contract tests |
+| DII pending/activation status | Not required solely for password enrollment | Product/lifecycle owner confirmation if a separate requirement exists |
+| Audit | Secret-free transactional MAS outbox; separate DII audit | Durable adapter and audit-retention qualification |
+| Expiry/deletion | Never expire unresolved ambiguous outcomes; retain approved idempotency tombstone | Privacy/legal and operations approval |
+
+### Review exit criteria
+
+Before v0.2 approval, reviewers must challenge the password-oracle risk, canonicalization mismatch, key rotation/loss, race winner semantics, reference collision, ambiguous DII response, cleanup/tombstone behavior, and the claim that an identity without an MAS credential is not password-authenticatable. The design must be reviewed against actual DII and MAS code and the candidate durable adapter, not only mocks.
