@@ -268,3 +268,10 @@ Do not independently normalize the same field in MAS and DII. The contract must 
 The companion DII design note docs/architecture/DII-MAS-REGISTRATION-CANONICALIZATION-V0.2.md proposes a versioned typed/length-prefixed UTF-8 framing structure and a shared golden-vector suite. It leaves email normalization, display-name normalization, identifier syntax and MAC/key lifecycle explicitly unresolved; MAS's current normalization is not treated as normative. DII identity-authority normalization remains the semantic source of truth.
 
 This is a design proposal only. Do not implement a local MAS canonicalizer or derive expected vectors from current runtime behavior. The field registry, normalization rules, canonical bytes and test-only MAC vectors require joint approval and must be consumed identically by both repositories.
+
+
+## 14. Candidate state-machine cross-reference — 2026-12-17
+
+The DII companion note docs/architecture/DII-MAS-ENROLLMENT-INTENT-STATE-MACHINE-V0.2.md now proposes a four-state MAS intent lifecycle (RESERVED, COMPLETED, REJECTED, EXPIRED_TOMBSTONED), a bounded lease with fencing generation for DII calls, exact retry after ambiguous outcomes, and an atomic credential + intent + outbox completion transaction. It explicitly distinguishes retryable transport failures from terminal business rejection and prohibits tuple reuse after an ambiguous DII outcome.
+
+These are design candidates only. State names, lease/fencing semantics, retention, MAC lifecycle, canonicalization, repository interfaces and the transaction model still require joint approval and independent security review. No MAS runtime change is authorized.
