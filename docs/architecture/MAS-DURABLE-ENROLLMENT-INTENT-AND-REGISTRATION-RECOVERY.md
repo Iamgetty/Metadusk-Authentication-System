@@ -383,3 +383,23 @@ The section 18 policy is a cleaner long-term semantic model but changes existing
 This recommendation reduces avoidable v0.1→v0.2 semantic drift while still making the byte protocol deterministic. It does not claim the existing email policy is ideal; it treats identity normalization changes and cryptographic key migration as separate changes with separate risk reviews.
 
 **Owner decision required:** approve the compatibility-first profile as the v0.2 baseline, or explicitly choose the section 18 semantic changes and accept the need for a read-only collision assessment before implementation. Until then, neither profile is normative and no handler integration is safe.
+
+
+## 21. Owner-approved shared DII/MAS registration v0.2 normalization baseline — 2026-12-18
+
+**Status: APPROVED BASELINE.** The project owner explicitly approved the compatibility-first profile recorded in the DII canonicalization specification. MAS must consume the same contract and must not independently define identity normalization.
+
+Normative rules for the credential-free DII registration request:
+
+- Validate Unicode scalar sequences and reject unpaired UTF-16 surrogates before encoding.
+- For email, reject C0 controls and DEL before trimming; apply ECMAScript-compatible edge trim, then default Unicode toLowerCase() to the entire address; require 1–254 UTF-16 code units and the established DII address-shape predicate. Do not add IDNA conversion, EAI, local-part case preservation, NFC or NFKC in v0.2.
+- For displayName, reject C0 controls and DEL before trimming; apply ECMAScript-compatible edge trim; preserve internal whitespace, case and scalar sequence; do not apply NFC/NFKC; require 1–100 UTF-16 code units.
+- Preserve tenantId, clientId and registrationRequestRef exactly and case-sensitively after authenticated-scope and existing authority-specific validation. Do not add a new ASCII-only grammar or silently trim/case-fold them.
+- Use the DII-MAS-REGISTRATION v0.2 typed/length-prefixed UTF-8 frame, field IDs 1–5 in the agreed order, and a 4096-byte total frame limit. Required fields cannot be omitted, null or empty.
+- Exclude all credentials and authentication secrets. MAS never receives DII KMS key material or DII KMS permissions.
+
+This is a compatibility baseline, not permission to activate v0.2 in production. The existing MAS v0.1 path remains unchanged until the shared vectors and conformance tests pass and a separately reviewed integration is ready. The v0.2 MAS implementation must consume DII's canonicalization authority or a proven conformant shared library; it must not maintain divergent trim/lowercase logic.
+
+Phone, government-ID and provider-subject normalization are outside this registration baseline and require separately versioned typed schemas. The candidate three-field identifier fingerprint frame is not approved for government IDs or provider subjects.
+
+The owner approved branch-only docs, fixtures, tests and code changes for this baseline. No merge, deployment, production cutover, AWS provisioning, KMS key creation, IAM changes or production data modification is authorized.
