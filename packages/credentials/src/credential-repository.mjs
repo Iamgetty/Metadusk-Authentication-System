@@ -3,11 +3,8 @@ const CREDENTIAL_STATUSES = new Set(['active', 'disabled']);
 
 /**
  * MAS persistence port. Implementations must provide durable, cross-instance
- * consistency and atomic uniqueness/version semantics. createPasswordCredential
- * must atomically bind tenantId + enrollmentRequestRef to one subject and
- * credential result: an exact retry returns the original receipt, while reuse
- * with different input fails closed. There is deliberately no default
- * in-memory or process-local implementation.
+ * consistency and atomic uniqueness/version semantics. There is deliberately
+ * no default in-memory or process-local implementation.
  */
 export class CredentialRepository {
   async createPasswordCredential(_record) {
