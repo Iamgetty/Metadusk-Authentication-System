@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { webcrypto } from 'node:crypto';
+import { createHash, webcrypto } from 'node:crypto';
 import * as sh from 'structured-headers';
-import { genSingleRFC9530DigestHeader, signAsRFC9421ToRequestOrResponse } from '@misskey-dev/node-http-message-signatures';
+import { signAsRFC9421ToRequestOrResponse } from '@misskey-dev/node-http-message-signatures';
 import {
   CORRELATION_HEADER,
   signMasRequest,
@@ -113,8 +113,7 @@ test('DII response signature is bound to the original request', async () => {
   const diiPair = await webcrypto.subtle.generateKey({ name: 'Ed25519' }, true, ['sign', 'verify']);
   const diiKeyId = 'test-dii-ed25519-01';
   const diiSigner = (bytes) => webcrypto.subtle.sign('Ed25519', diiPair.privateKey, bytes).then((value) => new Uint8Array(value));
-  const digestEntries = await genSingleRFC9530DigestHeader(responseBody, 'sha-256');
-  response.headers['Content-Digest'] = sh.serializeDictionary(new Map(digestEntries));
+  response.headers['Content-Digest'] = `sha-256=:${createHash('sha256').update(responseBody).digest('base64')}:`;
   const diiKey = {
     keyId: diiKeyId,
     algorithm: { name: 'Ed25519' },
