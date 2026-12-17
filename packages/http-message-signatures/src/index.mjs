@@ -1,6 +1,6 @@
+import { createHash } from 'node:crypto';
 import * as sh from 'structured-headers';
 import {
-  genSingleRFC9530DigestHeader,
   parseRFC9421RequestOrResponse,
   signAsRFC9421ToRequestOrResponse,
   verifyRFC9421Signature,
@@ -87,8 +87,7 @@ function rejectLegacyHeaders(target) {
 
 async function contentDigest(rawBody) {
   assertBytes(rawBody);
-  const entries = await genSingleRFC9530DigestHeader(rawBody, 'sha-256');
-  return sh.serializeDictionary(new Map(entries));
+  return `sha-256=:${createHash('sha256').update(rawBody).digest('base64')}:`;
 }
 
 function assertDigestProfile(target) {
