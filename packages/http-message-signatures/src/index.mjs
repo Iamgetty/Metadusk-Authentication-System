@@ -205,7 +205,7 @@ async function verifyMessage({ message, rawBody, request, role, tenantContext, p
       }),
       verifier: async (context) => {
         if (!context.key || context.signatureAlgorithm !== HTTP_SIGNATURE_ALGORITHM) return false;
-        return options.verifySignature({
+        return await options.verifySignature({
           key: context.key,
           signature: context.signature,
           signingString: context.signingString,
