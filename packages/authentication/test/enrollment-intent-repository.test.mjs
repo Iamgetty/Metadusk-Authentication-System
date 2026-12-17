@@ -87,3 +87,8 @@ test('repository exposes durable reservation and atomic completion ports only', 
   await assert.rejects(repository.findEnrollmentIntent(key), /durable adapter/);
   await assert.rejects(repository.completeEnrollmentIntent({}), /durable adapter/);
 });
+
+test('identity request digest rejects malformed UTF-16 instead of replacement encoding', () => {
+  assert.throws(() => createIdentityRequestDigest({ email: '\\ud800', displayName: 'Person' }));
+  assert.throws(() => createIdentityRequestDigest({ email: 'person@example.com', displayName: '\\udc00' }));
+});
