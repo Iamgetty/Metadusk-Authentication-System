@@ -7,7 +7,7 @@ import {
 
 test('creates a PHC-encoded Argon2id verifier', async () => {
   const verifier = await createPasswordVerifier('correct horse battery staple');
-  assert.match(verifier, /^\$argon2id\$/);
+  assert.match(verifier, /^\$argon2id\$v=19\$/);
 });
 
 test('uses a unique salt for each password verifier', async () => {
@@ -30,6 +30,20 @@ test('rejects malformed and non-Argon2id verifier values', async () => {
   assert.equal(await verifyPassword('password', 'not-a-verifier'), false);
   assert.equal(await verifyPassword('password', '$argon2id$malformed'), false);
   assert.equal(await verifyPassword('password', null), false);
+});
+
+test('rejects encoded work factors outside the verifier safety bounds', async () => {
+  const salt = Buffer.alloc(16, 1).toString('base64').replace(/=+$/, '');
+  const hash = Buffer.alloc(32, 2).toString('base64').replace(/=+$/, '');
+  const tooMuchMemory = '$argon2id$v=19$m=999999999,t=2,p=1$' + salt + '$' + hash;
+  const tooManyIterations = '$argon2id$v=19$m=19456,t=999,p=1$' + salt + '$' + hash;
+  const tooMuchParallelism = '$argon2id$v=19$m=19456,t=2,p=99$' + salt + '$' + hash;
+  const unsupportedVersion = '$argon2id$v=16$m=19456,t=2,p=1$' + salt + '$' + hash;
+
+  assert.equal(await verifyPassword('password', tooMuchMemory), false);
+  assert.equal(await verifyPassword('password', tooManyIterations), false);
+  assert.equal(await verifyPassword('password', tooMuchParallelism), false);
+  assert.equal(await verifyPassword('password', unsupportedVersion), false);
 });
 
 test('rejects invalid password input when creating a verifier', async () => {
