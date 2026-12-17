@@ -409,9 +409,11 @@ The owner approved branch-only docs, fixtures, tests and code changes for this b
 
 **Status:** Intent-first orchestration and the durable repository contract are now implemented on this branch; no production persistence adapter exists.
 
-- `packages/authentication/src/enrollment-intent-repository.mjs` defines the repository port, strict reservation/completion validators, a domain-separated exact-raw-identity request digest, and the atomic completion envelope.
+- `packages/authentication/src/enrollment-intent-repository.mjs` defines the repository port, strict reservation/completion validators, a versioned keyed identity-request binding contract, and the atomic completion envelope.
 - `IdentityRegistrationService` now calls `reserveEnrollmentIntent` before DII, verifies retries against the stored Argon2id verifier, rejects changed identity/password attempts, and leaves the reservation resumable on DII conflict or outage.
 - Successful completion is delegated to one `completeEnrollmentIntent` transaction. The adapter contract requires credential persistence, intent completion and secret-free outbox insertion to commit atomically.
-- MAS preserves raw identity strings and delegates v0.2 normalization to DII. The MAS intent digest is a separate SHA-256 binding over exact raw input; it is not a DII fingerprint, authentication token or substitute for DII's KMS MAC.
-- Unit tests use an in-memory fake solely to test ordering and state transitions. No in-memory production fallback exists.
-- No MAS database or persistence product has been selected. A durable adapter, schema/migrations, transaction qualification, backup/restore, IAM and key custody remain launch blockers. The prior architecture proposal's keyed request-binding MAC is not implemented; the current exact-raw-input digest is intentionally conservative and must not be treated as protection against offline dictionary attacks. A future storage design must reassess whether this binding should be keyed and where its key is held.
+- MAS preserves raw identity strings and delegates v0.2 normalization to DII. The intent binds exact raw identity input with a MAS-owned, versioned keyed MAC supplied through an injected `createIdentityRequestBinding` dependency. Comparisons are constant-time; retries request the historical key version stored with the intent.
+- The MAS binding has a separate purpose and key-custody domain from DII registration MACs and identifier fingerprints. MAS never receives DII KMS key material or permissions.
+- The production MAS MAC provider, key custody, keyring, IAM permissions and rotation/recovery policy are not implemented or provisioned. The service has no insecure unkeyed SHA-256 fallback.
+- Unit tests use an in-memory fake and a test-only MAC secret solely to test ordering, key-version selection and state transitions. No in-memory production fallback exists.
+- No MAS database or persistence product has been selected. A durable adapter, schema/migrations, transaction qualification, backup/restore, IAM and MAS key custody remain launch blockers.
