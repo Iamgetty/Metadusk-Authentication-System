@@ -1,11 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { webcrypto } from 'node:crypto';
+import * as sh from 'structured-headers';
+import { genSingleRFC9530DigestHeader, signAsRFC9421ToRequestOrResponse } from '@misskey-dev/node-http-message-signatures';
 import {
   CORRELATION_HEADER,
   signMasRequest,
   verifyMasRequest,
-  verifyDiiResponse,
   verifyDiiResponse,
 } from '../src/index.mjs';
 
@@ -148,7 +149,7 @@ test('DII response signature is bound to the original request', async () => {
   const result = await verifyDiiResponse({ response, request, rawBody: responseBody, ...diiTrust });
   assert.equal(result.verified, true);
   request.method = 'PUT';
-  await assert.rejects(() => verifyDiiResponse({ response, request, rawBody: responseBody, ...trust }));
+  await assert.rejects(() => verifyDiiResponse({ response, request, rawBody: responseBody, ...diiTrust }));
 });
 
 test('missing mTLS peer validator fails closed', async () => {
