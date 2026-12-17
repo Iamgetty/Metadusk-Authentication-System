@@ -295,3 +295,10 @@ The project owner has approved AWS KMS HMAC_256 for **DII-owned** registration r
 This does not authorize MAS to receive DII key material, invoke DII KMS keys, share DII key ARNs, or independently compute DII registration MACs. MAS continues to own its durable enrollment intent and Argon2id verifier. Its enrollment-request binding is a separate MAS-owned concern and requires its own explicit algorithm/key-custody decision if it is to use a keyed MAC.
 
 The DII canonicalization contract remains unresolved, so MAS must not implement a local canonicalizer or assume the DII KMS provider is ready for runtime use. Both services must consume the same approved canonical bytes once the shared v0.2 protocol and golden vectors are finalized.
+
+
+## 17. Shared candidate framing fixture — 2026-12-18
+
+The DII feature branch now contains an isolated encoder for the proposed v0.2 typed/length-prefixed registration frame and a language-neutral baseline fixture. The same fixture is mirrored here at `docs/architecture/fixtures/dii-mas-registration-v0.2-baseline.json`.
+
+The fixture demonstrates deterministic field ordering and byte encoding only. Its status explicitly remains `candidate-framing-vector-only-normalization-unapproved`: it does not approve the field registry, email/display-name normalization, identifier syntax, Unicode policy or production MAC contract. MAS must not add runtime canonicalization or alter its v0.1 enrollment flow based on this single candidate vector. Once the full protocol is approved, both repositories must test against the same reviewed fixture set and include acceptance/rejection vectors, not only this baseline.
