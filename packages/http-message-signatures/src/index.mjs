@@ -254,42 +254,6 @@ export async function signMasRequest({ request, rawBody, keyId, signer, created,
   return request;
 }
 
-export async function signDiiResponse({ response, request, rawBody, keyId, signer, created, expiresAfter }) {
-  assertBytes(rawBody);
-  if (!response || response.req !== request || !keyId || typeof signer !== 'function' ||
-      !Number.isSafeInteger(created) || !Number.isSafeInteger(expiresAfter) || expiresAfter <= 0) {
-    fail('Response signer, original request, key ID, creation time and expiry duration must be explicitly supplied.', 'MAS_DII_SIGNER_CONFIG_REQUIRED');
-  }
-  requireSingleHeaders(request, ['host', 'content-type', 'content-digest', CORRELATION_HEADER]);
-  requireSingleHeaders(response, ['content-type']);
-  setHeader(response, 'Content-Digest', await contentDigest(rawBody));
-  const key = {
-    keyId,
-    algorithm: { name: 'Ed25519' },
-    signatureAlgorithm: HTTP_SIGNATURE_ALGORITHM,
-    signer: async ({ signingString }) => {
-      const signature = await signer(new TextEncoder().encode(signingString));
-      if (!(signature instanceof Uint8Array)) fail('Injected Ed25519 signer must return Uint8Array.');
-      return signature;
-    },
-  };
-  const identifiers = [
-    '@status',
-    ['@method', { req: true }],
-    ['@authority', { req: true }],
-    ['@path', { req: true }],
-    'content-type',
-    'content-digest',
-    ['content-type', { req: true }],
-    ['content-digest', { req: true }],
-    [CORRELATION_HEADER, { req: true }],
-  ];
-  await signAsRFC9421ToRequestOrResponse(response, {
-    [HTTP_SIGNATURE_LABEL]: { key, identifiers, created, expiresAfter },
-  });
-  return response;
-}
-
 export async function verifyMasRequest(options) {
   return verifyMessage({ ...options, message: options.request, role: 'request' });
 }
