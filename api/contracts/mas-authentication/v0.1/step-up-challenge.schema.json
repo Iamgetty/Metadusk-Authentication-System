@@ -1,0 +1,307 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "MAS step-up challenge messages",
+  "description": "Transport-neutral draft for one-time TOTP or WebAuthn step-up challenge issuance and verification. No public routes, assurance levels, origin/RP configuration, session or token behavior is defined.",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/StepUpChallengeCreateRequest"
+    },
+    {
+      "$ref": "#/$defs/StepUpChallengeIssued"
+    },
+    {
+      "$ref": "#/$defs/StepUpChallengeVerificationRequest"
+    },
+    {
+      "$ref": "#/$defs/StepUpChallengeVerificationResult"
+    }
+  ],
+  "$defs": {
+    "OpaqueReference": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512
+    },
+    "TenantId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+    },
+    "Timestamp": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "StepUpChallengeCreateRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "contractVersion",
+        "authenticationRequestRef",
+        "tenantId",
+        "subjectRef",
+        "clientId",
+        "factorType"
+      ],
+      "properties": {
+        "contractVersion": {
+          "const": "0.1"
+        },
+        "authenticationRequestRef": {
+          "$ref": "#/$defs/OpaqueReference"
+        },
+        "tenantId": {
+          "$ref": "#/$defs/TenantId"
+        },
+        "subjectRef": {
+          "$ref": "#/$defs/OpaqueReference"
+        },
+        "clientId": {
+          "$ref": "#/$defs/OpaqueReference"
+        },
+        "factorType": {
+          "enum": [
+            "totp",
+            "webauthn"
+          ]
+        }
+      }
+    },
+    "StepUpChallengeIssued": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "contractVersion",
+        "authenticationRequestRef",
+        "tenantId",
+        "subjectRef",
+        "clientId",
+        "challengeRef",
+        "factorType",
+        "expiresAt"
+      ],
+      "properties": {
+        "contractVersion": {
+          "const": "0.1"
+        },
+        "authenticationRequestRef": {
+          "$ref": "#/$defs/OpaqueReference"
+        },
+        "tenantId": {
+          "$ref": "#/$defs/TenantId"
+        },
+        "subjectRef": {
+          "$ref": "#/$defs/OpaqueReference"
+        },
+        "clientId": {
+          "$ref": "#/$defs/OpaqueReference"
+        },
+        "challengeRef": {
+          "$ref": "#/$defs/OpaqueReference"
+        },
+        "factorType": {
+          "enum": [
+            "totp",
+            "webauthn"
+          ]
+        },
+        "expiresAt": {
+          "$ref": "#/$defs/Timestamp"
+        }
+      }
+    },
+    "TotpProof": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "oneTimeCode"
+      ],
+      "properties": {
+        "oneTimeCode": {
+          "type": "string",
+          "pattern": "^[0-9]{6,8}$",
+          "writeOnly": true,
+          "description": "Transient TOTP proof; never log, persist, trace, echo or include in errors."
+        }
+      }
+    },
+    "WebAuthnAssertion": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "credentialId",
+        "clientDataJSON",
+        "authenticatorData",
+        "signature"
+      ],
+      "properties": {
+        "credentialId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2048
+        },
+        "clientDataJSON": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8192
+        },
+        "authenticatorData": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8192
+        },
+        "signature": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8192
+        },
+        "userHandle": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 2048
+        }
+      }
+    },
+    "StepUpChallengeVerificationRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "contractVersion",
+        "authenticationRequestRef",
+        "tenantId",
+        "subjectRef",
+        "clientId",
+        "challengeRef",
+        "factorType",
+        "proof"
+      ],
+      "properties": {
+        "contractVersion": {
+          "const": "0.1"
+        },
+        "authenticationRequestRef": {
+          "$ref": "#/$defs/OpaqueReference"
+        },
+        "tenantId": {
+          "$ref": "#/$defs/TenantId"
+        },
+        "subjectRef": {
+          "$ref": "#/$defs/OpaqueReference"
+        },
+        "clientId": {
+          "$ref": "#/$defs/OpaqueReference"
+        },
+        "challengeRef": {
+          "$ref": "#/$defs/OpaqueReference"
+        },
+        "factorType": {
+          "enum": [
+            "totp",
+            "webauthn"
+          ]
+        },
+        "proof": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/TotpProof"
+            },
+            {
+              "$ref": "#/$defs/WebAuthnAssertion"
+            }
+          ]
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "factorType": {
+                "const": "totp"
+              }
+            },
+            "required": [
+              "factorType"
+            ]
+          },
+          "then": {
+            "properties": {
+              "proof": {
+                "$ref": "#/$defs/TotpProof"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "factorType": {
+                "const": "webauthn"
+              }
+            },
+            "required": [
+              "factorType"
+            ]
+          },
+          "then": {
+            "properties": {
+              "proof": {
+                "$ref": "#/$defs/WebAuthnAssertion"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "StepUpChallengeVerificationResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "contractVersion",
+        "authenticationRequestRef",
+        "tenantId",
+        "subjectRef",
+        "clientId",
+        "challengeRef",
+        "factorType",
+        "outcome",
+        "occurredAt"
+      ],
+      "properties": {
+        "contractVersion": {
+          "const": "0.1"
+        },
+        "authenticationRequestRef": {
+          "$ref": "#/$defs/OpaqueReference"
+        },
+        "tenantId": {
+          "$ref": "#/$defs/TenantId"
+        },
+        "subjectRef": {
+          "$ref": "#/$defs/OpaqueReference"
+        },
+        "clientId": {
+          "$ref": "#/$defs/OpaqueReference"
+        },
+        "challengeRef": {
+          "$ref": "#/$defs/OpaqueReference"
+        },
+        "factorType": {
+          "enum": [
+            "totp",
+            "webauthn"
+          ]
+        },
+        "outcome": {
+          "enum": [
+            "verified",
+            "denied"
+          ]
+        },
+        "occurredAt": {
+          "$ref": "#/$defs/Timestamp"
+        }
+      }
+    }
+  }
+}

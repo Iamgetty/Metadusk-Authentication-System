@@ -1,0 +1,19 @@
+{
+  "name": "@metadusk/mas-authentication",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./password-authentication-service": "./src/password-authentication-service.mjs",
+    "./totp-verifier": "./src/totp-verifier.mjs",
+    "./totp-step-up-service": "./src/totp-step-up-service.mjs",
+    "./identity-registration-service": "./src/identity-registration-service.mjs"
+  },
+  "scripts": {
+    "test": "node --test"
+  },
+  "dependencies": {
+    "@metadusk/mas-credentials": "0.1.0",
+    "@metadusk/mas-auth-state": "0.1.0"
+  }
+}
