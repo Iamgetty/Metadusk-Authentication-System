@@ -93,7 +93,6 @@ export class IdentityRegistrationService {
     }
     if (typeof identityRegistrar.registerIdentity !== 'function' ||
         typeof enrollmentIntentRepository.reserveEnrollmentIntent !== 'function' ||
-        typeof enrollmentIntentRepository.findEnrollmentIntent !== 'function' ||
         typeof enrollmentIntentRepository.completeEnrollmentIntent !== 'function' ||
         typeof createPasswordVerifier !== 'function' ||
         typeof verifyPassword !== 'function' || typeof createIdentityRequestBinding !== 'function' || typeof clock !== 'function') {
