@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { webcrypto } from 'node:crypto';
-import * as sh from 'structured-headers';
 import {
   CORRELATION_HEADER,
   signMasRequest,
@@ -11,7 +10,7 @@ import {
 } from '../src/index.mjs';
 
 const encoder = new TextEncoder();
-const nowSeconds = 1_800_000_000;
+const nowSeconds = Math.floor(Date.now() / 1000);
 const clock = () => new Date(nowSeconds * 1000);
 const clockSkew = { forward: 2_000, delay: 300_000 };
 const validateFreshness = ({ created, expires, now }) =>
