@@ -1,0 +1,43 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >-
+  MAS single-table enrollment persistence foundation. Provisioned capacity is
+  fixed within the DynamoDB always-free allowance. This stack creates no
+  Lambda, API Gateway, KMS key, secret, backup plan or production cutover.
+Resources:
+  MasEnrollmentTable:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      TableName: !Sub '${AWS::StackName}-enrollment'
+      BillingMode: PROVISIONED
+      ProvisionedThroughput:
+        ReadCapacityUnits: 25
+        WriteCapacityUnits: 25
+      AttributeDefinitions:
+        - AttributeName: pk
+          AttributeType: S
+        - AttributeName: sk
+          AttributeType: S
+      KeySchema:
+        - AttributeName: pk
+          KeyType: HASH
+        - AttributeName: sk
+          KeyType: RANGE
+      TableClass: STANDARD
+      SSESpecification:
+        SSEEnabled: true
+      Tags:
+        - Key: Application
+          Value: MetaduskAuthenticationSystem
+        - Key: DataClassification
+          Value: CredentialSensitive
+        - Key: CostTarget
+          Value: ZeroMonthlyInfrastructure
+Outputs:
+  TableName:
+    Description: MAS enrollment and credential single-table name.
+    Value: !Ref MasEnrollmentTable
+  TableArn:
+    Description: MAS enrollment and credential single-table ARN.
+    Value: !GetAtt MasEnrollmentTable.Arn
