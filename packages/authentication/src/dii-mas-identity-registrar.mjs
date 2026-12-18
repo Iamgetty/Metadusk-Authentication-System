@@ -43,6 +43,7 @@ function parseResponseBody(body) {
   try {
     const parsed = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(body));
     exactObject(parsed, ['registration'], 'DII response envelope');
+    if (!Object.hasOwn(parsed, 'registration')) throw new TypeError('DII response registration is missing.');
     return parsed.registration;
   } catch {
     throw new Error('DII registration response is unavailable.');
