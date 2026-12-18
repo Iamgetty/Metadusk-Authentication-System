@@ -94,3 +94,78 @@ test('a cancelled transaction only recovers the exact already-committed completi
   assert.equal(result.status, 'completed');
   assert.equal(result.subjectRef, 'mdi_sub_1234567890');
 });
+
+const credentialRecord = {
+  credentialId: 'cred_1234567890', tenantId: 'tenant-a',
+  subjectRef: 'mdi_sub_1234567890', enrollmentRequestRef: 'request-1',
+  verifier, status: 'active', version: 1, createdAt: at, updatedAt: at,
+};
+
+test('credential creation writes credential and enrollment lookup atomically', async () => {
+  const client = fakeDocumentClient(async command => {
+    assert.equal(command.constructor.name, 'TransactWriteCommand');
+    assert.equal(command.input.TransactItems.length, 2);
+    assert.match(command.input.TransactItems[0].Put.ConditionExpression, /attribute_not_exists/);
+    assert.match(command.input.TransactItems[1].Put.ConditionExpression, /attribute_not_exists/);
+    return {};
+  });
+  const repository = new DynamoDbEnrollmentIntentRepository({ documentClient: client, tableName: 'mas-test' });
+  const result = await repository.createPasswordCredential(credentialRecord);
+  assert.equal(result.credentialId, credentialRecord.credentialId);
+});
+
+test('credential lookups are tenant-scoped and strongly consistent', async () => {
+  const client = fakeDocumentClient(async command => {
+    assert.equal(command.constructor.name, 'GetCommand');
+    assert.equal(command.input.ConsistentRead, true);
+    if (command.input.Key.sk.startsWith('ENROLLMENT#')) {
+      return { Item: { entityType: 'credential_enrollment_lookup', subjectRef: credentialRecord.subjectRef } };
+    }
+    return { Item: {
+      pk: command.input.Key.pk, sk: command.input.Key.sk,
+      entityType: 'password_credential', ...credentialRecord,
+    } };
+  });
+  const repository = new DynamoDbEnrollmentIntentRepository({ documentClient: client, tableName: 'mas-test' });
+  const bySubject = await repository.findPasswordCredential({
+    tenantId: 'tenant-a', subjectRef: 'mdi_sub_1234567890',
+  });
+  const byEnrollment = await repository.findPasswordCredentialByEnrollmentRequest({
+    tenantId: 'tenant-a', enrollmentRequestRef: 'request-1',
+  });
+  assert.equal(bySubject.credentialId, credentialRecord.credentialId);
+  assert.equal(byEnrollment.subjectRef, credentialRecord.subjectRef);
+  assert.equal(client.calls.length, 3);
+});
+
+test('credential verifier and status mutations use optimistic version checks', async () => {
+  const client = fakeDocumentClient(async command => {
+    assert.equal(command.constructor.name, 'UpdateCommand');
+    assert.match(command.input.ConditionExpression, /#version = :expectedVersion/);
+    return { Attributes: {
+      pk: 'tenant-key', sk: 'credential-key',
+      entityType: 'password_credential',
+      ...credentialRecord, version: 2, updatedAt: '2026-12-18T12:01:00.000Z',
+      ...(command.input.UpdateExpression.includes('#verifier =') ? {
+        verifier: '$argon2id$v=19$m=19456,t=2,p=1$' +
+          Buffer.alloc(16, 3).toString('base64').replace(/=+$/, '') + '$' +
+          Buffer.alloc(32, 4).toString('base64').replace(/=+$/, ''),
+      } : { status: 'disabled' }),
+    } };
+  });
+  const repository = new DynamoDbEnrollmentIntentRepository({ documentClient: client, tableName: 'mas-test' });
+  const replacement = '$argon2id$v=19$m=19456,t=2,p=1$' +
+    Buffer.alloc(16, 3).toString('base64').replace(/=+$/, '') + '$' +
+    Buffer.alloc(32, 4).toString('base64').replace(/=+$/, '');
+  const changedVerifier = await repository.replacePasswordVerifier({
+    tenantId: 'tenant-a', subjectRef: 'mdi_sub_1234567890',
+    expectedVersion: 1, verifier: replacement, updatedAt: '2026-12-18T12:01:00.000Z',
+  });
+  const disabled = await repository.setPasswordCredentialStatus({
+    tenantId: 'tenant-a', subjectRef: 'mdi_sub_1234567890',
+    expectedVersion: 1, status: 'disabled', updatedAt: '2026-12-18T12:01:00.000Z',
+  });
+  assert.equal(changedVerifier.version, 2);
+  assert.equal(disabled.status, 'disabled');
+  assert.equal(client.calls.length, 2);
+});
