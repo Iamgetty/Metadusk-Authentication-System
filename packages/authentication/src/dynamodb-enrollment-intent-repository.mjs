@@ -35,7 +35,16 @@ function credentialKey(tenantId, subjectRef) {
   return { pk: 'TENANT#' + encoded(tenantId), sk: 'CREDENTIAL#SUBJECT#' + encoded(subjectRef) };
 }
 function enrollmentCredentialKey(tenantId, enrollmentRequestRef) {
+  // Legacy credential-repository lookup; retained for existing v0.1 callers.
   return { pk: 'TENANT#' + encoded(tenantId), sk: 'ENROLLMENT#' + encoded(enrollmentRequestRef) };
+}
+function scopedEnrollmentCredentialKey(key) {
+  // New DII–MAS registration completion must preserve the full
+  // tenant + client + request-reference idempotency scope.
+  return {
+    pk: 'TENANT#' + encoded(key.tenantId) + '#CLIENT#' + encoded(key.clientId),
+    sk: 'ENROLLMENT#' + encoded(key.enrollmentRequestRef),
+  };
 }
 function stripStorageFields(item) {
   const { pk: _pk, sk: _sk, entityType: _entityType, ...record } = item;
@@ -108,8 +117,11 @@ export class DynamoDbEnrollmentIntentRepository extends EnrollmentIntentReposito
       entityType: 'password_credential', ...credential,
     };
     const enrollmentLookupItem = {
-      ...enrollmentCredentialKey(credential.tenantId, credential.enrollmentRequestRef),
+      ...scopedEnrollmentCredentialKey(key),
       entityType: 'credential_enrollment_lookup',
+      tenantId: key.tenantId,
+      clientId: key.clientId,
+      enrollmentRequestRef: key.enrollmentRequestRef,
       credentialId: credential.credentialId,
       subjectRef: credential.subjectRef,
     };
