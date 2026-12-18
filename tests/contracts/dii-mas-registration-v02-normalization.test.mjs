@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { encodeMasEnrollmentRequestBindingFrame } from '../../packages/authentication/src/cloudflare-mas-binding-provider.mjs';
 
 const fixtureUrl = new URL('../../docs/architecture/fixtures/dii-mas-registration-v0.2-baseline.json', import.meta.url);
 const fixture = JSON.parse(await readFile(fixtureUrl, 'utf8'));
@@ -12,6 +13,19 @@ test('MAS consumes the owner-approved shared DII/MAS v0.2 normalization fixture'
   assert.equal(fixture.canonicalByteLength, 109);
   assert.match(fixture.canonicalHex, /^[0-9a-f]+$/);
   assert.equal(fixture.canonicalHex.length, fixture.canonicalByteLength * 2);
+});
+
+
+test('MAS canonicalizer emits the exact owner-approved shared golden vector', () => {
+  const values = Object.fromEntries(fixture.fields.map(field => [field.name, field.value]));
+  const frame = encodeMasEnrollmentRequestBindingFrame({
+    tenantId: values.tenantId,
+    clientId: values.clientId,
+    enrollmentRequestRef: values.registrationRequestRef,
+    identity: { email: values.email, displayName: values.displayName },
+  });
+  assert.equal(frame.toString('hex'), fixture.canonicalHex);
+  assert.equal(frame.byteLength, fixture.canonicalByteLength);
 });
 
 test('shared v0.2 fixture records compatibility-first email and display-name rules', () => {
