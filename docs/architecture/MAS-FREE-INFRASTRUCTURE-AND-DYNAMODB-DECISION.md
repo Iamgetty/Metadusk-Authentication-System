@@ -18,7 +18,7 @@ Free tiers are limited, not unlimited. Before deployment, verify the actual acco
 | Compute | AWS Lambda, Node.js | No provisioned concurrency; benchmark Argon2id |
 | Request-binding MAC custody | Cloudflare Worker Secret binding | Workers Free plan only; Access service-token protection |
 | Worker-to-MAS authentication | Cloudflare Access service token | Free Zero Trust plan only; no paid user plan |
-| HTTP entry | Not implemented | Prefer a reviewed no-fixed-cost entry design; no API Gateway by default |
+| Public HTTP entry | Proposed separate Cloudflare Worker Free edge with AWS federated OIDC to invoke one MAS Lambda function | No API Gateway, static AWS keys or public unauthenticated Lambda URL; Cloudflare OIDC Beta must be verified as Free |
 | Network | Public service endpoints, no Lambda VPC attachment by default | No NAT Gateway or paid VPC endpoints |
 | Logs, backups and monitoring | Deployment gate | Explicit retention/volume review; no paid add-ons silently enabled |
 | DII identity state | Separate DII authority | MAS has no access to DII KMS keys or DII persistence |
@@ -94,7 +94,7 @@ Argon2id is intentionally expensive. Its memory and CPU settings must be benchma
 - Monitor throttling, consumed capacity, item sizes, Lambda GB-seconds, request count, Worker daily requests, Worker CPU time and transfer. If a quota is approached, stop or throttle safely rather than incur charges.
 - Keep CloudFormation retain policies. Backup, restore and disaster recovery remain required launch decisions; do not silently omit them to claim production readiness.
 
-## 7. Deployment and security gates
+## 7. No-cost public HTTP entry\n\nThe proposed edge-to-Lambda design is documented in [MAS-ZERO-COST-HTTP-EDGE-AND-LAMBDA-FEDERATION.md](MAS-ZERO-COST-HTTP-EDGE-AND-LAMBDA-FEDERATION.md). It uses a separate Cloudflare Worker, Cloudflare AWS federated credentials (OIDC + SigV4) and the AWS Lambda Invoke API. A monthly invocation cap is reserved atomically in the existing DynamoDB table before Lambda is invoked. The Cloudflare OIDC feature is Beta and must be verified on the existing Free plan; if not available without a paid plan, the API edge remains blocked.\n\n## 8. Deployment and security gates
 
 This branch contains source, tests, documentation and an un-deployed CloudFormation table template only. It does not create a Lambda function, public endpoint, API Gateway, IAM role/policy, AWS secret, KMS key, DynamoDB table, Cloudflare Worker deployment, Access application, service token or Cloudflare Secret.
 
@@ -112,13 +112,13 @@ Before production use:
 10. Threat-model the public HTTP entry and verify it can be operated without paid API Gateway or network services.
 11. Verify all expected monthly costs remain zero before deployment.
 
-## 8. Explicit non-actions and DII boundary
+## 9. Explicit non-actions and DII boundary
 
 No AWS provisioning, IAM changes, secret creation, KMS key creation, Cloudflare configuration, Worker deployment, production database changes, production cutover, deployment, merge or release is performed or authorized by this decision.
 
 DII's previously approved Aurora PostgreSQL and customer-managed KMS HMAC architecture remains unprovisioned. Under the newer standing $0 policy, those paid components are blocked from provisioning until DII has a separately reviewed zero-cost architecture. DII remains the identity authority; MAS remains the credential/authentication authority. MIS and MTS boundaries are unchanged.
 
-## 9. Implementation status
+## 10. Implementation status
 
 - [x] DynamoDB enrollment-intent repository adapter.
 - [x] Conditional reservation and strongly consistent conflict recovery.
@@ -137,11 +137,11 @@ DII's previously approved Aurora PostgreSQL and customer-managed KMS HMAC archit
 - [ ] Isolated AWS qualification, separately authorized and cost-verified.
 - [ ] Cloudflare Worker and Access configuration (deployment not authorized).
 - [ ] MAS key generation, rotation and recovery procedure.
-- [ ] Lambda handler, deployment role and no-paid HTTP entry design.
+- [ ] Lambda handler, least-privilege execution role and no-paid HTTP entry implementation.\n- [ ] Cloudflare AWS federated credentials Beta availability verified on Free plan; if not free, block.
 - [ ] Backup/restore, retention, privacy deletion and outbox worker.
 - [ ] Independent security review and production approval.
 
-## 10. Official free-tier references reviewed
+## 11. Official free-tier references reviewed
 
 - AWS Systems Manager Parameter Store pricing: https://aws.amazon.com/systems-manager/pricing/
 - AWS KMS pricing and free tier: https://aws.amazon.com/kms/pricing/
