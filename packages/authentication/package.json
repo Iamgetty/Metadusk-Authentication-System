@@ -12,7 +12,8 @@
     "./cloudflare-mas-binding-provider": "./src/cloudflare-mas-binding-provider.mjs",
     "./create-mas-identity-registration-runtime": "./src/create-mas-identity-registration-runtime.mjs",
     "./create-mas-durable-enrollment-runtime": "./src/create-mas-durable-enrollment-runtime.mjs",
-    "./dii-mas-identity-registrar": "./src/dii-mas-identity-registrar.mjs"
+    "./dii-mas-identity-registrar": "./src/dii-mas-identity-registrar.mjs",
+    "./mas-dii-rfc9421-transport": "./src/mas-dii-rfc9421-transport.mjs"
   },
   "scripts": {
     "test": "node --test"
