@@ -23,7 +23,7 @@ Free tiers are limited, not unlimited. Before deployment, verify the actual acco
 | Logs, backups and monitoring | Deployment gate | Explicit retention/volume review; no paid add-ons silently enabled |
 | DII identity state | Separate DII authority | MAS has no access to DII KMS keys or DII persistence |
 
-AWS Lambda and DynamoDB are intended to remain within applicable always-free allowances. DynamoDB must use provisioned capacity, not on-demand billing. The Cloudflare Worker must remain on the Free plan. If the Free plan limits are insufficient, the feature is blocked pending an owner decision; it must not upgrade itself.
+AWS Lambda and DynamoDB are intended to remain within applicable always-free allowances. DynamoDB must use provisioned capacity, not on-demand billing. The Cloudflare Worker must remain on the Free plan. Its key setup, Access boundary and rotation runbook is in [services/mas-binding-authority-worker/README.md](../../services/mas-binding-authority-worker/README.md). If the Free plan limits are insufficient, the feature is blocked pending an owner decision; it must not upgrade itself.
 
 ## 3. DynamoDB single-table model
 
