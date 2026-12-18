@@ -141,7 +141,8 @@ export function createMasDiiSignedTransport({
   assert(target.protocol === 'https:' && target.pathname === '/v1/mas/identities' &&
     !target.username && !target.password && !target.search && !target.hash,
   'DII endpoint must be the exact HTTPS registration endpoint.');
-  assert(typeof signingKeyProvider === 'function', 'An active MAS Ed25519 signing-key provider is required.');\n  assert(typeof tlsOptionsProvider === 'function', 'An mTLS credential provider is required.');
+  assert(typeof signingKeyProvider === 'function', 'An active MAS Ed25519 signing-key provider is required.');
+  assert(typeof tlsOptionsProvider === 'function', 'An mTLS credential provider is required.');
   assert(typeof resolveDiiResponseKey === 'function', 'A trusted DII response-key resolver is required.');
   assert(freshness && Number.isSafeInteger(freshness.maxAgeSeconds) &&
     freshness.maxAgeSeconds > 0 && Number.isSafeInteger(freshness.maxFutureSkewSeconds) &&
@@ -152,7 +153,8 @@ export function createMasDiiSignedTransport({
       assert(method === 'POST' && url === target.href && requestTarget === target.pathname,
         'Unexpected DII operation or target.');
       bytes(body, 'Registration body');
-      const key = ed25519Key(await signingKeyProvider({ audience: target.origin }));\n      const correlationId = randomBytes(24).toString('base64url');
+      const key = ed25519Key(await signingKeyProvider({ audience: target.origin }));
+      const correlationId = randomBytes(24).toString('base64url');
       const headers = {
         host: target.host,
         'content-type': 'application/json',
