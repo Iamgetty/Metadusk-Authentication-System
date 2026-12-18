@@ -1,0 +1,13 @@
+name = "metadusk-mas-binding-authority"
+main = "src/index.mjs"
+compatibility_date = "2026-12-18"
+workers_dev = false
+preview_urls = false
+
+[vars]
+MAS_BINDING_ACTIVE_VERSION = "v1"
+MAS_BINDING_RETAINED_VERSIONS = "v1"
+
+# Add MAS_BINDING_KEY_V1 as a Cloudflare Worker Secret during an explicitly
+# approved deployment. Never place key material in this file or source control.
+# Protect the Worker route with a Cloudflare Access Service Auth policy.
