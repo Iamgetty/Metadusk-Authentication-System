@@ -1,4 +1,6 @@
 import { IdentityRegistrationService } from './identity-registration-service.mjs';
+import { DiiMasIdentityRegistrar } from './dii-mas-identity-registrar.mjs';
+import { createMasDiiSignedTransport } from './mas-dii-rfc9421-transport.mjs';
 
 /**
  * Compose the durable-enrollment version of MAS IdentityRegistrationService.
@@ -7,13 +9,30 @@ import { IdentityRegistrationService } from './identity-registration-service.mjs
  */
 export function createMasDurableEnrollmentRuntime({
   identityRegistrar,
+  diiEndpoint,
+  signingKeyProvider,
+  tlsOptionsProvider,
+  resolveDiiResponseKey,
+  freshness,
+  requestImpl,
   enrollmentIntentRepository,
   createIdentityRequestBinding,
   clock,
   createPasswordVerifier,
   verifyPassword,
 } = {}) {
-  if (!identityRegistrar || typeof identityRegistrar.registerIdentity !== 'function') {
+  if (!identityRegistrar) {
+    const signedTransport = createMasDiiSignedTransport({
+      endpoint: diiEndpoint,
+      signingKeyProvider,
+      tlsOptionsProvider,
+      resolveDiiResponseKey,
+      freshness,
+      ...(requestImpl ? { requestImpl } : {}),
+    });
+    identityRegistrar = new DiiMasIdentityRegistrar({ endpoint: diiEndpoint, signedTransport });
+  }
+  if (typeof identityRegistrar.registerIdentity !== 'function') {
     throw new TypeError('A trusted DII identity registrar is required.');
   }
   if (!enrollmentIntentRepository ||
