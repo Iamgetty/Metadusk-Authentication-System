@@ -32,6 +32,7 @@ function assertUnicodeScalars(value, field) {
 
 function normalizeIdentity(identity) {
   if (!identity || typeof identity !== 'object' || Array.isArray(identity) ||
+      Object.keys(identity).some(key => !['email', 'displayName'].includes(key)) ||
       typeof identity.email !== 'string' || typeof identity.displayName !== 'string') {
     throw new TypeError('Identity request is invalid.');
   }
