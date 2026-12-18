@@ -214,6 +214,7 @@ export function createMasDiiSignedTransport({
           });
           res.on('end', () => resolve({
             status: res.statusCode,
+            statusCode: res.statusCode,
             headers: res.headers,
             rawHeaders: res.rawHeaders,
             body: Buffer.concat(chunks),
