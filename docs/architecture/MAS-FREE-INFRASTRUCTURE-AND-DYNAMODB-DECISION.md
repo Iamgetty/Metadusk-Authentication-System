@@ -129,8 +129,8 @@ DII's previously approved Aurora PostgreSQL and customer-managed KMS HMAC archit
 - [x] MAS HTTPS client that sends only a request digest and uses Access service-token headers.
 - [x] Unit tests for adapter operations, Worker MAC generation, key-version selection, fail-closed behavior and client request privacy.
 - [x] GitHub Actions workspace tests pass for the DynamoDB implementation.
-- [x] GitHub Actions full workspace tests, including the Cloudflare Worker and MAS provider suites, passed on exact head `4c00a7981fb691991128c1176e048d2b081b261f` ([run 50189077086](https://github.com/Iamgetty/Metadusk-Authentication-System/actions/runs/50189077086)).
-- [ ] DynamoDB Local integration test execution on a developer machine (runner and test are committed).
+- [x] GitHub Actions full workspace tests, including Cloudflare Worker/provider suites and the real DynamoDB Local integration test, passed on exact head `5a4ff6c89880116f07519223091bc66d047e334c` ([run 50189422543](https://github.com/Iamgetty/Metadusk-Authentication-System/actions/runs/50189422543)).
+- [x] DynamoDB Local integration test passed in GitHub Actions using an ephemeral local container ([run 50189422543](https://github.com/Iamgetty/Metadusk-Authentication-System/actions/runs/50189422543)); the Windows local runner is also committed.
 - [ ] Isolated AWS qualification, separately authorized and cost-verified.
 - [ ] Cloudflare Worker and Access configuration (deployment not authorized).
 - [ ] MAS key generation, rotation and recovery procedure.
