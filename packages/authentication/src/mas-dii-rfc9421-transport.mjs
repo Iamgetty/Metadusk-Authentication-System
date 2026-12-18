@@ -54,8 +54,6 @@ function ed25519Key({ active, keyId, privateKey }) {
   assert(privateKey && privateKey.asymmetricKeyType === 'ed25519', 'The message signing key must be Ed25519.');
   return {
     keyId,
-    privateKey,
-    publicKey,
     algorithm: Object.freeze({ name: 'Ed25519' }),
     signatureAlgorithm: 'ed25519',
     signer: async ({ signingString }) => cryptoSign(null, Buffer.from(signingString, 'utf8'), privateKey),
