@@ -94,7 +94,11 @@ Argon2id is intentionally expensive. Its memory and CPU settings must be benchma
 - Monitor throttling, consumed capacity, item sizes, Lambda GB-seconds, request count, Worker daily requests, Worker CPU time and transfer. If a quota is approached, stop or throttle safely rather than incur charges.
 - Keep CloudFormation retain policies. Backup, restore and disaster recovery remain required launch decisions; do not silently omit them to claim production readiness.
 
-## 7. No-cost public HTTP entry\n\nThe proposed edge-to-Lambda design is documented in [MAS-ZERO-COST-HTTP-EDGE-AND-LAMBDA-FEDERATION.md](MAS-ZERO-COST-HTTP-EDGE-AND-LAMBDA-FEDERATION.md). It uses a separate Cloudflare Worker, Cloudflare AWS federated credentials (OIDC + SigV4) and the AWS Lambda Invoke API. A monthly invocation cap is reserved atomically in the existing DynamoDB table before Lambda is invoked. The Cloudflare OIDC feature is Beta and must be verified on the existing Free plan; if not available without a paid plan, the API edge remains blocked.\n\n## 8. Deployment and security gates
+## 7. No-cost public HTTP entry
+
+The proposed edge-to-Lambda design is documented in [MAS-ZERO-COST-HTTP-EDGE-AND-LAMBDA-FEDERATION.md](MAS-ZERO-COST-HTTP-EDGE-AND-LAMBDA-FEDERATION.md). It uses a separate Cloudflare Worker, Cloudflare AWS federated credentials (OIDC + SigV4) and the AWS Lambda Invoke API. A monthly invocation cap is reserved atomically in the existing DynamoDB table before Lambda is invoked. The Cloudflare OIDC feature is Beta and must be verified on the existing Free plan; if not available without a paid plan, the API edge remains blocked.
+
+## 8. Deployment and security gates
 
 This branch contains source, tests, documentation and an un-deployed CloudFormation table template only. It does not create a Lambda function, public endpoint, API Gateway, IAM role/policy, AWS secret, KMS key, DynamoDB table, Cloudflare Worker deployment, Access application, service token or Cloudflare Secret.
 
@@ -137,7 +141,8 @@ DII's previously approved Aurora PostgreSQL and customer-managed KMS HMAC archit
 - [ ] Isolated AWS qualification, separately authorized and cost-verified.
 - [ ] Cloudflare Worker and Access configuration (deployment not authorized).
 - [ ] MAS key generation, rotation and recovery procedure.
-- [ ] Lambda handler, least-privilege execution role and no-paid HTTP entry implementation.\n- [ ] Cloudflare AWS federated credentials Beta availability verified on Free plan; if not free, block.
+- [ ] Lambda handler, least-privilege execution role and no-paid HTTP entry implementation.
+- [ ] Cloudflare AWS federated credentials Beta availability verified on Free plan; if not free, block.
 - [ ] Backup/restore, retention, privacy deletion and outbox worker.
 - [ ] Independent security review and production approval.
 
