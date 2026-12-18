@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { validateIdentityRequestBinding } from './enrollment-intent-repository.mjs';
 
-const FRAME_PREFIX = Buffer.from('DII-MAS-REGISTRATION\\0v0.2\\0', 'utf8');
+const FRAME_PREFIX = Buffer.from('DII-MAS-REGISTRATION\0v0.2\0', 'utf8');
 const FIELD_IDS = Object.freeze({
   tenantId: 1,
   clientId: 2,
@@ -37,15 +37,15 @@ function normalizeIdentity(identity) {
   }
   assertUnicodeScalars(identity.email, 'email');
   assertUnicodeScalars(identity.displayName, 'displayName');
-  if (/[\\u0000-\\u001f\\u007f]/.test(identity.email) ||
-      /[\\u0000-\\u001f\\u007f]/.test(identity.displayName)) {
+  if (/[\u0000-\u001f\u007f]/.test(identity.email) ||
+      /[\u0000-\u001f\u007f]/.test(identity.displayName)) {
     throw new TypeError('Identity attributes contain prohibited control characters.');
   }
   // Match the owner-approved compatibility-first DII v0.2 baseline.
   const email = identity.email.trim().toLowerCase();
   const displayName = identity.displayName.trim();
   if (email.length < 1 || email.length > 254 ||
-      !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) {
+      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
     throw new TypeError('email is invalid.');
   }
   if (displayName.length < 1 || displayName.length > 100) {
