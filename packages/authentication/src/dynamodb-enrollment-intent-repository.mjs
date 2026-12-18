@@ -233,13 +233,28 @@ export class DynamoDbEnrollmentIntentRepository extends EnrollmentIntentReposito
   }
 
   async findPasswordCredentialByEnrollmentRequest(input) {
-    const key = validateEnrollmentRequestLookupKey(input);
+    let key;
+    let lookupKey;
+    if (input && typeof input === 'object' && Object.hasOwn(input, 'clientId')) {
+      if (Object.keys(input).some(field => !['tenantId', 'clientId', 'enrollmentRequestRef'].includes(field))) {
+        throw new TypeError('Scoped enrollment request lookup key is invalid.');
+      }
+      required(input.tenantId, 'tenantId');
+      required(input.clientId, 'clientId');
+      required(input.enrollmentRequestRef, 'enrollmentRequestRef');
+      key = { tenantId: input.tenantId, clientId: input.clientId, enrollmentRequestRef: input.enrollmentRequestRef };
+      lookupKey = scopedEnrollmentCredentialKey(key);
+    } else {
+      key = validateEnrollmentRequestLookupKey(input);
+      lookupKey = enrollmentCredentialKey(key.tenantId, key.enrollmentRequestRef);
+    }
     const response = await this.documentClient.send(new GetCommand({
       TableName: this.tableName,
-      Key: enrollmentCredentialKey(key.tenantId, key.enrollmentRequestRef),
+      Key: lookupKey,
       ConsistentRead: true,
     }));
-    if (response.Item?.entityType !== 'credential_enrollment_lookup') return null;
+    if (response.Item?.entityType !== 'credential_enrollment_lookup' ||
+        (key.clientId !== undefined && response.Item.clientId !== key.clientId)) return null;
     return this.findPasswordCredential({
       tenantId: key.tenantId, subjectRef: response.Item.subjectRef,
     });
