@@ -10,7 +10,8 @@
     "./identity-registration-service": "./src/identity-registration-service.mjs",
     "./dynamodb-enrollment-intent-repository": "./src/dynamodb-enrollment-intent-repository.mjs",
     "./cloudflare-mas-binding-provider": "./src/cloudflare-mas-binding-provider.mjs",
-    "./create-mas-identity-registration-runtime": "./src/create-mas-identity-registration-runtime.mjs"
+    "./create-mas-identity-registration-runtime": "./src/create-mas-identity-registration-runtime.mjs",
+    "./create-mas-durable-enrollment-runtime": "./src/create-mas-durable-enrollment-runtime.mjs"
   },
   "scripts": {
     "test": "node --test"
