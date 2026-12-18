@@ -127,10 +127,10 @@ DII's previously approved Aurora PostgreSQL and customer-managed KMS HMAC archit
 - [x] Fixed-capacity CloudFormation table template (25 RCU / 25 WCU).
 - [x] Cloudflare Worker HMAC authority source and Free-plan configuration.
 - [x] MAS HTTPS client that sends only a request digest and uses Access service-token headers.
-- [x] MAS registration runtime composition factory that wires DynamoDB persistence and the Worker client without loading HMAC key material into MAS.
+- [x] MAS registration runtime composition factory that wires DynamoDB persistence and the Worker client without loading HMAC key material into MAS.\n- [x] Regression tests enforce the DynamoDB 25/25 provisioned template and prohibit paid resources in the MAS table stack.\n- [x] Regression tests ensure Worker development/preview URLs are disabled and HMAC secrets are not committed in wrangler.toml.
 - [x] Unit tests for adapter operations, Worker MAC generation, key-version selection, fail-closed behavior and client request privacy.
 - [x] GitHub Actions workspace tests pass for the DynamoDB implementation.
-- [x] GitHub Actions full workspace tests, including Cloudflare Worker/provider suites and the real DynamoDB Local integration test, passed on exact head `d7cbf1b4eaeeb84ddeaba13d50829d15e379c996` ([run 50189532270](https://github.com/Iamgetty/Metadusk-Authentication-System/actions/runs/50189532270)).
+- [x] GitHub Actions full workspace tests, including Cloudflare Worker/provider suites and the real DynamoDB Local integration test, passed on exact head `08dd55d6915b2a493a14e39b9bce853ae01cb5e5` ([run 50189854959](https://github.com/Iamgetty/Metadusk-Authentication-System/actions/runs/50189854959)).
 - [x] DynamoDB Local integration test passed in GitHub Actions using an ephemeral local container ([run 50189422543](https://github.com/Iamgetty/Metadusk-Authentication-System/actions/runs/50189422543)); the Windows local runner is also committed.
 - [ ] Isolated AWS qualification, separately authorized and cost-verified.
 - [ ] Cloudflare Worker and Access configuration (deployment not authorized).
