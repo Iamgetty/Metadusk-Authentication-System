@@ -84,12 +84,12 @@ async function verifySignedMessage(message, rawBody, {
   const correlationId = headerValue(message.headers, 'x-dii-mas-correlation-id');
   assert(/^[A-Za-z0-9_-]{24,128}$/.test(correlationId), 'Correlation identifier is invalid.');
   const parsed = parseRFC9421RequestOrResponse(message, {
-    requiredComponents: { rfc9421: requiredComponents },
+    requiredComponents: requireRequestBinding ? undefined : { rfc9421: requiredComponents },
     clockSkew: { now: new Date(now()), forward: maxFutureSkewSeconds * 1000, delay: maxAgeSeconds * 1000 },
   });
   if (requireRequestBinding) {
     const base = parsed.value[0]?.[1]?.base ?? '';
-    for (const component of ['\"@method\";req:', '\"@authority\";req:', '\"@path\";req:', '\"content-digest\";req:', '\"x-dii-mas-correlation-id\";req:']) {
+    for (const component of ['\"@status\":', '\"content-type\":', '\"content-digest\":', '\"x-dii-mas-correlation-id\":', '\"@method\";req:', '\"@authority\";req:', '\"@path\";req:', '\"content-digest\";req:', '\"x-dii-mas-correlation-id\";req:']) {
       assert(base.includes(component), 'DII response is not bound to the original request.');
     }
   }
