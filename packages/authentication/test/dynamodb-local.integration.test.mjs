@@ -125,7 +125,8 @@ test('DynamoDB Local qualifies reservation, atomic completion, lookup and creden
       tenantId: key.tenantId, subjectRef: credentialRecord.subjectRef,
     });
     const byEnrollment = await repository.findPasswordCredentialByEnrollmentRequest({
-      tenantId: key.tenantId, enrollmentRequestRef: key.enrollmentRequestRef,
+      tenantId: key.tenantId, clientId: key.clientId,
+      enrollmentRequestRef: key.enrollmentRequestRef,
     });
     assert.equal(bySubject.credentialId, credentialRecord.credentialId);
     assert.equal(byEnrollment.subjectRef, credentialRecord.subjectRef);
