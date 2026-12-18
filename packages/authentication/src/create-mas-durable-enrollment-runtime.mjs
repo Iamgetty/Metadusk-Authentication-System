@@ -22,6 +22,9 @@ export function createMasDurableEnrollmentRuntime({
   verifyPassword,
 } = {}) {
   if (!identityRegistrar) {
+    if (typeof diiEndpoint !== 'string' || diiEndpoint.length === 0) {
+      throw new TypeError('A trusted DII identity registrar or explicit authenticated DII transport configuration is required.');
+    }
     const signedTransport = createMasDiiSignedTransport({
       endpoint: diiEndpoint,
       signingKeyProvider,
