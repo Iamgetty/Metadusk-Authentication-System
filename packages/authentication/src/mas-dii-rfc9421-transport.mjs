@@ -48,7 +48,8 @@ function rejectDuplicateRawHeaders(rawHeaders = []) {
 function digestHeader(body) {
   return 'sha-256=:' + createHash('sha256').update(body).digest('base64') + ':';
 }
-function ed25519Key({ active, keyId, privateKey, publicKey }) {\n  assert(active === true, 'The MAS signing key is not active.');
+function ed25519Key({ active, keyId, privateKey, publicKey }) {
+  assert(active === true, 'The MAS signing key is not active.');
   assert(typeof keyId === 'string' && keyId.length > 0, 'A trusted service key ID is required.');
   assert(privateKey && privateKey.asymmetricKeyType === 'ed25519', 'The message signing key must be Ed25519.');
   assert(publicKey && publicKey.asymmetricKeyType === 'ed25519', 'The message verification key must be Ed25519.');
