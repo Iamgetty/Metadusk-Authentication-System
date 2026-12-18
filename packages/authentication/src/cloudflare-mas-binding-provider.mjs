@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { validateIdentityRequestBinding } from './enrollment-intent-repository.mjs';
 
-const FRAME_PREFIX = Buffer.from('MAS-ENROLLMENT-REQUEST\0v1\0', 'utf8');
+const FRAME_PREFIX = Buffer.from('DII-MAS-REGISTRATION\\0v0.2\\0', 'utf8');
 const FIELD_IDS = Object.freeze({
   tenantId: 1,
   clientId: 2,
@@ -30,22 +30,48 @@ function assertUnicodeScalars(value, field) {
   }
 }
 
+function normalizeIdentity(identity) {
+  if (!identity || typeof identity !== 'object' || Array.isArray(identity) ||
+      typeof identity.email !== 'string' || typeof identity.displayName !== 'string') {
+    throw new TypeError('Identity request is invalid.');
+  }
+  assertUnicodeScalars(identity.email, 'email');
+  assertUnicodeScalars(identity.displayName, 'displayName');
+  if (/[\\u0000-\\u001f\\u007f]/.test(identity.email) ||
+      /[\\u0000-\\u001f\\u007f]/.test(identity.displayName)) {
+    throw new TypeError('Identity attributes contain prohibited control characters.');
+  }
+  // Match the owner-approved compatibility-first DII v0.2 baseline.
+  const email = identity.email.trim().toLowerCase();
+  const displayName = identity.displayName.trim();
+  if (email.length < 1 || email.length > 254 ||
+      !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) {
+    throw new TypeError('email is invalid.');
+  }
+  if (displayName.length < 1 || displayName.length > 100) {
+    throw new TypeError('displayName is invalid.');
+  }
+  return Object.freeze({ email, displayName });
+}
+
 function encodeFrame({ tenantId, clientId, enrollmentRequestRef, identity }) {
   for (const [value, field] of [
     [tenantId, 'tenantId'],
     [clientId, 'clientId'],
     [enrollmentRequestRef, 'enrollmentRequestRef'],
-    [identity.email, 'email'],
-    [identity.displayName, 'displayName'],
   ]) {
     assertUnicodeScalars(value, field);
   }
+  required(tenantId, 'tenantId', 256);
+  required(clientId, 'clientId', 256);
+  required(enrollmentRequestRef, 'enrollmentRequestRef', 256);
+  const normalizedIdentity = normalizeIdentity(identity);
   const values = [
     [FIELD_IDS.tenantId, tenantId],
     [FIELD_IDS.clientId, clientId],
     [FIELD_IDS.enrollmentRequestRef, enrollmentRequestRef],
-    [FIELD_IDS.email, identity.email],
-    [FIELD_IDS.displayName, identity.displayName],
+    [FIELD_IDS.email, normalizedIdentity.email],
+    [FIELD_IDS.displayName, normalizedIdentity.displayName],
   ];
   const chunks = [FRAME_PREFIX];
   let total = FRAME_PREFIX.length;
