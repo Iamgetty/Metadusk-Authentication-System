@@ -7,13 +7,20 @@
     "./password-authentication-service": "./src/password-authentication-service.mjs",
     "./totp-verifier": "./src/totp-verifier.mjs",
     "./totp-step-up-service": "./src/totp-step-up-service.mjs",
-    "./identity-registration-service": "./src/identity-registration-service.mjs"
+    "./identity-registration-service": "./src/identity-registration-service.mjs",
+    "./dynamodb-enrollment-intent-repository": "./src/dynamodb-enrollment-intent-repository.mjs",
+    "./cloudflare-mas-binding-provider": "./src/cloudflare-mas-binding-provider.mjs",
+    "./create-mas-identity-registration-runtime": "./src/create-mas-identity-registration-runtime.mjs",
+    "./create-mas-durable-enrollment-runtime": "./src/create-mas-durable-enrollment-runtime.mjs",
+    "./dii-mas-identity-registrar": "./src/dii-mas-identity-registrar.mjs"
   },
   "scripts": {
     "test": "node --test"
   },
   "dependencies": {
     "@metadusk/mas-credentials": "0.1.0",
-    "@metadusk/mas-auth-state": "0.1.0"
+    "@metadusk/mas-auth-state": "0.1.0",
+    "@aws-sdk/client-dynamodb": "3.1192.0",
+    "@aws-sdk/lib-dynamodb": "3.1192.0"
   }
 }
