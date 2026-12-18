@@ -10,11 +10,11 @@ function requiredString(value, field, max = 2048) {
 
 function readConfiguration(env) {
   const tableName = env.MAS_ENROLLMENT_TABLE_NAME;
-  const endpoint = env.MAS_BINDING_AUTHORITY_URL;
+  const endpoint = env.MAS_BINDING_ENDPOINT;
   const accessClientId = env.MAS_BINDING_ACCESS_CLIENT_ID;
   const accessClientSecret = env.MAS_BINDING_ACCESS_CLIENT_SECRET;
   requiredString(tableName, 'MAS_ENROLLMENT_TABLE_NAME', 255);
-  requiredString(endpoint, 'MAS_BINDING_AUTHORITY_URL');
+  requiredString(endpoint, 'MAS_BINDING_ENDPOINT');
   requiredString(accessClientId, 'MAS_BINDING_ACCESS_CLIENT_ID', 512);
   requiredString(accessClientSecret, 'MAS_BINDING_ACCESS_CLIENT_SECRET', 512);
   return Object.freeze({ tableName, endpoint, accessClientId, accessClientSecret });
