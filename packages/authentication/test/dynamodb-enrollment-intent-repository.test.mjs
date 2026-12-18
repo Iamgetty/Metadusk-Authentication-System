@@ -64,10 +64,10 @@ test('reservation is conditional and conflicts are reconciled with a strongly co
 test('completion atomically updates intent and puts credential plus outbox', async () => {
   const client = fakeDocumentClient(async command => {
     if (command.constructor.name === 'TransactWriteCommand') {
-      assert.equal(command.input.TransactItems.length, 3);
+      assert.equal(command.input.TransactItems.length, 4);
       assert.match(command.input.TransactItems[0].Update.ConditionExpression, /#version = :expectedVersion/);
       assert.match(command.input.TransactItems[1].Put.ConditionExpression, /attribute_not_exists/);
-      assert.match(command.input.TransactItems[2].Put.ConditionExpression, /attribute_not_exists/);
+      assert.match(command.input.TransactItems[2].Put.ConditionExpression, /attribute_not_exists/);\n      assert.match(command.input.TransactItems[3].Put.ConditionExpression, /attribute_not_exists/);
       return {};
     }
     return { Item: completedItem() };
