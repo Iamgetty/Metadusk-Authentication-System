@@ -44,3 +44,35 @@ test('MAS does not gain DII MAC or credential fields from the shared fixture', (
     assert.equal(serialized.includes(forbidden), false, `Fixture must not contain ${forbidden}`);
   }
 });
+
+
+test('MAS passes every shared v0.2 accepted conformance vector byte-for-byte', () => {
+  for (const vector of fixture.conformanceVectors.acceptance) {
+    const frame = encodeMasEnrollmentRequestBindingFrame({
+      tenantId: vector.tenantId,
+      clientId: vector.clientId,
+      enrollmentRequestRef: vector.registrationRequestRef,
+      identity: vector.identity,
+    });
+    assert.equal(frame.toString('hex'), vector.canonicalHex, vector.name);
+  }
+});
+
+test('MAS rejects every shared v0.2 identity and scope negative vector', () => {
+  for (const vector of fixture.conformanceVectors.rejection) {
+    assert.throws(() => encodeMasEnrollmentRequestBindingFrame({
+      tenantId: vector.tenantId,
+      clientId: vector.clientId,
+      enrollmentRequestRef: vector.registrationRequestRef,
+      identity: vector.identity,
+    }), undefined, vector.name);
+  }
+  for (const vector of fixture.conformanceVectors.scopeRejection) {
+    assert.throws(() => encodeMasEnrollmentRequestBindingFrame({
+      tenantId: vector.tenantId,
+      clientId: vector.clientId,
+      enrollmentRequestRef: vector.registrationRequestRef,
+      identity: vector.identity,
+    }), undefined, vector.name);
+  }
+});
