@@ -85,7 +85,7 @@ test('MAS signs the exact request and verifies the DII response bound to that re
      'x-dii-mas-correlation-id':options.headers['x-dii-mas-correlation-id']};
     const response={req:observedRequest,statusCode:201,headers:responseHeaders,body:responseBody};
     await signAsRFC9421ToRequestOrResponse(response,{dii:{
-     key:{keyId:'dii-key',privateKey:dii.privateKey,algorithm:{name:'Ed25519'},signatureAlgorithm:'ed25519',
+     key:{keyId:'dii-key',algorithm:{name:'Ed25519'},signatureAlgorithm:'ed25519',
       signer:async({signingString})=>cryptoSign(null,Buffer.from(signingString,'utf8'),dii.privateKey)},
      identifiers:responseComponents,created:Math.floor(Date.now()/1000),expiresAfter:60,
      nonce:'diiresponseabcdefghijklmnopqrstuvwx',
