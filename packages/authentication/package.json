@@ -8,7 +8,8 @@
     "./totp-verifier": "./src/totp-verifier.mjs",
     "./totp-step-up-service": "./src/totp-step-up-service.mjs",
     "./identity-registration-service": "./src/identity-registration-service.mjs",
-    "./dynamodb-enrollment-intent-repository": "./src/dynamodb-enrollment-intent-repository.mjs"
+    "./dynamodb-enrollment-intent-repository": "./src/dynamodb-enrollment-intent-repository.mjs",
+    "./cloudflare-mas-binding-provider": "./src/cloudflare-mas-binding-provider.mjs"
   },
   "scripts": {
     "test": "node --test"
