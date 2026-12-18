@@ -68,7 +68,7 @@ test('rejects unsupported method, path, content type and oversized body', async 
   });
   assert.equal((await worker.fetch(wrongPath, env)).status, 404);
   assert.equal((await worker.fetch(request({ digest }, { contentType: 'text/plain' }), env)).status, 415);
-  assert.equal((await worker.fetch(request({ digest }, { contentLength: '900' }), env)).status, 413);
+  assert.equal((await worker.fetch(request({ digest: 'a'.repeat(600) }), env)).status, 413);
 });
 
 test('rejects malformed digests, extra fields, unknown versions and unavailable secrets', async () => {
