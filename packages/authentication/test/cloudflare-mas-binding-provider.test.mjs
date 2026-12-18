@@ -22,7 +22,8 @@ test('MAS binding frame is typed, ordered and does not normalize DII-owned ident
     identity: { displayName: input.identity.displayName, email: input.identity.email },
   });
   assert.deepEqual(first, reordered);
-  assert.ok(first.includes(Buffer.from(' Person@Example.COM ', 'utf8')));
+  assert.ok(first.includes(Buffer.from('person@example.com', 'utf8')));
+  assert.equal(first.includes(Buffer.from(' Person@Example.COM ', 'utf8')), false);
   assert.ok(first.includes(Buffer.from('Person Example', 'utf8')));
   assert.equal(first.subarray(0, 26).toString('utf8'), 'MAS-ENROLLMENT-REQUEST\0v1\0');
 });
@@ -149,4 +150,30 @@ test('provider sanitizes network errors and rejects non-JSON success responses',
     }),
   });
   await assert.rejects(wrongContentType.createIdentityRequestBinding(input), /invalid response/);
+});
+
+test('normalizes email and display name using the shared DII v0.2 baseline', () => {
+  const frame = encodeMasEnrollmentRequestBindingFrame({
+    tenantId: 'tenant-a',
+    clientId: 'client-a',
+    enrollmentRequestRef: 'req-001',
+    identity: { email: '  Alice@Example.COM  ', displayName: '  Alice Example  ' },
+  });
+  const expected = Buffer.from(
+    '4449492d4d41532d524547495354524154494f4e0076302e320000010000000874656e616e742d61000200000008636c69656e742d610003000000077265712d303031000400000011616c696365406578616d706c652e636f6d00050000000d416c696365204578616d706c65',
+    'hex',
+  );
+  assert.deepEqual(frame, expected);
+});
+
+test('rejects prohibited controls before identity normalization or network access', async () => {
+  const provider = new CloudflareMasBindingProvider({
+    ...config, fetchImpl: async () => { throw new Error('network must not be called'); },
+  });
+  await assert.rejects(provider.createIdentityRequestBinding({
+    ...input, identity: { email: 'person@example.com', displayName: 'Person\\u0000Name' },
+  }), /control characters/);
+  await assert.rejects(provider.createIdentityRequestBinding({
+    ...input, identity: { email: 'bad\\n@example.com', displayName: 'Person' },
+  }), /control characters/);
 });
