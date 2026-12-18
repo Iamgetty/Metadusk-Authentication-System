@@ -29,7 +29,7 @@ test('generates an HMAC using the active Worker Secret and returns no key materi
   const body = await response.json();
   const expected = createHmac('sha256', Buffer.from(keyV2, 'base64'))
     .update(Buffer.concat([
-      Buffer.from('MAS-IDENTITY-REQUEST\0v1\0', 'utf8'),
+      Buffer.from('MAS-IDENTITY-REQUEST-BINDING\0v1\0', 'utf8'),
       Buffer.from(digest, 'hex'),
     ]))
     .digest('hex');
@@ -46,7 +46,7 @@ test('generates using a retained historical version when explicitly requested', 
   const body = await response.json();
   const expected = createHmac('sha256', Buffer.from(keyV1, 'base64'))
     .update(Buffer.concat([
-      Buffer.from('MAS-IDENTITY-REQUEST\0v1\0', 'utf8'),
+      Buffer.from('MAS-IDENTITY-REQUEST-BINDING\0v1\0', 'utf8'),
       Buffer.from(digest, 'hex'),
     ]))
     .digest('hex');
