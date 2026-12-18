@@ -69,6 +69,11 @@ test('completion atomically updates intent and puts credential plus outbox', asy
       assert.match(command.input.TransactItems[1].Put.ConditionExpression, /attribute_not_exists/);
       assert.match(command.input.TransactItems[2].Put.ConditionExpression, /attribute_not_exists/);
       assert.match(command.input.TransactItems[3].Put.ConditionExpression, /attribute_not_exists/);
+      const scopedLookup = command.input.TransactItems[2].Put.Item;
+      assert.equal(scopedLookup.clientId, 'client-a');
+      assert.equal(scopedLookup.enrollmentRequestRef, 'request-1');
+      assert.match(scopedLookup.pk, /#CLIENT#Y2xpZW50LWE$/);
+      assert.equal(scopedLookup.sk, 'ENROLLMENT#cmVxdWVzdC0x');
       return {};
     }
     return { Item: completedItem() };
