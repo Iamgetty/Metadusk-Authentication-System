@@ -12,7 +12,8 @@ const FIELD_IDS = Object.freeze({
 const MAX_FRAME_BYTES = 4096;
 
 function required(value, field, max = 512) {
-  if (typeof value !== 'string' || value.length === 0 || value.length > max) {
+  if (typeof value !== 'string' || value.length === 0 || value.length > max ||
+      value.trim() !== value) {
     throw new TypeError(field + ' is invalid.');
   }
 }
