@@ -83,10 +83,16 @@ async function verifySignedMessage(message, rawBody, {
   }) === true, 'Exact message body digest verification failed.');
   const correlationId = headerValue(message.headers, 'x-dii-mas-correlation-id');
   assert(/^[A-Za-z0-9_-]{24,128}$/.test(correlationId), 'Correlation identifier is invalid.');
-  const parsed = parseRFC9421RequestOrResponse(message, {
-    requiredComponents: requireRequestBinding ? undefined : { rfc9421: requiredComponents },
-    clockSkew: { now: new Date(now()), forward: maxFutureSkewSeconds * 1000, delay: maxAgeSeconds * 1000 },
-  });
+  const parseErrors = [];
+  let parsed;
+  try {
+    parsed = parseRFC9421RequestOrResponse(message, {
+      requiredComponents: requireRequestBinding ? undefined : { rfc9421: requiredComponents },
+      clockSkew: { now: new Date(now()), forward: maxFutureSkewSeconds * 1000, delay: maxAgeSeconds * 1000 },
+    }, undefined, detail => parseErrors.push(String(detail)));
+  } catch {
+    throw new Error(parseErrors.length ? 'RFC 9421 signature parsing failed: ' + parseErrors.join('; ') : 'RFC 9421 signature parsing failed.');
+  }
   if (requireRequestBinding) {
     const base = parsed.value[0]?.[1]?.base ?? '';
     for (const component of ['\"@status\":', '\"content-type\":', '\"content-digest\":', '\"x-dii-mas-correlation-id\":', '\"@method\";req:', '\"@authority\";req:', '\"@path\";req:', '\"content-digest\";req:', '\"x-dii-mas-correlation-id\";req:']) {
