@@ -44,5 +44,116 @@
     "registrationRequestRef": "Preserve exact validated request reference and case; reject malformed Unicode scalar sequences; no trim or case folding.",
     "email": "Reject C0 controls and DEL before trimming; ECMAScript edge trim then default Unicode toLowerCase over the entire address; 1-254 UTF-16 code units; existing DII address-shape predicate; no IDNA, EAI, NFC or NFKC.",
     "displayName": "Reject C0 controls and DEL before trimming; ECMAScript edge trim; preserve internal whitespace, case and scalar sequence; 1-100 UTF-16 code units; no NFC or NFKC."
+  },
+  "conformanceVectors": {
+    "acceptance": [
+      {
+        "name": "trim-email-and-display-name",
+        "tenantId": "tenant-a",
+        "clientId": "client-a",
+        "registrationRequestRef": "req-normalize-01",
+        "identity": {
+          "email": "  Alice@Example.COM  ",
+          "displayName": "  Alice Example  "
+        },
+        "canonicalHex": "4449492d4d41532d524547495354524154494f4e0076302e320000010000000874656e616e742d61000200000008636c69656e742d610003000000107265712d6e6f726d616c697a652d3031000400000011616c696365406578616d706c652e636f6d00050000000d416c696365204578616d706c65"
+      },
+      {
+        "name": "preserve-internal-display-whitespace",
+        "tenantId": "tenant-a",
+        "clientId": "client-a",
+        "registrationRequestRef": "req-normalize-02",
+        "identity": {
+          "email": "aLiCe@example.COM",
+          "displayName": "Alice  Example"
+        },
+        "canonicalHex": "4449492d4d41532d524547495354524154494f4e0076302e320000010000000874656e616e742d61000200000008636c69656e742d610003000000107265712d6e6f726d616c697a652d3032000400000011616c696365406578616d706c652e636f6d00050000000e416c69636520204578616d706c65"
+      }
+    ],
+    "rejection": [
+      {
+        "name": "c0-control-in-email",
+        "tenantId": "tenant-a",
+        "clientId": "client-a",
+        "registrationRequestRef": "req-negative-01",
+        "identity": {
+          "email": "person\n@example.com",
+          "displayName": "Person"
+        }
+      },
+      {
+        "name": "del-control-in-display-name",
+        "tenantId": "tenant-a",
+        "clientId": "client-a",
+        "registrationRequestRef": "req-negative-02",
+        "identity": {
+          "email": "person@example.com",
+          "displayName": "Person"
+        }
+      },
+      {
+        "name": "malformed-surrogate-in-email",
+        "tenantId": "tenant-a",
+        "clientId": "client-a",
+        "registrationRequestRef": "req-negative-03",
+        "identity": {
+          "email": "\ud800@example.com",
+          "displayName": "Person"
+        }
+      },
+      {
+        "name": "invalid-email-shape",
+        "tenantId": "tenant-a",
+        "clientId": "client-a",
+        "registrationRequestRef": "req-negative-04",
+        "identity": {
+          "email": "not-an-email",
+          "displayName": "Person"
+        }
+      },
+      {
+        "name": "empty-display-name",
+        "tenantId": "tenant-a",
+        "clientId": "client-a",
+        "registrationRequestRef": "req-negative-05",
+        "identity": {
+          "email": "person@example.com",
+          "displayName": "   "
+        }
+      },
+      {
+        "name": "extra-credential-field",
+        "tenantId": "tenant-a",
+        "clientId": "client-a",
+        "registrationRequestRef": "req-negative-06",
+        "identity": {
+          "email": "person@example.com",
+          "displayName": "Person",
+          "password": "must-not-enter"
+        }
+      }
+    ],
+    "scopeRejection": [
+      {
+        "name": "leading-whitespace-tenant",
+        "tenantId": " tenant-a",
+        "clientId": "client-a",
+        "registrationRequestRef": "req-scope-01",
+        "identity": {
+          "email": "person@example.com",
+          "displayName": "Person"
+        }
+      },
+      {
+        "name": "empty-client",
+        "tenantId": "tenant-a",
+        "clientId": "",
+        "registrationRequestRef": "req-scope-02",
+        "identity": {
+          "email": "person@example.com",
+          "displayName": "Person"
+        }
+      }
+    ]
   }
 }
