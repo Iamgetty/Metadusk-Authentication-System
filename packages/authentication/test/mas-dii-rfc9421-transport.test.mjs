@@ -1,0 +1,116 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { authenticateDiiMtlsPeer } from '../src/mas-dii-rfc9421-transport.mjs';
+
+test('mTLS peer identity requires an authorized encrypted TLS socket', async () => {
+  const peer = await authenticateDiiMtlsPeer({
+    encrypted: true,
+    authorized: true,
+    getPeerCertificate: () => ({
+      fingerprint256: 'AA:BB:CC',
+      raw: Buffer.from('certificate'),
+      subjectaltname: 'DNS:mas.internal',
+      valid_from: 'Dec 18 00:00:00 2026 GMT',
+      valid_to: 'Dec 18 00:00:00 2027 GMT',
+    }),
+  }, {
+    resolvePeer: async value => {
+      assert.equal(value.fingerprint256, 'AA:BB:CC');
+      assert.equal(value.subjectAltName, 'DNS:mas.internal');
+      return { active: true, serviceIdentity: 'mas', keyId: 'mas-signing-2026-12' };
+    },
+  });
+  assert.deepEqual(peer, { serviceIdentity: 'mas', keyId: 'mas-signing-2026-12' });
+});
+
+test('mTLS peer identity rejects plaintext, untrusted and revoked peers', async () => {
+  await assert.rejects(
+    authenticateDiiMtlsPeer({ encrypted: false, authorized: true }, { resolvePeer: async () => ({ active: true, serviceIdentity: 'mas' }) }),
+    /validated mTLS/,
+  );
+  await assert.rejects(
+    authenticateDiiMtlsPeer({
+      encrypted: true, authorized: false,
+      getPeerCertificate: () => ({ fingerprint256: 'AA', raw: Buffer.from('x') }),
+    }, { resolvePeer: async () => ({ active: true, serviceIdentity: 'mas' }) }),
+    /validated mTLS/,
+  );
+  await assert.rejects(
+    authenticateDiiMtlsPeer({
+      encrypted: true, authorized: true,
+      getPeerCertificate: () => ({ fingerprint256: 'AA', raw: Buffer.from('x') }),
+    }, { resolvePeer: async () => ({ active: false, serviceIdentity: 'mas' }) }),
+    /not an active MAS workload/,
+  );
+});
+
+test('mTLS peer identity rejects a non-MAS certificate identity', async () => {
+  await assert.rejects(
+    authenticateDiiMtlsPeer({
+      encrypted: true, authorized: true,
+      getPeerCertificate: () => ({ fingerprint256: 'AA', raw: Buffer.from('x') }),
+    }, { resolvePeer: async () => ({ active: true, serviceIdentity: 'other' }) }),
+    /not an active MAS workload/,
+  );
+});
+
+
+import { EventEmitter } from 'node:events';
+import { createHash, generateKeyPairSync, sign as cryptoSign, verify as cryptoVerify } from 'node:crypto';
+import { signAsRFC9421ToRequestOrResponse, parseRFC9421RequestOrResponse, verifyRFC9421Signature, verifyRFC9530DigestHeader } from '@misskey-dev/node-http-message-signatures';
+import { createMasDiiSignedTransport } from '../src/mas-dii-rfc9421-transport.mjs';
+
+const requestComponents=['@method','@authority','@path','content-type','content-digest','x-dii-mas-correlation-id'];
+const responseComponents=['@status','content-type','content-digest','x-dii-mas-correlation-id',
+ ['@method',new Map([['req',true]])],['@authority',new Map([['req',true]])],
+ ['@path',new Map([['req',true]])],['content-digest',new Map([['req',true]])],
+ ['x-dii-mas-correlation-id',new Map([['req',true]])]];
+function digest(body){return 'sha-256=:'+createHash('sha256').update(body).digest('base64')+':'}
+function flat(headers){return Object.entries(headers).flatMap(([key,value])=>[key,value])}
+
+test('MAS signs the exact request and verifies the DII response bound to that request over mTLS',async()=>{
+ const mas=generateKeyPairSync('ed25519'),dii=generateKeyPairSync('ed25519');
+ const responseBody=Buffer.from('{"registration":{"status":"created"}}');
+ let observedRequest;
+ const requestImpl=(target,options,callback)=>{
+  const req=new EventEmitter();
+  req.end=body=>{
+   observedRequest={method:options.method,url:target.href,headers:{...options.headers},body};
+   (async()=>{
+    const parsed=parseRFC9421RequestOrResponse(observedRequest,{requiredComponents:{rfc9421:requestComponents}});
+    assert.equal(await verifyRFC9530DigestHeader(observedRequest,body,{algorithms:['sha-256'],verifyAll:true}),true);
+    assert.equal(await verifyRFC9421Signature(parsed.value,{algorithms:['ed25519'],verifyAll:true,
+     verifier:async({signingString,signature})=>cryptoVerify(null,Buffer.from(signingString,'utf8'),mas.publicKey,signature)}),true);
+    const responseHeaders={'content-type':'application/json; charset=utf-8','content-digest':digest(responseBody),
+     'x-dii-mas-correlation-id':options.headers['x-dii-mas-correlation-id']};
+    const response={req:observedRequest,statusCode:201,headers:responseHeaders,body:responseBody};
+    await signAsRFC9421ToRequestOrResponse(response,{dii:{
+     key:{keyId:'dii-key',algorithm:{name:'Ed25519'},signatureAlgorithm:'ed25519',
+      signer:async({signingString})=>cryptoSign(null,Buffer.from(signingString,'utf8'),dii.privateKey)},
+     identifiers:responseComponents,created:Math.floor(Date.now()/1000),expiresAfter:60,
+     nonce:'diiresponseabcdefghijklmnopqrstuvwx',
+    }},{scheme:'https',request:observedRequest});
+    const headers={};for(const [k,v] of Object.entries(responseHeaders))headers[k.toLowerCase()]=v;
+    headers['signature-input']=responseHeaders['Signature-Input']??responseHeaders['signature-input'];
+    headers.signature=responseHeaders.Signature??responseHeaders.signature;
+    const res=new EventEmitter();res.statusCode=201;res.headers=headers;res.rawHeaders=flat(headers);
+    queueMicrotask(()=>{callback(res);res.emit('data',responseBody);res.emit('end')});
+   })().catch(error=>req.emit('error',error));
+  };
+  return req;
+ };
+ const transport=createMasDiiSignedTransport({
+  endpoint:'https://dii.internal/v1/mas/identities',
+  signingKeyProvider:async()=>({active:true,keyId:'mas-key',privateKey:mas.privateKey}),
+  tlsOptionsProvider:async()=>({cert:'client-cert',key:'client-key',ca:'trusted-ca',rejectUnauthorized:true}),
+  resolveDiiResponseKey:async()=>({active:true,serviceIdentity:'dii',publicKey:dii.publicKey}),
+  freshness:{maxAgeSeconds:60,maxFutureSkewSeconds:5},
+  requestImpl,
+ });
+ const body=Buffer.from('{"tenantId":"tenant-a","clientId":"client-a"}');
+ const result=await transport.postSigned({method:'POST',url:'https://dii.internal/v1/mas/identities',requestTarget:'/v1/mas/identities',body});
+ assert.equal(result.status,201);
+ assert.deepEqual(result.body,responseBody);
+ assert.equal(typeof observedRequest.headers['signature-input'],'string');
+ assert.equal(typeof observedRequest.headers.signature,'string');
+});

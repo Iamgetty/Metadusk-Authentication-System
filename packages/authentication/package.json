@@ -12,7 +12,8 @@
     "./cloudflare-mas-binding-provider": "./src/cloudflare-mas-binding-provider.mjs",
     "./create-mas-identity-registration-runtime": "./src/create-mas-identity-registration-runtime.mjs",
     "./create-mas-durable-enrollment-runtime": "./src/create-mas-durable-enrollment-runtime.mjs",
-    "./dii-mas-identity-registrar": "./src/dii-mas-identity-registrar.mjs"
+    "./dii-mas-identity-registrar": "./src/dii-mas-identity-registrar.mjs",
+    "./mas-dii-rfc9421-transport": "./src/mas-dii-rfc9421-transport.mjs"
   },
   "scripts": {
     "test": "node --test"
@@ -21,6 +22,7 @@
     "@metadusk/mas-credentials": "0.1.0",
     "@metadusk/mas-auth-state": "0.1.0",
     "@aws-sdk/client-dynamodb": "3.1192.0",
-    "@aws-sdk/lib-dynamodb": "3.1192.0"
+    "@aws-sdk/lib-dynamodb": "3.1192.0",
+    "@misskey-dev/node-http-message-signatures": "1.1.3"
   }
 }
