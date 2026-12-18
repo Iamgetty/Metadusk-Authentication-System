@@ -1,103 +1,148 @@
 # MAS free-infrastructure architecture and DynamoDB decision
 
-**Status:** Approved implementation direction; branch-only code and infrastructure definition. No AWS resources have been created.  
-**Decision date:** 2026-12-18  
-**Scope:** MAS enrollment intent, credential persistence and future Node.js authentication runtime.
+**Status:** Approved implementation direction; branch-only code and infrastructure definition. No AWS or Cloudflare resources have been created.
+**Decision date:** 2026-12-18
+**Scope:** MAS enrollment intent, password credential persistence, request-binding key custody and future Node.js authentication runtime.
 
-## 1. Decision
+## 1. Standing cost policy
 
-Target a $0/month infrastructure bill while usage remains inside verified free allowances. This is a standing project constraint: do not introduce a new paid infrastructure service or paid capacity mode. If a requirement cannot be met securely within free infrastructure, record it as a blocker and seek approval rather than silently adding cost. The first persistence implementation uses one DynamoDB table in PROVISIONED billing mode, with a hard design ceiling of 25 read capacity units and 25 write capacity units. The intended compute runtime is AWS Lambda using the Node.js runtime required by MAS.
+Target **$0/month infrastructure cost**. This is a standing project constraint: do not introduce a new paid infrastructure service or paid capacity mode. If a requirement cannot be met securely within free allowances and free services, record it as a blocker and seek explicit owner direction. Do not silently add paid dependencies, upgrade plans, or weaken security to fit a quota.
 
-This is a cost target, not a claim that the service is unlimited or guaranteed to remain free. Account eligibility, remaining free-tier entitlements, region, usage, taxes, data transfer and every optional AWS feature must be checked against the actual AWS account before deployment.
+Free tiers are limited, not unlimited. Before deployment, verify the actual account's eligibility, remaining allowance, region, consumption, service limits and any existing paid plan. If a free quota is exhausted, fail closed or defer work; do not automatically switch to a paid plan.
 
-## 2. Selected components and boundaries
+## 2. Selected MAS architecture
 
 | Component | Decision | Cost guard |
 |---|---|---|
-| Durable enrollment / credential state | DynamoDB Standard table | Provisioned only; 25 RCU and 25 WCU ceiling |
-| Compute | AWS Lambda, Node.js | No provisioned concurrency; qualify Argon2id CPU, memory and duration |
-| HTTP entry | Not implemented/selected in this change | Do not add API Gateway until its full cost and threat model are reviewed |
-| Optional edge | Cloudflare free Worker may be evaluated later | Not the password-hashing runtime; 10 ms CPU limit makes it unsuitable without benchmarks |
-| MAS request-binding key | Unresolved security gate | No plaintext key, DII key reuse, or unapproved KMS key |
-| DII identity state | Separate DII authority | No MAS access to DII KMS keys or DII persistence |
-| Logs / metrics / backups | Deployment gate | Retention, volume and backup pricing must be reviewed; no paid add-ons silently enabled |
+| Durable enrollment and credential state | One DynamoDB Standard table | PROVISIONED only; 25 RCU / 25 WCU ceiling |
+| Compute | AWS Lambda, Node.js | No provisioned concurrency; benchmark Argon2id |
+| Request-binding MAC custody | Cloudflare Worker Secret binding | Workers Free plan only; Access service-token protection |
+| Worker-to-MAS authentication | Cloudflare Access service token | Free Zero Trust plan only; no paid user plan |
+| HTTP entry | Not implemented | Prefer a reviewed no-fixed-cost entry design; no API Gateway by default |
+| Network | Public service endpoints, no Lambda VPC attachment by default | No NAT Gateway or paid VPC endpoints |
+| Logs, backups and monitoring | Deployment gate | Explicit retention/volume review; no paid add-ons silently enabled |
+| DII identity state | Separate DII authority | MAS has no access to DII KMS keys or DII persistence |
 
-DynamoDB provisioned capacity is mandatory for the zero-cost target. On-demand capacity, autoscaling above the allowance, global tables, paid backup/PITR options and non-standard table classes are outside this decision.
+AWS Lambda and DynamoDB are intended to remain within applicable always-free allowances. DynamoDB must use provisioned capacity, not on-demand billing. The Cloudflare Worker must remain on the Free plan. If the Free plan limits are insufficient, the feature is blocked pending an owner decision; it must not upgrade itself.
 
-## 3. Single-table model
+## 3. DynamoDB single-table model
 
-The adapter stores three entity types in one table with string partition and sort keys:
+The adapter stores four entity types in one table with string partition and sort keys:
 
-- enrollment_intent: partition key encodes tenant + client + enrollment request reference; sort key INTENT.
-- password_credential: partition key encodes tenant; sort key encodes immutable DII subject reference.
-- credential_enrollment_lookup: tenant-scoped enrollment-request mapping to the committed subject/credential, enabling idempotent retry lookup without a GSI.\n- outbox_event: shares the enrollment-intent partition and uses a deterministic event sort key.
+- `enrollment_intent`: partition key encodes tenant + client + enrollment request reference; sort key `INTENT`.
+- `password_credential`: tenant partition key; sort key encodes immutable DII subject reference.
+- `credential_enrollment_lookup`: tenant-scoped enrollment-request mapping to the committed subject and credential, enabling idempotent retry lookup without a GSI.
+- `outbox_event`: shares the enrollment-intent partition and uses a deterministic event sort key.
 
-Scope values are base64url-encoded before composing keys, preventing delimiter collisions. Tenant and client scope are retained in the item and validated on reads.
+Scope values are base64url-encoded before composing keys, preventing delimiter collisions. Tenant and client scope are retained in records and validated on reads.
 
 ### Reservation
 
-reserveEnrollmentIntent uses a conditional Put (attribute_not_exists on both key attributes). If another request already won, the adapter performs a strongly consistent read and returns that scoped intent. The orchestration layer compares the versioned keyed identity-request binding in constant time and verifies the submitted password against the original Argon2id verifier.
+`reserveEnrollmentIntent` uses a conditional Put. If another request already won, the adapter performs a strongly consistent read and returns the scoped intent. The orchestration layer compares the versioned keyed identity-request binding in constant time and verifies the submitted password against the original Argon2id verifier.
 
-### Completion
+### Atomic completion
 
-completeEnrollmentIntent uses one DynamoDB TransactWriteItems request:
+`completeEnrollmentIntent` uses one DynamoDB `TransactWriteItems` request:
+
 1. Conditional update of the reserved intent using tenant, client, request reference and expected version.
 2. Conditional put of the tenant + DII-subject credential record.
-3. Conditional put of the secret-free completion outbox event.
+3. Conditional put of the tenant-scoped enrollment-request lookup record.
+4. Conditional put of the secret-free completion outbox event.
 
 The transaction is all-or-nothing. If a concurrent completion already committed the same subject and credential, the adapter returns that canonical completed intent; otherwise it fails closed. The outbox contains no password, verifier, request-binding MAC, raw identity attribute, token or key material.
 
-DynamoDB transactions consume twice the normal read/write capacity for each item involved. For four items each no larger than 1 KB, a completion transaction consumes 8 write capacity units (2 WCU per transactional item); at the 25 WCU table ceiling, that is at most 3 such completions per second in ideal isolation, before reservations, other writes, item-size rounding, retries or competing traffic. Real throughput must be measured and may be lower. No throughput guarantee is implied.
+DynamoDB transactions consume twice the normal read/write capacity for each item involved. For four items each no larger than 1 KB, a completion transaction consumes 8 WCU (2 WCU per transactional item). At the 25 WCU table ceiling, that is at most three such completions per second in ideal isolation, before reservations, other writes, item-size rounding, retries or competing traffic. Real throughput must be measured and may be lower.
 
-## 4. Encryption, key custody and data handling
+### Credential operations
 
-The infrastructure template enables DynamoDB server-side encryption using the service default AWS-owned key. This avoids creating a customer-managed KMS key as part of the zero-cost target. It does not eliminate the need for strict IAM, TLS, least privilege, secret redaction, data retention and restore planning.
+The same adapter implements tenant-scoped strong-consistency credential lookup, enrollment-request lookup, conditional credential creation, compare-and-swap password-verifier replacement and compare-and-swap status changes. It does not use a GSI, autoscaling or a second database.
 
-The MAS request-binding MAC provider remains a separate unresolved gate. It must support versioned key selection and historical verification, and it must never use DII KMS keys or key material. No insecure plaintext environment-variable key fallback is introduced by this change. A production enrollment endpoint must remain disabled until MAS key custody, rotation, recovery and IAM are approved.
+## 4. MAS request-binding key custody: free Cloudflare option
 
-Argon2id is intentionally expensive. Its memory and CPU settings must be benchmarked on the selected Lambda memory/architecture/runtime, including concurrency and abuse controls. Do not lower the password hashing work factor merely to fit a free-tier budget.
+The MAS binding provider is implemented as a client for a separate Cloudflare Worker:
 
-## 5. Cost guardrails
+- The HMAC key stays in a Cloudflare Worker **Secret** binding. It is never sent to Lambda, stored in DynamoDB, placed in source control, or shared with DII.
+- MAS constructs a versioned, typed, length-prefixed request frame from tenant ID, client ID, enrollment request reference, email and display name. MAS does not normalize identity values; DII remains the sole registration normalization authority.
+- MAS hashes the frame with SHA-256 locally and sends only the 32-byte digest to the Worker over HTTPS. Raw identity attributes are not sent to Cloudflare.
+- The Worker applies HMAC-SHA-256 using the active or explicitly requested retained key version and returns only the version and MAC.
+- The Lambda caller authenticates to the Worker through Cloudflare Access Service Token headers. Those credentials are service authentication credentials, not the HMAC key.
+- The Worker route must be protected by a Cloudflare Access Service Auth policy. `workers_dev` and preview URLs are disabled in the Worker configuration. The Worker rejects requests that do not contain the Access JWT assertion header.
+- Historical Worker Secret bindings must remain available while any retained enrollment intent references their key version. Removing a historical key makes those retries fail closed.
 
-- Table billing mode must remain PROVISIONED.
+The Cloudflare Worker Free plan currently documents 100,000 requests/day and 10 ms CPU per request. HMAC over a 32-byte digest is intentionally small, but must still be benchmarked. Cloudflare Zero Trust Free is limited to 50 users and supports service-token authentication for automated systems. The service must remain on Free. If quota or plan limits are exceeded, requests fail closed; no automatic paid upgrade is permitted.
+
+This is a free-tier architecture candidate, not a production availability guarantee. It adds a network dependency on Cloudflare for registration retries and new registrations. Worker outage, Access misconfiguration, quota exhaustion, missing key version or invalid service token must fail closed. The deployment route, Access application and service token have not been configured or created.
+
+## 5. Encryption and data handling
+
+The DynamoDB template enables server-side encryption with the AWS-owned default key. It does not create a customer-managed KMS key. The MAS HMAC key remains in Cloudflare Worker Secret storage. The Worker receives only a SHA-256 digest of the framed request, not the raw identity fields.
+
+The MAS binding provider fails closed on network errors, non-success responses, malformed responses and unexpected key versions. It does not fall back to an unkeyed hash, plaintext key, local random key, DII key or DII KMS API.
+
+Argon2id is intentionally expensive. Its memory and CPU settings must be benchmarked on the selected Lambda runtime and architecture, including concurrency and abuse controls. Do not lower the password hashing work factor merely to fit a free-tier budget.
+
+## 6. Cost guardrails
+
+- DynamoDB billing mode must remain `PROVISIONED`.
 - Keep provisioned throughput at or below 25 RCU / 25 WCU in the target region and account.
-- Do not enable autoscaling, on-demand mode, global tables, PITR, paid backups, exports or streams without a separate cost decision.
-- Do not add API Gateway, NAT Gateway, VPC endpoints, provisioned concurrency or always-on compute without a priced review.
-- Set AWS Budgets / billing alerts before any deployment; alerts themselves and any monitoring features must be cost-checked.
-- Configure short, explicit log retention and redact all credential-sensitive fields.
-- Recheck free-tier eligibility and usage in the actual AWS payer account; free-tier allowances are not portable assumptions.
-- Monitor throttling, consumed capacity, item sizes, Lambda GB-seconds, request count and transfer. Throttling must not cause unsafe retry or partial completion.
-- Keep table deletion protection through CloudFormation retain policies; backups and disaster recovery remain required launch decisions, not silently omitted production safeguards.
+- Do not enable autoscaling, on-demand mode, global tables, PITR, paid backups, exports or streams without an explicit change to the cost policy.
+- Do not add API Gateway, NAT Gateway, VPC endpoints, provisioned concurrency, always-on compute, customer-managed KMS keys or Secrets Manager.
+- Keep Cloudflare Workers and Zero Trust on Free plans. Do not enable paid Workers, paid Access seats, paid analytics or other paid add-ons.
+- Use Worker Secret bindings, not plaintext Worker `vars`, for HMAC key material.
+- Keep service-token credentials separate from HMAC key material; never log either.
+- Recheck free-tier eligibility and usage in the actual AWS and Cloudflare accounts before deployment.
+- Monitor throttling, consumed capacity, item sizes, Lambda GB-seconds, request count, Worker daily requests, Worker CPU time and transfer. If a quota is approached, stop or throttle safely rather than incur charges.
+- Keep CloudFormation retain policies. Backup, restore and disaster recovery remain required launch decisions; do not silently omit them to claim production readiness.
 
-## 6. Deployment and security gates
+## 7. Deployment and security gates
 
-This branch contains a DynamoDB adapter and a CloudFormation table definition only. It does not create a Lambda function, public endpoint, API Gateway, IAM role/policy, secret, KMS key, table, or AWS deployment. The existing MAS repository does not yet have a deployable authentication HTTP handler. Those components require separate reviewed changes.
+This branch contains source, tests, documentation and an un-deployed CloudFormation table template only. It does not create a Lambda function, public endpoint, API Gateway, IAM role/policy, AWS secret, KMS key, DynamoDB table, Cloudflare Worker deployment, Access application, service token or Cloudflare Secret.
 
-Before any production use:
-1. Verify actual account free-tier eligibility and current usage.
+Before production use:
+
+1. Verify actual AWS and Cloudflare Free-plan eligibility and current usage.
 2. Approve region and data-residency requirements.
-3. Design least-privilege IAM for exact table actions and partition access.
-4. Approve MAS request-binding key custody, version retention, rotation and disaster recovery.
-5. Benchmark Argon2id on Lambda and qualify concurrency/abuse limits.
-6. Test DynamoDB adapter against DynamoDB Local and a real isolated AWS test table, including races, transaction cancellation, process restart and restore.
-7. Define backup/restore, retention, privacy deletion and outbox delivery/replay.
-8. Threat-model the public HTTP entry and decide Lambda Function URL versus a separately priced gateway/edge design.
-9. Verify all expected monthly costs remain zero before deployment.
+3. Configure least-privilege IAM for exact DynamoDB table actions.
+4. Configure the Cloudflare Access application and Service Auth policy before enabling the Worker route.
+5. Create and retain MAS Worker Secret versions through an approved secret-generation and rotation procedure.
+6. Securely inject the Cloudflare Access service token into the Lambda runtime without placing it in source control.
+7. Benchmark Argon2id on Lambda and qualify concurrency/abuse limits.
+8. Test the adapter against DynamoDB Local and an isolated AWS test table, including races, transaction cancellation, process restart and restore.
+9. Define backup/restore, retention, privacy deletion and outbox delivery/replay within the $0 constraint.
+10. Threat-model the public HTTP entry and verify it can be operated without paid API Gateway or network services.
+11. Verify all expected monthly costs remain zero before deployment.
 
-## 7. Explicit non-actions
+## 8. Explicit non-actions and DII boundary
 
-No AWS provisioning, IAM changes, secret creation, KMS key creation, production database changes, production cutover, deployment, merge or release is performed or authorized by this decision. DII's Aurora architecture and DII-owned KMS HMAC design remain separate. MIS and MTS boundaries are unchanged.
+No AWS provisioning, IAM changes, secret creation, KMS key creation, Cloudflare configuration, Worker deployment, production database changes, production cutover, deployment, merge or release is performed or authorized by this decision.
 
-## 8. Implementation status
+DII's previously approved Aurora PostgreSQL and customer-managed KMS HMAC architecture remains unprovisioned. Under the newer standing $0 policy, those paid components are blocked from provisioning until DII has a separately reviewed zero-cost architecture. DII remains the identity authority; MAS remains the credential/authentication authority. MIS and MTS boundaries are unchanged.
+
+## 9. Implementation status
 
 - [x] DynamoDB enrollment-intent repository adapter.
 - [x] Conditional reservation and strongly consistent conflict recovery.
-- [x] Atomic intent + credential + enrollment lookup + outbox transaction.\n- [x] Tenant-scoped credential lookup, enrollment retry lookup, verifier CAS and status CAS operations.
+- [x] Atomic intent + credential + enrollment lookup + outbox transaction.
+- [x] Tenant-scoped credential lookup, enrollment retry lookup, verifier CAS and status CAS operations.
 - [x] Fixed-capacity CloudFormation table template (25 RCU / 25 WCU).
-- [x] Cost, security, deployment and unresolved key-custody gates documented.
-- [ ] Local/integration test execution in CI.
+- [x] Cloudflare Worker HMAC authority source and Free-plan configuration.
+- [x] MAS HTTPS client that sends only a request digest and uses Access service-token headers.
+- [x] Unit tests for adapter operations, Worker MAC generation, key-version selection, fail-closed behavior and client request privacy.
+- [x] GitHub Actions workspace tests pass for the DynamoDB implementation.
+- [ ] GitHub Actions verification for the latest Cloudflare Worker/provider commit.
 - [ ] DynamoDB Local and isolated AWS qualification.
-- [ ] MAS key provider and custody decision.
+- [ ] Cloudflare Worker and Access configuration (deployment not authorized).
+- [ ] MAS key generation, rotation and recovery procedure.
 - [ ] Lambda handler, deployment role and HTTP entry design.
 - [ ] Backup/restore, retention, privacy deletion and outbox worker.
 - [ ] Independent security review and production approval.
+
+## 10. Official free-tier references reviewed
+
+- AWS Systems Manager Parameter Store pricing: https://aws.amazon.com/systems-manager/pricing/
+- AWS KMS pricing and free tier: https://aws.amazon.com/kms/pricing/
+- Cloudflare Workers Free plan pricing: https://developers.cloudflare.com/workers/platform/pricing/
+- Cloudflare Workers limits: https://developers.cloudflare.com/workers/platform/limits/
+- Cloudflare Worker Secrets: https://developers.cloudflare.com/workers/configuration/secrets/
+- Cloudflare Access service tokens: https://developers.cloudflare.com/cloudflare-one/access-controls/service-credentials/service-tokens/
+- Cloudflare Zero Trust plan pricing: https://www.cloudflare.com/plans/zero-trust-services/
