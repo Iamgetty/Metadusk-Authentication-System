@@ -48,7 +48,7 @@ function rejectDuplicateRawHeaders(rawHeaders = []) {
 function digestHeader(body) {
   return 'sha-256=:' + createHash('sha256').update(body).digest('base64') + ':';
 }
-function ed25519Key({ keyId, privateKey, publicKey }) {
+function ed25519Key({ active, keyId, privateKey, publicKey }) {\n  assert(active === true, 'The MAS signing key is not active.');
   assert(typeof keyId === 'string' && keyId.length > 0, 'A trusted service key ID is required.');
   assert(privateKey && privateKey.asymmetricKeyType === 'ed25519', 'The message signing key must be Ed25519.');
   assert(publicKey && publicKey.asymmetricKeyType === 'ed25519', 'The message verification key must be Ed25519.');
@@ -140,7 +140,7 @@ export function createMasDiiSignedTransport({
   assert(target.protocol === 'https:' && target.pathname === '/v1/mas/identities' &&
     !target.username && !target.password && !target.search && !target.hash,
   'DII endpoint must be the exact HTTPS registration endpoint.');
-  assert(typeof tlsOptionsProvider === 'function', 'An mTLS credential provider is required.');
+  assert(typeof signingKeyProvider === 'function', 'An active MAS Ed25519 signing-key provider is required.');\n  assert(typeof tlsOptionsProvider === 'function', 'An mTLS credential provider is required.');
   assert(typeof resolveDiiResponseKey === 'function', 'A trusted DII response-key resolver is required.');
   assert(freshness && Number.isSafeInteger(freshness.maxAgeSeconds) &&
     freshness.maxAgeSeconds > 0 && Number.isSafeInteger(freshness.maxFutureSkewSeconds) &&
@@ -152,7 +152,7 @@ export function createMasDiiSignedTransport({
       assert(method === 'POST' && url === target.href && requestTarget === target.pathname,
         'Unexpected DII operation or target.');
       bytes(body, 'Registration body');
-      const correlationId = randomBytes(24).toString('base64url');
+      const key = ed25519Key(await signingKeyProvider({ audience: target.origin }));\n      const correlationId = randomBytes(24).toString('base64url');
       const headers = {
         host: target.host,
         'content-type': 'application/json',
