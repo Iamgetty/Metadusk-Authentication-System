@@ -34,7 +34,7 @@ test('provider sends only a SHA-256 digest and uses Access service-token headers
     fetchImpl: async (url, options) => {
       captured = { url, options };
       return {
-        ok: true,
+        ok: true,\n        headers: { get: () => 'application/json' },
         async json() {
           return { contractVersion: '1', keyVersion: 'v1', mac: 'a'.repeat(64) };
         },
@@ -59,7 +59,7 @@ test('provider requests a retained historical version during idempotent retry', 
     fetchImpl: async (_url, options) => {
       captured = JSON.parse(options.body);
       return {
-        ok: true,
+        ok: true,\n        headers: { get: () => 'application/json' },
         async json() {
           return { contractVersion: '1', keyVersion: 'v1', mac: 'b'.repeat(64) };
         },
@@ -78,14 +78,14 @@ test('provider fails closed on unavailable service, malformed response and wrong
   await assert.rejects(unavailable.createIdentityRequestBinding(input), /unavailable/);
 
   const malformed = new CloudflareMasBindingProvider({
-    ...config, fetchImpl: async () => ({ ok: true, async json() { return {}; } }),
+    ...config, fetchImpl: async () => ({ ok: true,\n        headers: { get: () => 'application/json' }, async json() { return {}; } }),
   });
   await assert.rejects(malformed.createIdentityRequestBinding(input), /invalid/);
 
   const wrongVersion = new CloudflareMasBindingProvider({
     ...config,
     fetchImpl: async () => ({
-      ok: true,
+      ok: true,\n        headers: { get: () => 'application/json' },
       async json() { return { contractVersion: '1', keyVersion: 'v2', mac: 'c'.repeat(64) }; },
     }),
   });
@@ -114,4 +114,35 @@ test('binding digest is deterministic for identical framed input', () => {
     createHmac('sha256', key).update(Buffer.concat([Buffer.from('MAS-IDENTITY-REQUEST-BINDING\0v1\0'), Buffer.from(digest1, 'hex')])).digest('hex').length,
     64,
   );
+});
+
+test('provider rejects malformed UTF-16 and non-endpoint HTTPS paths before network access', async () => {
+  const provider = new CloudflareMasBindingProvider({
+    ...config,
+    fetchImpl: async () => { throw new Error('network must not be called'); },
+  });
+  await assert.rejects(provider.createIdentityRequestBinding({
+    ...input, identity: { email: '\ud800@example.com', displayName: 'Person' },
+  }), /malformed UTF-16/);
+  assert.throws(() => new CloudflareMasBindingProvider({
+    ...config, endpoint: 'https://binding.example.test/other',
+  }), /HTTPS/);
+});
+
+test('provider sanitizes network errors and rejects non-JSON success responses', async () => {
+  const networkFailure = new CloudflareMasBindingProvider({
+    ...config, fetchImpl: async () => { throw new Error('secret-bearing transport detail'); },
+  });
+  await assert.rejects(
+    networkFailure.createIdentityRequestBinding(input),
+    error => error.message === 'MAS binding authority unavailable.',
+  );
+  const wrongContentType = new CloudflareMasBindingProvider({
+    ...config,
+    fetchImpl: async () => ({
+      ok: true, headers: { get: () => 'text/plain' },
+      async json() { return { contractVersion: '1', keyVersion: 'v1', mac: 'a'.repeat(64) }; },
+    }),
+  });
+  await assert.rejects(wrongContentType.createIdentityRequestBinding(input), /invalid response/);
 });
