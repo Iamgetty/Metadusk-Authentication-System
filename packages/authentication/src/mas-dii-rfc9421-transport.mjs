@@ -97,8 +97,11 @@ async function verifySignedMessage(message, rawBody, {
   const signature = assertSignatureProfile(parsed, {
     keyId: expectedKeyId, now, maxAgeSeconds, maxFutureSkewSeconds,
   });
-  const publicKey = await resolvePublicKey({ keyId: signature.keyid, algorithm: signature.algorithm });
-  assert(publicKey && publicKey.asymmetricKeyType === 'ed25519', 'Trusted Ed25519 public key is unavailable.');
+  const resolved = await resolvePublicKey({ keyId: signature.keyid, algorithm: signature.algorithm });
+  assert(resolved?.active === true && resolved.serviceIdentity === 'dii' &&
+    resolved.publicKey?.asymmetricKeyType === 'ed25519',
+  'The DII response key is unknown, inactive or not an Ed25519 DII key.');
+  const publicKey = resolved.publicKey;
   const verified = await verifyRFC9421Signature(parsed.value, {
     algorithms: ['ed25519'],
     verifyAll: true,
