@@ -14,6 +14,11 @@ const REQUIRED_REQUEST_COMPONENTS = Object.freeze([
 ]);
 const REQUIRED_RESPONSE_COMPONENTS = Object.freeze([
   '@status', 'content-type', 'content-digest', 'x-dii-mas-correlation-id',
+  ['@method', new Map([['req', true]])],
+  ['@authority', new Map([['req', true]])],
+  ['@path', new Map([['req', true]])],
+  ['content-digest', new Map([['req', true]])],
+  ['x-dii-mas-correlation-id', new Map([['req', true]])],
 ]);
 
 function assert(condition, message) {
