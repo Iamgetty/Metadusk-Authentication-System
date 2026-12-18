@@ -65,8 +65,8 @@ function encodeFrame({ tenantId, clientId, enrollmentRequestRef, identity }) {
     assertUnicodeScalars(value, field);
   }
   required(tenantId, 'tenantId', 256);
-  required(clientId, 'clientId', 256);
-  required(enrollmentRequestRef, 'enrollmentRequestRef', 256);
+  required(clientId, 'clientId', 512);
+  required(enrollmentRequestRef, 'enrollmentRequestRef', 512);
   const normalizedIdentity = normalizeIdentity(identity);
   const values = [
     [FIELD_IDS.tenantId, tenantId],
@@ -113,8 +113,8 @@ export class CloudflareMasBindingProvider {
 
   async createIdentityRequestBinding({ tenantId, clientId, enrollmentRequestRef, identity, version }) {
     required(tenantId, 'tenantId', 256);
-    required(clientId, 'clientId', 256);
-    required(enrollmentRequestRef, 'enrollmentRequestRef', 256);
+    required(clientId, 'clientId', 512);
+    required(enrollmentRequestRef, 'enrollmentRequestRef', 512);
     if (!identity || typeof identity !== 'object' || Array.isArray(identity) ||
         typeof identity.email !== 'string' || typeof identity.displayName !== 'string') {
       throw new TypeError('Identity request is invalid.');
