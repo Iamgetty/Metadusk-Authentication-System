@@ -163,6 +163,14 @@ export function createMasDiiSignedTransport({
           nonce: randomBytes(24).toString('base64url'),
         },
       }, { scheme: 'https' });
+      const signatureInput = request.headers['Signature-Input'] ?? request.headers['signature-input'];
+      const signatureHeader = request.headers.Signature ?? request.headers.signature;
+      assert(typeof signatureInput === 'string' && typeof signatureHeader === 'string',
+        'RFC 9421 signing did not produce the required headers.');
+      delete request.headers['Signature-Input'];
+      delete request.headers.Signature;
+      headers['signature-input'] = signatureInput;
+      headers.signature = signatureHeader;
 
       const tls = await tlsOptionsProvider({ audience: target.origin });
       assert(tls && tls.cert && tls.key && tls.ca && tls.rejectUnauthorized === true,
