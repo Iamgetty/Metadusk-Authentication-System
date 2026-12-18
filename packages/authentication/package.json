@@ -21,6 +21,7 @@
     "@metadusk/mas-credentials": "0.1.0",
     "@metadusk/mas-auth-state": "0.1.0",
     "@aws-sdk/client-dynamodb": "3.1192.0",
-    "@aws-sdk/lib-dynamodb": "3.1192.0"
+    "@aws-sdk/lib-dynamodb": "3.1192.0",
+    "@misskey-dev/node-http-message-signatures": "1.1.3"
   }
 }
