@@ -22,5 +22,21 @@ jobs:
           node-version: 24
       - name: Install workspace dependencies
         run: npm install --no-audit --no-fund
+      - name: Start ephemeral DynamoDB Local
+        run: |
+          docker run --detach --name mas-dynamodb-local -p 8000:8000 amazon/dynamodb-local:latest -jar DynamoDBLocal.jar -sharedDb -inMemory
+          for attempt in {1..30}; do
+            if curl --silent --output /dev/null http://127.0.0.1:8000; then
+              exit 0
+            fi
+            sleep 1
+          done
+          docker logs mas-dynamodb-local
+          exit 1
       - name: Run workspace tests
+        env:
+          DYNAMODB_LOCAL_ENDPOINT: http://127.0.0.1:8000
         run: npm test
+      - name: Stop ephemeral DynamoDB Local
+        if: always()
+        run: docker rm -f mas-dynamodb-local || true
