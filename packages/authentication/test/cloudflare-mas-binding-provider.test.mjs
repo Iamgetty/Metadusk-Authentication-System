@@ -189,3 +189,15 @@ test('provider rejects credential-bearing identity attributes', async () => {
     ...input, identity: { ...input.identity, password: 'never-send-to-DII' },
   }), /Identity request is invalid/);
 });
+
+test('provider preserves exact scope identifiers and rejects edge whitespace', () => {
+  assert.throws(() => encodeMasEnrollmentRequestBindingFrame({
+    ...input, tenantId: ' tenant-a',
+  }), /tenantId is invalid/);
+  assert.throws(() => encodeMasEnrollmentRequestBindingFrame({
+    ...input, clientId: 'client-a ',
+  }), /clientId is invalid/);
+  assert.throws(() => encodeMasEnrollmentRequestBindingFrame({
+    ...input, enrollmentRequestRef: ' request-001',
+  }), /enrollmentRequestRef is invalid/);
+});
