@@ -20,7 +20,7 @@ function request(body, options = {}) {
       'cf-access-jwt-assertion': options.access === false ? '' : 'verified-by-access',
       ...(options.contentLength ? { 'content-length': options.contentLength } : {}),
     },
-    body: typeof body === 'string' ? body : JSON.stringify(body),
+    body: options.method === 'GET' || options.method === 'HEAD' ? undefined : (typeof body === 'string' ? body : JSON.stringify(body)),
   });
 }
 
