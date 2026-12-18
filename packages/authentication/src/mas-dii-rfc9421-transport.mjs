@@ -14,11 +14,6 @@ const REQUIRED_REQUEST_COMPONENTS = Object.freeze([
 ]);
 const REQUIRED_RESPONSE_COMPONENTS = Object.freeze([
   '@status', 'content-type', 'content-digest', 'x-dii-mas-correlation-id',
-  ['@method', new Map([['req', true]])],
-  ['@authority', new Map([['req', true]])],
-  ['@path', new Map([['req', true]])],
-  ['content-digest', new Map([['req', true]])],
-  ['x-dii-mas-correlation-id', new Map([['req', true]])],
 ]);
 
 function assert(condition, message) {
@@ -77,7 +72,7 @@ function assertSignatureProfile(parsed, { keyId, now, maxAgeSeconds, maxFutureSk
 }
 async function verifySignedMessage(message, rawBody, {
   expectedKeyId, resolvePublicKey, now, maxAgeSeconds, maxFutureSkewSeconds,
-  replayLedger, replayScope, requiredComponents,
+  replayLedger, replayScope, requiredComponents, requireRequestBinding = false,
 }) {
   bytes(rawBody, 'Message body');
   rejectDuplicateRawHeaders(message.rawHeaders ?? []);
@@ -92,6 +87,12 @@ async function verifySignedMessage(message, rawBody, {
     requiredComponents: { rfc9421: requiredComponents },
     clockSkew: { now: new Date(now()), forward: maxFutureSkewSeconds * 1000, delay: maxAgeSeconds * 1000 },
   });
+  if (requireRequestBinding) {
+    const base = parsed.value[0]?.[1]?.base ?? '';
+    for (const component of ['\"@method\";req:', '\"@authority\";req:', '\"@path\";req:', '\"content-digest\";req:', '\"x-dii-mas-correlation-id\";req:']) {
+      assert(base.includes(component), 'DII response is not bound to the original request.');
+    }
+  }
   const signature = assertSignatureProfile(parsed, {
     keyId: expectedKeyId, now, maxAgeSeconds, maxFutureSkewSeconds,
   });
@@ -226,6 +227,7 @@ export function createMasDiiSignedTransport({
         ...freshness,
         replayLedger: null,
         requiredComponents: REQUIRED_RESPONSE_COMPONENTS,
+        requireRequestBinding: true,
       });
       assert(headerValue(response.headers, 'x-dii-mas-correlation-id') === correlationId,
         'DII response correlation mismatch.');
