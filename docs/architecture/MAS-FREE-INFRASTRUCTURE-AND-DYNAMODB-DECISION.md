@@ -6,7 +6,7 @@
 
 ## 1. Decision
 
-Target a $0/month infrastructure bill while usage remains inside verified free allowances. The first persistence implementation uses one DynamoDB table in PROVISIONED billing mode, with a hard design ceiling of 25 read capacity units and 25 write capacity units. The intended compute runtime is AWS Lambda using the Node.js runtime required by MAS.
+Target a $0/month infrastructure bill while usage remains inside verified free allowances. This is a standing project constraint: do not introduce a new paid infrastructure service or paid capacity mode. If a requirement cannot be met securely within free infrastructure, record it as a blocker and seek approval rather than silently adding cost. The first persistence implementation uses one DynamoDB table in PROVISIONED billing mode, with a hard design ceiling of 25 read capacity units and 25 write capacity units. The intended compute runtime is AWS Lambda using the Node.js runtime required by MAS.
 
 This is a cost target, not a claim that the service is unlimited or guaranteed to remain free. Account eligibility, remaining free-tier entitlements, region, usage, taxes, data transfer and every optional AWS feature must be checked against the actual AWS account before deployment.
 
@@ -47,7 +47,7 @@ completeEnrollmentIntent uses one DynamoDB TransactWriteItems request:
 
 The transaction is all-or-nothing. If a concurrent completion already committed the same subject and credential, the adapter returns that canonical completed intent; otherwise it fails closed. The outbox contains no password, verifier, request-binding MAC, raw identity attribute, token or key material.
 
-DynamoDB transactions consume twice the normal read/write capacity for each item involved. A four-item completion transaction therefore has a materially higher write-capacity cost than four ordinary puts; traffic and item sizes must be load-tested against the 25 WCU cap. No throughput guarantee is implied.
+DynamoDB transactions consume twice the normal read/write capacity for each item involved. For four items each no larger than 1 KB, a completion transaction consumes 8 write capacity units (2 WCU per transactional item); at the 25 WCU table ceiling, that is at most 3 such completions per second in ideal isolation, before reservations, other writes, item-size rounding, retries or competing traffic. Real throughput must be measured and may be lower. No throughput guarantee is implied.
 
 ## 4. Encryption, key custody and data handling
 
