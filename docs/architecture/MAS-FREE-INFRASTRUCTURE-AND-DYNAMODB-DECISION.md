@@ -30,7 +30,7 @@ The adapter stores three entity types in one table with string partition and sor
 
 - enrollment_intent: partition key encodes tenant + client + enrollment request reference; sort key INTENT.
 - password_credential: partition key encodes tenant; sort key encodes immutable DII subject reference.
-- outbox_event: shares the enrollment-intent partition and uses a deterministic event sort key.
+- credential_enrollment_lookup: tenant-scoped enrollment-request mapping to the committed subject/credential, enabling idempotent retry lookup without a GSI.\n- outbox_event: shares the enrollment-intent partition and uses a deterministic event sort key.
 
 Scope values are base64url-encoded before composing keys, preventing delimiter collisions. Tenant and client scope are retained in the item and validated on reads.
 
@@ -47,7 +47,7 @@ completeEnrollmentIntent uses one DynamoDB TransactWriteItems request:
 
 The transaction is all-or-nothing. If a concurrent completion already committed the same subject and credential, the adapter returns that canonical completed intent; otherwise it fails closed. The outbox contains no password, verifier, request-binding MAC, raw identity attribute, token or key material.
 
-DynamoDB transactions consume twice the normal read/write capacity for each item involved. A three-item completion transaction therefore has a materially higher write-capacity cost than three ordinary puts; traffic and item sizes must be load-tested against the 25 WCU cap. No throughput guarantee is implied.
+DynamoDB transactions consume twice the normal read/write capacity for each item involved. A four-item completion transaction therefore has a materially higher write-capacity cost than four ordinary puts; traffic and item sizes must be load-tested against the 25 WCU cap. No throughput guarantee is implied.
 
 ## 4. Encryption, key custody and data handling
 
@@ -92,7 +92,7 @@ No AWS provisioning, IAM changes, secret creation, KMS key creation, production 
 
 - [x] DynamoDB enrollment-intent repository adapter.
 - [x] Conditional reservation and strongly consistent conflict recovery.
-- [x] Atomic credential + intent completion + outbox transaction.
+- [x] Atomic intent + credential + enrollment lookup + outbox transaction.\n- [x] Tenant-scoped credential lookup, enrollment retry lookup, verifier CAS and status CAS operations.
 - [x] Fixed-capacity CloudFormation table template (25 RCU / 25 WCU).
 - [x] Cost, security, deployment and unresolved key-custody gates documented.
 - [ ] Local/integration test execution in CI.
