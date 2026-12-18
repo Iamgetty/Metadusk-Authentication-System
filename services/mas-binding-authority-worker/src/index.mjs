@@ -91,7 +91,27 @@ export default {
 
     let input;
     try {
-      input = await request.json();
+      const reader = request.body?.getReader();
+      if (!reader) return json({ error: 'invalid_request' }, 400);
+      const chunks = [];
+      let totalBytes = 0;
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        totalBytes += value.byteLength;
+        if (totalBytes > 512) {
+          await reader.cancel();
+          return json({ error: 'payload_too_large' }, 413);
+        }
+        chunks.push(value);
+      }
+      const bytes = new Uint8Array(totalBytes);
+      let offset = 0;
+      for (const chunk of chunks) {
+        bytes.set(chunk, offset);
+        offset += chunk.byteLength;
+      }
+      input = JSON.parse(new TextDecoder().decode(bytes));
     } catch {
       return json({ error: 'invalid_request' }, 400);
     }
