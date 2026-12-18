@@ -129,7 +129,7 @@ async function verifySignedMessage(message, rawBody, {
  */
 export function createMasDiiSignedTransport({
   endpoint,
-  signingKey,
+  signingKeyProvider,
   tlsOptionsProvider,
   resolveDiiResponseKey,
   freshness,
@@ -146,7 +146,6 @@ export function createMasDiiSignedTransport({
   assert(freshness && Number.isSafeInteger(freshness.maxAgeSeconds) &&
     freshness.maxAgeSeconds > 0 && Number.isSafeInteger(freshness.maxFutureSkewSeconds) &&
     freshness.maxFutureSkewSeconds >= 0, 'An explicit freshness policy is required.');
-  const key = ed25519Key(signingKey);
 
   return Object.freeze({
     async postSigned({ method, url, requestTarget, body }) {
