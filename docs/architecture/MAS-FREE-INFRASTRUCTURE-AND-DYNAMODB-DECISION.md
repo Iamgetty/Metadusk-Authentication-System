@@ -126,7 +126,8 @@ DII's previously approved Aurora PostgreSQL and customer-managed KMS HMAC archit
 - [x] Tenant-scoped credential lookup, enrollment retry lookup, verifier CAS and status CAS operations.
 - [x] Fixed-capacity CloudFormation table template (25 RCU / 25 WCU).
 - [x] Cloudflare Worker HMAC authority source and Free-plan configuration.
-- [x] MAS HTTPS client that sends only a request digest and uses Access service-token headers.\n- [x] MAS registration runtime composition factory that wires DynamoDB persistence and the Worker client without loading HMAC key material into MAS.
+- [x] MAS HTTPS client that sends only a request digest and uses Access service-token headers.
+- [x] MAS registration runtime composition factory that wires DynamoDB persistence and the Worker client without loading HMAC key material into MAS.
 - [x] Unit tests for adapter operations, Worker MAC generation, key-version selection, fail-closed behavior and client request privacy.
 - [x] GitHub Actions workspace tests pass for the DynamoDB implementation.
 - [x] GitHub Actions full workspace tests, including Cloudflare Worker/provider suites and the real DynamoDB Local integration test, passed on exact head `d7cbf1b4eaeeb84ddeaba13d50829d15e379c996` ([run 50189532270](https://github.com/Iamgetty/Metadusk-Authentication-System/actions/runs/50189532270)).
