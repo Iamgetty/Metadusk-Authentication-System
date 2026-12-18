@@ -34,7 +34,8 @@ test('provider sends only a SHA-256 digest and uses Access service-token headers
     fetchImpl: async (url, options) => {
       captured = { url, options };
       return {
-        ok: true,\n        headers: { get: () => 'application/json' },
+        ok: true,
+        headers: { get: () => 'application/json' },
         async json() {
           return { contractVersion: '1', keyVersion: 'v1', mac: 'a'.repeat(64) };
         },
@@ -59,7 +60,8 @@ test('provider requests a retained historical version during idempotent retry', 
     fetchImpl: async (_url, options) => {
       captured = JSON.parse(options.body);
       return {
-        ok: true,\n        headers: { get: () => 'application/json' },
+        ok: true,
+        headers: { get: () => 'application/json' },
         async json() {
           return { contractVersion: '1', keyVersion: 'v1', mac: 'b'.repeat(64) };
         },
@@ -78,14 +80,16 @@ test('provider fails closed on unavailable service, malformed response and wrong
   await assert.rejects(unavailable.createIdentityRequestBinding(input), /unavailable/);
 
   const malformed = new CloudflareMasBindingProvider({
-    ...config, fetchImpl: async () => ({ ok: true,\n        headers: { get: () => 'application/json' }, async json() { return {}; } }),
+    ...config, fetchImpl: async () => ({ ok: true,
+        headers: { get: () => 'application/json' }, async json() { return {}; } }),
   });
   await assert.rejects(malformed.createIdentityRequestBinding(input), /invalid/);
 
   const wrongVersion = new CloudflareMasBindingProvider({
     ...config,
     fetchImpl: async () => ({
-      ok: true,\n        headers: { get: () => 'application/json' },
+      ok: true,
+        headers: { get: () => 'application/json' },
       async json() { return { contractVersion: '1', keyVersion: 'v2', mac: 'c'.repeat(64) }; },
     }),
   });
