@@ -25,7 +25,7 @@ test('MAS binding frame is typed, ordered and does not normalize DII-owned ident
   assert.ok(first.includes(Buffer.from('person@example.com', 'utf8')));
   assert.equal(first.includes(Buffer.from(' Person@Example.COM ', 'utf8')), false);
   assert.ok(first.includes(Buffer.from('Person Example', 'utf8')));
-  assert.equal(first.subarray(0, 26).toString('utf8'), 'DII-MAS-REGISTRATION\\0v0.2\\0');
+  assert.equal(first.subarray(0, 26).toString('utf8'), 'DII-MAS-REGISTRATION\0v0.2\0');
 });
 
 test('provider sends only a SHA-256 digest and uses Access service-token headers', async () => {
@@ -171,9 +171,9 @@ test('rejects prohibited controls before identity normalization or network acces
     ...config, fetchImpl: async () => { throw new Error('network must not be called'); },
   });
   await assert.rejects(provider.createIdentityRequestBinding({
-    ...input, identity: { email: 'person@example.com', displayName: 'Person\\u0000Name' },
+    ...input, identity: { email: 'person@example.com', displayName: 'Person\u0000Name' },
   }), /control characters/);
   await assert.rejects(provider.createIdentityRequestBinding({
-    ...input, identity: { email: 'bad\\n@example.com', displayName: 'Person' },
+    ...input, identity: { email: 'bad\n@example.com', displayName: 'Person' },
   }), /control characters/);
 });
