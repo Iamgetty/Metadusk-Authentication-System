@@ -17,7 +17,29 @@ function required(value, field, max = 512) {
   }
 }
 
+function assertUnicodeScalars(value, field) {
+  for (let index = 0; index < value.length; index += 1) {
+    const code = value.charCodeAt(index);
+    if (code >= 0xd800 && code <= 0xdbff) {
+      const next = value.charCodeAt(index + 1);
+      if (!(next >= 0xdc00 && next <= 0xdfff)) throw new TypeError(field + ' contains malformed UTF-16.');
+      index += 1;
+    } else if (code >= 0xdc00 && code <= 0xdfff) {
+      throw new TypeError(field + ' contains malformed UTF-16.');
+    }
+  }
+}
+
 function encodeFrame({ tenantId, clientId, enrollmentRequestRef, identity }) {
+  for (const [value, field] of [
+    [tenantId, 'tenantId'],
+    [clientId, 'clientId'],
+    [enrollmentRequestRef, 'enrollmentRequestRef'],
+    [identity.email, 'email'],
+    [identity.displayName, 'displayName'],
+  ]) {
+    assertUnicodeScalars(value, field);
+  }
   const values = [
     [FIELD_IDS.tenantId, tenantId],
     [FIELD_IDS.clientId, clientId],
@@ -48,7 +70,8 @@ export class CloudflareMasBindingProvider {
   constructor({ endpoint, accessClientId, accessClientSecret, fetchImpl = globalThis.fetch }) {
     required(endpoint, 'endpoint', 2048);
     const url = new URL(endpoint);
-    if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) {
+    if (url.protocol !== 'https:' || url.pathname !== '/v1/generate' ||
+        url.username || url.password || url.search || url.hash) {
       throw new TypeError('MAS binding endpoint must be a clean HTTPS URL.');
     }
     required(accessClientId, 'accessClientId', 512);
@@ -72,22 +95,31 @@ export class CloudflareMasBindingProvider {
 
     const frame = encodeFrame({ tenantId, clientId, enrollmentRequestRef, identity });
     const digest = createHash('sha256').update(frame).digest('hex');
-    const response = await this.fetchImpl(this.endpoint, {
-      method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        'cf-access-client-id': this.accessClientId,
-        'cf-access-client-secret': this.accessClientSecret,
-      },
-      body: JSON.stringify({
-        ...(version === undefined ? {} : { keyVersion: version }),
-        digest,
-      }),
-      redirect: 'error',
-      cache: 'no-store',
-    });
+    let response;
+    try {
+      response = await this.fetchImpl(this.endpoint, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'cf-access-client-id': this.accessClientId,
+          'cf-access-client-secret': this.accessClientSecret,
+        },
+        body: JSON.stringify({
+          ...(version === undefined ? {} : { keyVersion: version }),
+          digest,
+        }),
+        redirect: 'error',
+        cache: 'no-store',
+      });
+    } catch {
+      throw new Error('MAS binding authority unavailable.');
+    }
 
     if (!response?.ok) throw new Error('MAS binding authority unavailable.');
+    const contentType = response.headers?.get?.('content-type') ?? '';
+    if (!contentType.toLowerCase().includes('application/json')) {
+      throw new Error('MAS binding authority returned an invalid response.');
+    }
     let result;
     try {
       result = await response.json();
