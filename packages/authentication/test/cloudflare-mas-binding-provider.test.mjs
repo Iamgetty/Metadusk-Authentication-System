@@ -100,14 +100,17 @@ test('provider fails closed on unavailable service, malformed response and wrong
   );
 });
 
-test('provider rejects non-HTTPS endpoints and oversized canonical frames', async () => {
+test('provider rejects non-HTTPS endpoints and identity values outside v0.2 bounds', async () => {
   assert.throws(() => new CloudflareMasBindingProvider({
     ...config, endpoint: 'http://binding.example.test/v1/generate',
   }), /HTTPS/);
   const provider = new CloudflareMasBindingProvider({ ...config, fetchImpl: async () => { throw new Error('should not call'); } });
   await assert.rejects(provider.createIdentityRequestBinding({
-    ...input, identity: { email: 'x'.repeat(3000), displayName: 'y'.repeat(3000) },
-  }), /too large/);
+    ...input, identity: { email: 'x'.repeat(255) + '@example.com', displayName: 'Person' },
+  }), /email is invalid/);
+  await assert.rejects(provider.createIdentityRequestBinding({
+    ...input, identity: { email: 'person@example.com', displayName: 'x'.repeat(101) },
+  }), /displayName is invalid/);
 });
 
 test('binding digest is deterministic for identical framed input', () => {
