@@ -130,7 +130,7 @@ DII's previously approved Aurora PostgreSQL and customer-managed KMS HMAC archit
 - [x] Unit tests for adapter operations, Worker MAC generation, key-version selection, fail-closed behavior and client request privacy.
 - [x] GitHub Actions workspace tests pass for the DynamoDB implementation.
 - [x] GitHub Actions full workspace tests, including the Cloudflare Worker and MAS provider suites, passed on exact head `4c00a7981fb691991128c1176e048d2b081b261f` ([run 50189077086](https://github.com/Iamgetty/Metadusk-Authentication-System/actions/runs/50189077086)).
-- [ ] DynamoDB Local and isolated AWS qualification.
+- [ ] DynamoDB Local integration test execution on a developer machine (runner and test are committed).\n- [ ] Isolated AWS qualification, separately authorized and cost-verified.
 - [ ] Cloudflare Worker and Access configuration (deployment not authorized).
 - [ ] MAS key generation, rotation and recovery procedure.
 - [ ] Lambda handler, deployment role and HTTP entry design.
