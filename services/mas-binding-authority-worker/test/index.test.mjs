@@ -84,3 +84,12 @@ test('rejects malformed keyring configuration', async () => {
   const response = await worker.fetch(request({ digest }), invalid);
   assert.equal(response.status, 503);
 });
+
+test('Worker deployment config disables public development and preview URLs and contains no key material', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const config = await readFile(new URL('../wrangler.toml', import.meta.url), 'utf8');
+  assert.match(config, /workers_dev\s*=\s*false/);
+  assert.match(config, /preview_urls\s*=\s*false/);
+  assert.doesNotMatch(config, /MAS_BINDING_KEY_V[0-9]+\s*=/);
+  assert.doesNotMatch(config, /plan\s*=\s*paid/i);
+});
