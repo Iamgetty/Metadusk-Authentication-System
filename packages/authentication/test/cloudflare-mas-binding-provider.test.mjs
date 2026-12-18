@@ -180,3 +180,12 @@ test('rejects prohibited controls before identity normalization or network acces
     ...input, identity: { email: 'bad\n@example.com', displayName: 'Person' },
   }), /control characters/);
 });
+
+test('provider rejects credential-bearing identity attributes', async () => {
+  const provider = new CloudflareMasBindingProvider({
+    ...config, fetchImpl: async () => { throw new Error('network must not be called'); },
+  });
+  await assert.rejects(provider.createIdentityRequestBinding({
+    ...input, identity: { ...input.identity, password: 'never-send-to-DII' },
+  }), /Identity request is invalid/);
+});
