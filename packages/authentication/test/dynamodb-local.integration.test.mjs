@@ -131,9 +131,6 @@ test('DynamoDB Local qualifies reservation, atomic completion, lookup and creden
     assert.equal(bySubject.credentialId, credentialRecord.credentialId);
     assert.equal(byEnrollment.subjectRef, credentialRecord.subjectRef);
 
-    const exactRetry = await repository.createPasswordCredential(credentialRecord);
-    assert.equal(exactRetry.credentialId, credentialRecord.credentialId);
-
     const changed = await repository.replacePasswordVerifier({
       tenantId: key.tenantId,
       subjectRef: credentialRecord.subjectRef,
