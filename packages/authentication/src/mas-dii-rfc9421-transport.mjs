@@ -60,7 +60,8 @@ function assertSignatureProfile(parsed, { keyId, now, maxAgeSeconds, maxFutureSk
   assert(parsed?.version === 'rfc9421' && parsed.value.length === 1, 'Exactly one RFC 9421 signature is required.');
   const [, signature] = parsed.value[0];
   assert(signature.algorithm === 'ed25519', 'Only Ed25519 signatures are accepted.');
-  assert(signature.keyid === keyId, 'Unexpected service signing key.');
+  if (keyId !== undefined) assert(signature.keyid === keyId, 'Unexpected service signing key.');
+  assert(typeof signature.keyid === 'string' && signature.keyid.length > 0, 'A signature key identifier is required.');
   assert(Number.isSafeInteger(signature.created), 'Signature creation time is required.');
   assert(Number.isSafeInteger(signature.expires), 'Signature expiry is required.');
   assert(typeof signature.nonce === 'string' && /^[A-Za-z0-9_-]{32,128}$/.test(signature.nonce), 'A unique signature nonce is required.');
