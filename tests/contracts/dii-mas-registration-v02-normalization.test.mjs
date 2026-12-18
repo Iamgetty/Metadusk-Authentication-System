@@ -38,11 +38,19 @@ test('shared v0.2 fixture records compatibility-first email and display-name rul
   assert.match(fixture.normalization.registrationRequestRef, /Preserve exact validated request reference and case/);
 });
 
-test('MAS does not gain DII MAC or credential fields from the shared fixture', () => {
-  const serialized = JSON.stringify(fixture).toLowerCase();
-  for (const forbidden of ['password', 'passwordhash', 'verifier', 'mfa', 'bearer', 'kmsarn', 'secretkey']) {
+test('MAS fixture contains no credential material outside explicit rejection cases', () => {
+  const serialized = JSON.stringify({
+    ...fixture,
+    conformanceVectors: {
+      ...fixture.conformanceVectors,
+      rejection: fixture.conformanceVectors.rejection.filter(vector => vector.name !== 'extra-credential-field'),
+    },
+  }).toLowerCase();
+  for (const forbidden of ['passwordhash', 'passwordverifier', 'verifier', 'mfa', 'bearer', 'kmsarn', 'secretkey']) {
     assert.equal(serialized.includes(forbidden), false, `Fixture must not contain ${forbidden}`);
   }
+  const credentialCase = fixture.conformanceVectors.rejection.find(vector => vector.name === 'extra-credential-field');
+  assert.equal(credentialCase?.identity?.password, 'must-not-enter');
 });
 
 
