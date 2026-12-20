@@ -5,10 +5,12 @@ import { execFileSync } from 'node:child_process';
 import { chmod, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { generateKeyPairSync, sign as signEd25519 } from 'node:crypto';
+import { createHash, generateKeyPairSync, sign as signEd25519 } from 'node:crypto';
+import { signAsRFC9421ToRequestOrResponse } from '@misskey-dev/node-http-message-signatures';
 import {
   createMasDiiAuthorizationHttpClient,
-  signDiiResponse,
+  DII_MAS_SIGNATURE_LABEL,
+  DII_MAS_SIGNATURE_COMPONENTS,
 } from '../src/index.mjs';
 
 class FakeClientRequest extends EventEmitter {
@@ -106,14 +108,21 @@ test('MAS DII HTTPS client signs requests and verifies the DII response before r
       response.setHeader = (name, value) => { response.headers[name.toLowerCase()] = value; };
       response.getHeaders = () => response.headers;
       const body = Buffer.from(JSON.stringify({ decision: 'allow', tenantId: 'metadusk-production' }));
-      await signDiiResponse({
-        response,
-        request,
-        rawBody: body,
-        keyId: 'dii-mas-response-ed25519-v1',
-        signer: async signingString => new Uint8Array(signEd25519(null, Buffer.from(signingString), diiKeys.privateKey)),
-        created: Math.floor(Date.now() / 1000),
-        expiresAfter: 30,
+      response.setHeader('Content-Digest', 'sha-256=:' + createHash('sha256').update(body).digest('base64') + ':');
+      await signAsRFC9421ToRequestOrResponse(response, {
+        [DII_MAS_SIGNATURE_LABEL]: {
+          key: {
+            keyId: 'dii-mas-response-ed25519-v1',
+            algorithm: { name: 'Ed25519' },
+            signatureAlgorithm: 'ed25519',
+            signer: async ({ signingString }) => new Uint8Array(
+              signEd25519(null, new TextEncoder().encode(signingString), diiKeys.privateKey),
+            ),
+          },
+          identifiers: [...DII_MAS_SIGNATURE_COMPONENTS.response],
+          created: Math.floor(Date.now() / 1000),
+          expiresAfter: 30,
+        },
       });
       assert.equal(rawBody.byteLength > 0, true);
       return { response, body };
