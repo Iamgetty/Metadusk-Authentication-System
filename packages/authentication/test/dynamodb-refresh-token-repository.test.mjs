@@ -79,6 +79,7 @@ test('reused predecessor digest returns typed replay_detected and does not autho
       if (command.constructor.name === 'GetCommand') {
         if (command.input.Key.sk.startsWith('FAMILY#')) return { Item: { entityType: 'refresh_family', ...familyRecord() } };
         if (command.input.Key.sk.startsWith('SESSION#')) return { Item: { entityType: 'session', status: 'active', subjectEpoch: 4, expiresAt: later } };
+        if (command.input.Key.sk === 'REVOCATION_EPOCH') return { Item: { entityType: 'subject_revocation_epoch', epoch: 4 } };
         if (command.input.Key.sk.startsWith('ROTATION#')) return {};
         if (command.input.Key.sk.startsWith('TOKEN#')) return { Item: { entityType: 'refresh_digest', status: 'consumed' } };
       }
