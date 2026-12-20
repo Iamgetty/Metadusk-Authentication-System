@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { CloudflareD1SessionRefreshRepository } from '../src/cloudflare-d1-session-refresh-repository.mjs';
 
 const now='2026-12-20T10:00:00.000Z', later='2027-01-01T00:00:00.000Z';
-const da='hmac-sha256:v1:'+'A'.repeat(43), db='hmac-sha256:v1:'+'B'.repeat(43);
+const da='hmac-sha256:v1:'+'A'.repeat(43), digestB='hmac-sha256:v1:'+'B'.repeat(43);
 function dbFake(firstRows={}) {
  const calls=[];
  return {calls,prepare(sql){return {sql,values:[],bind(...v){this.values=v;return this;},async first(){calls.push({type:'first',sql,values:this.values});return firstRows[sql]?.shift?.()??null;},async run(){calls.push({type:'run',sql,values:this.values});return {meta:{changes:1}};}};},async batch(stmts){calls.push({type:'batch',stmts:stmts.map(s=>({sql:s.sql,values:s.values}))});return stmts.map(()=>({meta:{changes:1}}));}};
@@ -27,7 +27,7 @@ test('refresh rotation is one trigger-backed atomic insert and stores only keyed
   'SELECT * FROM mas_sessions WHERE tenant_id=? AND subject_ref=? AND session_id=?':[{status:'active',subject_epoch:4,expires_at:later}],
  });
  const repo=new CloudflareD1SessionRefreshRepository({database:db});
- const result=await repo.rotateToken({tenantId:'t',subjectRef:'s',familyId:'f',currentTokenDigest:da,successorTokenDigest:db,expectedVersion:1,rotatedAt:now,idempotencyRef:'req-1'});
+ const result=await repo.rotateToken({tenantId:'t',subjectRef:'s',familyId:'f',currentTokenDigest:da,successorTokenDigest:digestB,expectedVersion:1,rotatedAt:now,idempotencyRef:'req-1'});
  assert.equal(result.outcome,'rotated');
  const write=db.calls.find(x=>x.type==='run');
  assert.match(write.sql,/INSERT INTO mas_refresh_rotations/);
@@ -36,7 +36,7 @@ test('refresh rotation is one trigger-backed atomic insert and stores only keyed
 });
 test('rotation refuses raw bearer token fields',async()=>{
  const repo=new CloudflareD1SessionRefreshRepository({database:dbFake()});
- await assert.rejects(repo.rotateToken({tenantId:'t',subjectRef:'s',familyId:'f',currentTokenDigest:da,successorTokenDigest:db,expectedVersion:1,rotatedAt:now,idempotencyRef:'r',currentToken:'bearer'}),/invalid shape/);
+ await assert.rejects(repo.rotateToken({tenantId:'t',subjectRef:'s',familyId:'f',currentTokenDigest:da,successorTokenDigest:digestB,expectedVersion:1,rotatedAt:now,idempotencyRef:'r',currentToken:'bearer'}),/invalid shape/);
 });
 test('reused predecessor is reported as replay without a write',async()=>{
  const db=dbFake({
@@ -44,7 +44,7 @@ test('reused predecessor is reported as replay without a write',async()=>{
   'SELECT * FROM mas_refresh_digests WHERE tenant_id=? AND subject_ref=? AND family_id=? AND token_digest=?':[{status:'consumed',generation:0}],
  });
  const repo=new CloudflareD1SessionRefreshRepository({database:db});
- const r=await repo.rotateToken({tenantId:'t',subjectRef:'s',familyId:'f',currentTokenDigest:da,successorTokenDigest:db,expectedVersion:1,rotatedAt:now,idempotencyRef:'replay'});
+ const r=await repo.rotateToken({tenantId:'t',subjectRef:'s',familyId:'f',currentTokenDigest:da,successorTokenDigest:digestB,expectedVersion:1,rotatedAt:now,idempotencyRef:'replay'});
  assert.equal(r.outcome,'replay_detected');
  assert.equal(db.calls.some(x=>x.type==='run'),false);
 });
@@ -54,5 +54,5 @@ test('session revocation uses tenant, subject, session and expected version',asy
  await repo.revokeSession({tenantId:'t',subjectRef:'s',sessionId:'ss',expectedVersion:1,revokedAt:now,reasonCode:'user_request'});
  const call=db.calls.find(x=>x.type==='run');
  assert.match(call.sql,/version=\?/);
- assert.deepEqual(call.values,['revoked', 'user_request','t','s','ss',1].slice(2));
+ assert.deepEqual(call.values,[now,'user_request','t','s','ss',1]);
 });
