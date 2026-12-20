@@ -1,0 +1,241 @@
+import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
+import {
+  DynamoDBDocumentClient, GetCommand, PutCommand, TransactWriteCommand, UpdateCommand,
+} from '@aws-sdk/lib-dynamodb';
+
+function id(value, field) {
+  if (typeof value !== 'string' || !value || value.length > 256 || value.trim() !== value) {
+    throw new TypeError(field + ' must be a non-empty trimmed identifier.');
+  }
+}
+function utc(value, field) {
+  if (typeof value !== 'string' || !/^\\d{4}-\\d{2}-\\d{2}T/.test(value) ||
+      !Number.isFinite(Date.parse(value)) || new Date(value).toISOString() !== value) {
+    throw new TypeError(field + ' must be canonical UTC ISO 8601.');
+  }
+}
+function encoded(value) { return Buffer.from(value, 'utf8').toString('base64url'); }
+function partition(tenantId, subjectRef) {
+  return 'TENANT#' + encoded(tenantId) + '#SUBJECT#' + encoded(subjectRef);
+}
+function epochKey(tenantId, subjectRef) {
+  return { pk: partition(tenantId, subjectRef), sk: 'REVOCATION_EPOCH' };
+}
+function sessionKey(tenantId, subjectRef, sessionId) {
+  return { pk: partition(tenantId, subjectRef), sk: 'SESSION#' + encoded(sessionId) };
+}
+function familyKey(tenantId, subjectRef, familyId) {
+  return { pk: partition(tenantId, subjectRef), sk: 'FAMILY#' + encoded(familyId) };
+}
+function digestKey(tenantId, subjectRef, familyId, digest) {
+  return { pk: partition(tenantId, subjectRef), sk: 'TOKEN#' + encoded(familyId) + '#' + encoded(digest) };
+}
+function operationKey(tenantId, subjectRef, familyId, idempotencyRef) {
+  return { pk: partition(tenantId, subjectRef), sk: 'ROTATION#' + encoded(familyId) + '#' + encoded(idempotencyRef) };
+}
+function clean(item) {
+  const { pk: _pk, sk: _sk, entityType: _type, ...value } = item;
+  return value;
+}
+function conditional(error) {
+  return error?.name === 'ConditionalCheckFailedException' || error?.name === 'TransactionCanceledException';
+}
+function family(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new TypeError('familyRecord must be an object.');
+  const keys = ['familyId', 'tenantId', 'subjectRef', 'sessionId', 'status', 'version', 'generation', 'createdAt', 'expiresAt'];
+  if (Object.keys(value).some(key => !keys.includes(key)) || keys.some(key => !Object.hasOwn(value, key))) throw new TypeError('familyRecord has an invalid shape.');
+  for (const field of ['familyId', 'tenantId', 'subjectRef', 'sessionId']) id(value[field], field);
+  if (value.status !== 'active' || value.version !== 1 || value.generation !== 0) throw new TypeError('New token families must be active at version 1 and generation 0.');
+  utc(value.createdAt, 'createdAt'); utc(value.expiresAt, 'expiresAt');
+  if (Date.parse(value.expiresAt) <= Date.parse(value.createdAt)) throw new TypeError('Family expiry must follow creation.');
+  return Object.freeze({ ...value });
+}
+function digest(value, expectedFamily) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new TypeError('initialDigestRecord must be an object.');
+  const keys = ['tenantId', 'subjectRef', 'familyId', 'tokenDigest', 'generation', 'status', 'createdAt', 'expiresAt'];
+  if (Object.keys(value).some(key => !keys.includes(key)) || keys.some(key => !Object.hasOwn(value, key))) throw new TypeError('Digest record has an invalid shape.');
+  for (const field of ['tenantId', 'subjectRef', 'familyId', 'tokenDigest']) id(value[field], field);
+  if (!/^hmac-sha256:v[1-9][0-9]*:[A-Za-z0-9_-]{32,}$/.test(value.tokenDigest)) throw new TypeError('Only versioned keyed digests are accepted.');
+  if (value.tenantId !== expectedFamily.tenantId || value.subjectRef !== expectedFamily.subjectRef ||
+      value.familyId !== expectedFamily.familyId || value.generation !== 0 || value.status !== 'active' ||
+      value.createdAt !== expectedFamily.createdAt || value.expiresAt !== expectedFamily.expiresAt) {
+    throw new TypeError('Initial digest must match its family bindings.');
+  }
+  return Object.freeze({ ...value });
+}
+
+/**
+ * Durable refresh-family adapter over the existing MAS single table.
+ * All rotation writes are one transaction; no token material or digest keys
+ * are accepted, and no AWS resource or capacity changes are performed here.
+ */
+export class DynamoDbRefreshTokenRepository {
+  constructor({ documentClient, tableName }) {
+    if (!documentClient || typeof documentClient.send !== 'function') throw new TypeError('A DynamoDB document client is required.');
+    id(tableName, 'tableName');
+    this.documentClient = documentClient;
+    this.tableName = tableName;
+  }
+
+  async createTokenFamily(input) {
+    const record = family(input?.familyRecord);
+    const initial = digest(input?.initialDigestRecord, record);
+    const { tenantId, subjectRef, sessionId } = record;
+    try {
+      await this.documentClient.send(new TransactWriteCommand({ TransactItems: [
+        {
+          ConditionCheck: {
+            TableName: this.tableName, Key: epochKey(tenantId, subjectRef),
+            ConditionExpression: '#entityType = :epochType AND #epoch = :zero',
+            ExpressionAttributeNames: { '#entityType': 'entityType', '#epoch': 'epoch' },
+            ExpressionAttributeValues: { ':epochType': 'subject_revocation_epoch', ':zero': 0 },
+          },
+        },
+        {
+          ConditionCheck: {
+            TableName: this.tableName, Key: sessionKey(tenantId, subjectRef, sessionId),
+            ConditionExpression: '#entityType = :session AND #status = :active AND #subjectEpoch = :zero AND #expiresAt > :createdAt',
+            ExpressionAttributeNames: { '#entityType': 'entityType', '#status': 'status', '#subjectEpoch': 'subjectEpoch', '#expiresAt': 'expiresAt' },
+            ExpressionAttributeValues: { ':session': 'session', ':active': 'active', ':zero': 0, ':createdAt': record.createdAt },
+          },
+        },
+        { Put: { TableName: this.tableName, Item: { ...familyKey(tenantId, subjectRef, record.familyId), entityType: 'refresh_family', ...record }, ConditionExpression: 'attribute_not_exists(pk) AND attribute_not_exists(sk)' } },
+        { Put: { TableName: this.tableName, Item: { ...digestKey(tenantId, subjectRef, record.familyId, initial.tokenDigest), entityType: 'refresh_digest', ...initial }, ConditionExpression: 'attribute_not_exists(pk) AND attribute_not_exists(sk)' } },
+      ] }));
+      return Object.freeze({ familyRecord: record, initialDigestRecord: initial });
+    } catch (error) {
+      if (conditional(error)) throw new Error('MAS refresh-family creation rejected: session, epoch or uniqueness condition failed.');
+      throw new Error('MAS refresh-family creation unavailable.');
+    }
+  }
+
+  async rotateToken(input) {
+    const fields = ['tenantId', 'subjectRef', 'familyId', 'currentTokenDigest', 'successorTokenDigest', 'expectedVersion', 'rotatedAt', 'idempotencyRef'];
+    if (!input || typeof input !== 'object' || Object.keys(input).some(key => !fields.includes(key)) || fields.some(key => !Object.hasOwn(input, key))) throw new TypeError('Refresh rotation input has an invalid shape.');
+    for (const field of ['tenantId', 'subjectRef', 'familyId', 'currentTokenDigest', 'successorTokenDigest', 'idempotencyRef']) id(input[field], field);
+    for (const field of ['currentTokenDigest', 'successorTokenDigest']) {
+      if (!/^hmac-sha256:v[1-9][0-9]*:[A-Za-z0-9_-]{32,}$/.test(input[field])) throw new TypeError(field + ' must be a versioned keyed digest.');
+    }
+    if (input.currentTokenDigest === input.successorTokenDigest) throw new TypeError('Successor digest must differ from predecessor.');
+    if (!Number.isSafeInteger(input.expectedVersion) || input.expectedVersion < 1) throw new TypeError('expectedVersion must be positive.');
+    utc(input.rotatedAt, 'rotatedAt');
+    const { tenantId, subjectRef, familyId, currentTokenDigest, successorTokenDigest, expectedVersion, rotatedAt, idempotencyRef } = input;
+    const fKey = familyKey(tenantId, subjectRef, familyId);
+    const currentKey = digestKey(tenantId, subjectRef, familyId, currentTokenDigest);
+    const successorKey = digestKey(tenantId, subjectRef, familyId, successorTokenDigest);
+    const opKey = operationKey(tenantId, subjectRef, familyId, idempotencyRef);
+    try {
+      await this.documentClient.send(new TransactWriteCommand({ TransactItems: [
+        {
+          ConditionCheck: {
+            TableName: this.tableName, Key: epochKey(tenantId, subjectRef),
+            ConditionExpression: '#entityType = :epochType AND #epoch = :familyEpoch',
+            ExpressionAttributeNames: { '#entityType': 'entityType', '#epoch': 'epoch' },
+            ExpressionAttributeValues: { ':epochType': 'subject_revocation_epoch', ':familyEpoch': 0 },
+          },
+        },
+        {
+          ConditionCheck: {
+            TableName: this.tableName, Key: sessionKey(tenantId, subjectRef, input.sessionId ?? ''),
+            ConditionExpression: '#entityType = :session AND #status = :active AND #subjectEpoch = :epoch AND #expiresAt > :now',
+            ExpressionAttributeNames: { '#entityType': 'entityType', '#status': 'status', '#subjectEpoch': 'subjectEpoch', '#expiresAt': 'expiresAt' },
+            ExpressionAttributeValues: { ':session': 'session', ':active': 'active', ':epoch': 0, ':now': rotatedAt },
+          },
+        },
+        {
+          Update: {
+            TableName: this.tableName, Key: fKey,
+            UpdateExpression: 'SET #version = #version + :one, #generation = #generation + :one, #updatedAt = :rotatedAt',
+            ConditionExpression: '#entityType = :family AND #status = :active AND #version = :expectedVersion AND #expiresAt > :now',
+            ExpressionAttributeNames: { '#entityType': 'entityType', '#status': 'status', '#version': 'version', '#generation': 'generation', '#updatedAt': 'updatedAt', '#expiresAt': 'expiresAt' },
+            ExpressionAttributeValues: { ':family': 'refresh_family', ':active': 'active', ':one': 1, ':expectedVersion': expectedVersion, ':rotatedAt': rotatedAt, ':now': rotatedAt },
+          },
+        },
+        {
+          Update: {
+            TableName: this.tableName, Key: currentKey,
+            UpdateExpression: 'SET #status = :consumed, #consumedAt = :rotatedAt',
+            ConditionExpression: '#entityType = :digest AND #status = :active',
+            ExpressionAttributeNames: { '#entityType': 'entityType', '#status': 'status', '#consumedAt': 'consumedAt' },
+            ExpressionAttributeValues: { ':digest': 'refresh_digest', ':active': 'active', ':consumed': 'consumed', ':rotatedAt': rotatedAt },
+          },
+        },
+        {
+          Put: {
+            TableName: this.tableName,
+            Item: { ...successorKey, entityType: 'refresh_digest', tenantId, subjectRef, familyId, tokenDigest: successorTokenDigest, generation: expectedVersion, status: 'active', createdAt: rotatedAt },
+            ConditionExpression: 'attribute_not_exists(pk) AND attribute_not_exists(sk)',
+          },
+        },
+        {
+          Put: {
+            TableName: this.tableName,
+            Item: { ...opKey, entityType: 'refresh_rotation', tenantId, subjectRef, familyId, idempotencyRef, successorDigestRef: successorTokenDigest, committedVersion: expectedVersion + 1, committedAt: rotatedAt },
+            ConditionExpression: 'attribute_not_exists(pk) AND attribute_not_exists(sk)',
+          },
+        },
+      ] }));
+      return Object.freeze({ outcome: 'rotated', familyId, version: expectedVersion + 1, successorTokenDigest });
+    } catch (error) {
+      const operation = await this.documentClient.send(new GetCommand({ TableName: this.tableName, Key: opKey, ConsistentRead: true })).catch(() => ({}));
+      if (operation.Item?.entityType === 'refresh_rotation' &&
+          operation.Item.idempotencyRef === idempotencyRef &&
+          operation.Item.successorDigestRef === successorTokenDigest &&
+          operation.Item.committedVersion === expectedVersion + 1) {
+        return Object.freeze({ outcome: 'rotated', familyId, version: expectedVersion + 1, successorTokenDigest, reconciled: true });
+      }
+      const predecessor = await this.documentClient.send(new GetCommand({ TableName: this.tableName, Key: currentKey, ConsistentRead: true })).catch(() => ({}));
+      if (predecessor.Item?.entityType === 'refresh_digest' && predecessor.Item.status === 'consumed') {
+        return Object.freeze({ outcome: 'replay_detected', tenantId, subjectRef, familyId, detectedAt: rotatedAt });
+      }
+      if (conditional(error)) return Object.freeze({ outcome: 'version_conflict', familyId });
+      throw new Error('MAS refresh rotation outcome is unknown; exact idempotency reconciliation did not prove success.');
+    }
+  }
+
+  async revokeTokenFamily(input) {
+    for (const field of ['tenantId', 'subjectRef', 'familyId', 'revokedAt', 'reasonCode']) id(input?.[field], field);
+    if (!Number.isSafeInteger(input.expectedVersion) || input.expectedVersion < 1) throw new TypeError('expectedVersion must be positive.');
+    utc(input.revokedAt, 'revokedAt');
+    try {
+      const response = await this.documentClient.send(new UpdateCommand({
+        TableName: this.tableName,
+        Key: familyKey(input.tenantId, input.subjectRef, input.familyId),
+        UpdateExpression: 'SET #status = :revoked, #version = #version + :one, #revokedAt = :revokedAt, #reasonCode = :reasonCode',
+        ConditionExpression: '#entityType = :family AND #status = :active AND #version = :expectedVersion',
+        ExpressionAttributeNames: { '#entityType': 'entityType', '#status': 'status', '#version': 'version', '#revokedAt': 'revokedAt', '#reasonCode': 'revocationReasonCode' },
+        ExpressionAttributeValues: { ':family': 'refresh_family', ':active': 'active', ':revoked': 'revoked', ':one': 1, ':expectedVersion': input.expectedVersion, ':revokedAt': input.revokedAt, ':reasonCode': input.reasonCode },
+        ReturnValues: 'ALL_NEW',
+      }));
+      const result = clean(response.Attributes);
+      delete result.revokedAt; delete result.revocationReasonCode;
+      return Object.freeze(result);
+    } catch (error) {
+      if (conditional(error)) throw new Error('MAS refresh-family revocation version conflict.');
+      throw new Error('MAS refresh-family revocation unavailable.');
+    }
+  }
+
+  async findTokenFamily({ tenantId, subjectRef, familyId }) {
+    for (const [field, value] of Object.entries({ tenantId, subjectRef, familyId })) id(value, field);
+    const response = await this.documentClient.send(new GetCommand({
+      TableName: this.tableName, Key: familyKey(tenantId, subjectRef, familyId), ConsistentRead: true,
+    }));
+    if (response.Item?.entityType !== 'refresh_family') return null;
+    const result = clean(response.Item);
+    if (result.status !== 'active' || Date.parse(result.expiresAt) <= Date.now()) return null;
+    const [epochResponse, sessionResponse] = await Promise.all([
+      this.documentClient.send(new GetCommand({ TableName: this.tableName, Key: epochKey(tenantId, subjectRef), ConsistentRead: true })),
+      this.documentClient.send(new GetCommand({ TableName: this.tableName, Key: sessionKey(tenantId, subjectRef, result.sessionId), ConsistentRead: true })),
+    ]);
+    if (epochResponse.Item?.epoch !== 0 || sessionResponse.Item?.status !== 'active' ||
+        sessionResponse.Item?.subjectEpoch !== 0 || Date.parse(sessionResponse.Item?.expiresAt ?? 0) <= Date.now()) return null;
+    return Object.freeze(result);
+  }
+}
+
+export function createDynamoDbRefreshTokenRepository({ tableName, clientConfig = {} }) {
+  const lowLevelClient = new DynamoDBClient(clientConfig);
+  const documentClient = DynamoDBDocumentClient.from(lowLevelClient, { marshallOptions: { removeUndefinedValues: true } });
+  return new DynamoDbRefreshTokenRepository({ documentClient, tableName });
+}
