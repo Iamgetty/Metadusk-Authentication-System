@@ -64,7 +64,7 @@ export function createMasDiiKmsRestClient({ region, fetchImpl = fetch } = {}) {
   return Object.freeze({
     async send({ operation, input = {} }) {
       if (closed) throw new Error('MAS KMS client is closed.');
-      if (!/^(DescribeKey|GetPublicKey|Sign)$/.test(operation)) throw new TypeError('Unsupported MAS KMS operation.');
+      if (!/^(DescribeKey|GetPublicKey|ListResourceTags|Sign)$/.test(operation)) throw new TypeError('Unsupported MAS KMS operation.');
       const bodyObject = { ...input };
       if (bodyObject.Message instanceof Uint8Array) bodyObject.Message = Buffer.from(bodyObject.Message).toString('base64');
       const body = JSON.stringify(bodyObject);
@@ -114,14 +114,18 @@ export async function createMasDiiKmsRequestSigner({ env = process.env, client, 
   const keyId = required(env.MAS_DII_REQUEST_SIGNING_KMS_KEY_ID, 'MAS_DII_REQUEST_SIGNING_KMS_KEY_ID');
   const kms = client ?? createMasDiiKmsRestClient({ region, fetchImpl });
   const send = (operation, input) => kms.send({ operation, input });
-  const [description, publicResponse] = await Promise.all([
+  const [description, publicResponse, tagResponse] = await Promise.all([
     send('DescribeKey', { KeyId: keyId }),
     send('GetPublicKey', { KeyId: keyId }),
+    send('ListResourceTags', { KeyId: keyId }),
   ]);
   const metadata = description?.KeyMetadata;
+  const tags = new Map((tagResponse?.Tags ?? []).map(tag => [tag.TagKey, tag.TagValue]));
   if (!metadata || metadata.KeySpec !== 'ECC_NIST_EDWARDS25519' ||
       metadata.KeyUsage !== 'SIGN_VERIFY' || metadata.Enabled !== true ||
-      metadata.KeyState !== 'Enabled' ||
+      metadata.KeyState !== 'Enabled' || tags.get('Environment') !== 'production' ||
+      tags.get('Workload') !== 'MAS-Authorization' ||
+      tags.get('Purpose') !== 'MAS-to-DII RFC9421 request signing' ||
       !(publicResponse?.PublicKey instanceof Uint8Array) && typeof publicResponse?.PublicKey !== 'string') {
     throw new Error('MAS request-signing KMS key is not an enabled Ed25519 signing key.');
   }
