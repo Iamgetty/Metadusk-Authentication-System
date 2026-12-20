@@ -64,7 +64,7 @@ Extend the existing DynamoDB Local harness and test: duplicate session/family cr
 
 ## 7. Current repository implementation
 
-The current PR branch now contains:
+The current PR branch contains:
 - Subject epoch initialization, CAS increment, transactional session creation, strongly consistent session lookup and conditional session revocation.
 - Refresh family plus generation-zero digest creation in one transaction; both family and every digest bind tenant, subject, session, subject epoch and expiry.
 - Atomic refresh rotation that consumes one predecessor, increments family version/generation, creates one successor bound to the same session/subject epoch/expiry, and stores an exact idempotency record.
@@ -73,7 +73,7 @@ The current PR branch now contains:
 - Retry reconciliation that requires matching idempotency reference, predecessor digest, successor digest, expected version and committed version.
 - Unit tests and an extension to the existing DynamoDB Local integration harness.
 
-This implementation is still awaiting a fresh full-workspace CI run and local integration execution on the final branch head. It is not yet a qualified production adapter. Review the implementation and test results before merge or runtime integration.
+At commit `870fb7d460d73c0089e63f732b7562ff097b497f`, MAS core verification push run #682 and pull-request run #683 both passed. Both runs completed the full workspace tests and ephemeral DynamoDB Local integration successfully. This establishes CI qualification for that exact adapter branch head; it does not replace independent code review, transaction item-size/capacity analysis against the shared 25 RCU / 25 WCU ceiling, recovery qualification, or runtime integration. Re-run CI after any subsequent source change and retain the exact resulting head/workflow evidence.
 
 ## 8. Approval boundary
 
