@@ -143,7 +143,7 @@ export class DynamoDbRefreshTokenRepository {
     const currentKey = digestKey(tenantId, subjectRef, familyId, currentTokenDigest);
     const successorKey = digestKey(tenantId, subjectRef, familyId, successorTokenDigest);
     const opKey = operationKey(tenantId, subjectRef, familyId, idempotencyRef);
-    const priorOperation = await this.documentClient.send(new GetCommand({ TableName: this.tableName, Key: opKey, ConsistentRead: true }));\n    if (priorOperation.Item?.entityType === 'refresh_rotation') priorOperation.Item = hydrateMasRecordAttributes(clean(priorOperation.Item), { tenantId, subjectRef, familyId, idempotencyRef });
+    const priorOperation = await this.documentClient.send(new GetCommand({ TableName: this.tableName, Key: opKey, ConsistentRead: true }));\n    if (priorOperation.Item?.entityType === 'refresh_rotation') priorOperation.Item = hydrateMasRecordAttributes(clean(priorOperation.Item), { tenantId, subjectRef, familyId, idempotencyRef, predecessorDigestRef: currentTokenDigest, successorDigestRef: successorTokenDigest });
     if (priorOperation.Item?.entityType === 'refresh_rotation' &&
         priorOperation.Item.idempotencyRef === idempotencyRef &&
         priorOperation.Item.predecessorDigestRef === currentTokenDigest &&
