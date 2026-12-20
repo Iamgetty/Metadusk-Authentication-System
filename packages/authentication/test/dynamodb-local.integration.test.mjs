@@ -9,6 +9,7 @@ import {
 } from '@aws-sdk/client-dynamodb';
 import { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
 import { DynamoDbEnrollmentIntentRepository } from '../src/dynamodb-enrollment-intent-repository.mjs';
+import { DynamoDbSessionEpochRepository } from '../src/dynamodb-session-epoch-repository.mjs';
 
 const endpoint = process.env.DYNAMODB_LOCAL_ENDPOINT;
 const at = '2026-12-18T12:00:00.000Z';
@@ -169,6 +170,35 @@ test('DynamoDB Local qualifies reservation, atomic completion, lookup and creden
     ]);
     assert.equal(concurrentChanges.filter(result => result.status === 'fulfilled').length, 1);
     assert.equal(concurrentChanges.filter(result => result.status === 'rejected').length, 1);
+
+    
+    // Exercise durable session/epoch operations against the same local table.
+    const sessions = new DynamoDbSessionEpochRepository({ documentClient, tableName });
+    const subject = { tenantId: 'tenant-local', subjectRef: 'subject-session-local' };
+    const epoch = await sessions.initializeSubjectEpoch({ ...subject, updatedAt: at });
+    assert.equal(epoch.epoch, 0);
+    const session = {
+      ...subject, sessionId: 'session-local-001', clientId: 'client-local',
+      status: 'active', version: 1, subjectEpoch: epoch.epoch,
+      createdAt: at, expiresAt: '2099-01-01T00:00:00.000Z',
+    };
+    assert.deepEqual(await sessions.createSession(session), session);
+    assert.equal((await sessions.findSession({
+      ...subject, sessionId: session.sessionId,
+    })).sessionId, session.sessionId);
+    const revokedSession = await sessions.revokeSession({
+      ...subject, sessionId: session.sessionId, expectedVersion: 1,
+      revokedAt: updatedAt, reasonCode: 'test_revocation',
+    });
+    assert.equal(revokedSession.status, 'revoked');
+    assert.equal(await sessions.findSession({
+      ...subject, sessionId: session.sessionId,
+    }), null);
+
+    const nextEpoch = await sessions.revokeSubjectSessions({
+      ...subject, expectedEpoch: 0, revokedAt: updatedAt, reasonCode: 'subject_revocation',
+    });
+    assert.equal(nextEpoch.epoch, 1);
   } finally {
     try {
       await client.send(new DeleteTableCommand({ TableName: tableName }));
