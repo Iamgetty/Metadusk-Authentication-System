@@ -62,6 +62,19 @@ All primary keys include tenant scope. Records reject unknown fields, timestamps
 
 Extend the existing DynamoDB Local harness and test: duplicate session/family creation; cross-tenant isolation; epoch initialization races; session-create/revocation races; strong epoch mismatch rejection; concurrent rotation; replay; exact idempotent retry after ambiguous outcomes; session/family revocation races; expiry without TTL cleanup; process restart; and capacity errors. Run the full MAS workspace suite and record exact commit/workflow results.
 
-## 7. Approval boundary
+## 7. Current repository implementation
+
+The current PR branch now contains:
+- Subject epoch initialization, CAS increment, transactional session creation, strongly consistent session lookup and conditional session revocation.
+- Refresh family plus generation-zero digest creation in one transaction, bound to the session and subject epoch.
+- Atomic refresh rotation that consumes one predecessor, increments family version/generation, creates one successor, and stores an exact idempotency record.
+- Strongly consistent preflight checks and transactional epoch/session/family/digest conditions.
+- Typed `replay_detected`, `version_conflict` and `revoked` outcomes; replay does not automatically revoke a family or subject.
+- Retry reconciliation that requires matching idempotency reference, predecessor digest, successor digest, expected version and committed version.
+- Unit tests and an extension to the existing DynamoDB Local integration harness.
+
+This implementation is still awaiting a fresh full-workspace CI run and local integration execution on the final branch head. It is not yet a qualified production adapter. Review the implementation and test results before merge or runtime integration.
+
+## 8. Approval boundary
 
 The subject-epoch, typed replay and exact-reconciliation policies are approved for repository implementation. This does not authorize AWS provisioning, table changes, IAM, customer database access, secret/key creation, image publishing, deployment, endpoint exposure, PR merge, or production traffic changes. Those remain separately gated.
