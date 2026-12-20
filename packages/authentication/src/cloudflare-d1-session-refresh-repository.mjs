@@ -10,7 +10,7 @@ function id(v, field) {
   if (typeof v !== 'string' || !v || v.length > 256 || v.trim() !== v) throw new TypeError(field + ' is invalid.');
 }
 function utc(v, field) {
-  if (typeof v !== 'string' || !/^\\d{4}-\\d{2}-\\d{2}T/.test(v) ||
+  if (typeof v !== 'string' || !/^\d{4}-\d{2}-\d{2}T/.test(v) ||
       !Number.isFinite(Date.parse(v)) || new Date(v).toISOString() !== v) throw new TypeError(field + ' must be canonical UTC ISO 8601.');
 }
 function digest(v, field) {
