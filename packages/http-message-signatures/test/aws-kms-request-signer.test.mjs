@@ -17,6 +17,11 @@ test('MAS DII request signer uses KMS Ed25519 and verifies each returned signatu
         PublicKey: keys.publicKey.export({ type: 'spki', format: 'der' }),
         SigningAlgorithms: ['ED25519_SHA_512'],
       };
+      if (operation === 'ListResourceTags') return { Tags: [
+        { TagKey: 'Environment', TagValue: 'production' },
+        { TagKey: 'Workload', TagValue: 'MAS-Authorization' },
+        { TagKey: 'Purpose', TagValue: 'MAS-to-DII RFC9421 request signing' },
+      ] };
       if (operation === 'Sign') return {
         Signature: signEd25519(null, Buffer.from(input.Message), keys.privateKey).toString('base64'),
       };
@@ -34,7 +39,7 @@ test('MAS DII request signer uses KMS Ed25519 and verifies each returned signatu
   assert.equal(signature.byteLength, 64);
   assert.equal(verifyEd25519(null, input, publicKey, signature), true);
   assert.equal(await signer.healthCheck(), true);
-  assert.deepEqual(calls, ['DescribeKey', 'GetPublicKey', 'Sign', 'DescribeKey']);
+  assert.deepEqual(calls, ['DescribeKey', 'GetPublicKey', 'ListResourceTags', 'Sign', 'DescribeKey']);
   await signer.close();
   assert.equal(await signer.healthCheck(), false);
   await assert.rejects(signer.sign(input), /invalid/);
