@@ -71,6 +71,11 @@ export class DynamoDbSessionEpochRepository {
   async createSession(input) {
     const session = validateSessionEpochBinding(input);
     if (session.status !== 'active') throw new TypeError('New sessions must begin active.');
+    const existingEpoch = await this.findSubjectEpoch({ tenantId: session.tenantId, subjectRef: session.subjectRef });
+    const currentEpoch = existingEpoch ?? await this.initializeSubjectEpoch({
+      tenantId: session.tenantId, subjectRef: session.subjectRef, updatedAt: session.createdAt,
+    });
+    if (currentEpoch.epoch !== session.subjectEpoch) throw new Error('MAS session creation rejected: subject epoch is stale.');
     const key = sessionKey(session.tenantId, session.subjectRef, session.sessionId);
     try {
       await this.documentClient.send(new TransactWriteCommand({
@@ -150,6 +155,11 @@ export class DynamoDbSessionEpochRepository {
 
   async revokeSubjectSessions(input) {
     const change = validateSubjectEpochIncrement(input);
+    const existingEpoch = await this.findSubjectEpoch({ tenantId: change.tenantId, subjectRef: change.subjectRef });
+    const currentEpoch = existingEpoch ?? await this.initializeSubjectEpoch({
+      tenantId: change.tenantId, subjectRef: change.subjectRef, updatedAt: change.revokedAt,
+    });
+    if (currentEpoch.epoch !== change.expectedEpoch) throw new Error('MAS subject epoch version conflict.');
     try {
       const response = await this.documentClient.send(new UpdateCommand({
         TableName: this.tableName,
