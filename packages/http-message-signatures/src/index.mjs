@@ -1,4 +1,8 @@
-import { createHash } from 'node:crypto';
+import { createHash, createPublicKey, randomUUID, verify as verifyEd25519, X509Certificate } from 'node:crypto';
+import { readFile, realpath, stat } from 'node:fs/promises';
+import { request as httpsRequest } from 'node:https';
+import { createSecureContext } from 'node:tls';
+import { createMasDiiKmsRequestSigner } from './aws-kms-request-signer.mjs';
 import * as sh from 'structured-headers';
 import {
   parseRFC9421RequestOrResponse,
@@ -326,3 +330,225 @@ export async function sendSignedDiiRequest({
 }
 
 export { createMasDiiKmsRequestSigner, createMasDiiKmsRestClient } from './aws-kms-request-signer.mjs';
+
+
+function requiredEnvironment(env, name) {
+  const value = env[name];
+  if (typeof value !== 'string' || !value.trim()) throw new TypeError(name + ' is required.');
+  return value.trim();
+}
+
+async function readTrustFile(path, name, { privateKey = false } = {}) {
+  const actual = await realpath(path);
+  if (actual !== path) throw new Error(name + ' must use its canonical absolute path.');
+  const info = await stat(actual);
+  if (!info.isFile()) throw new Error(name + ' must be a regular file.');
+  if (privateKey && (info.mode & 0o077) !== 0) throw new Error(name + ' must not be accessible by group or other users.');
+  return readFile(actual);
+}
+
+function x509PeerIdentity(certificate) {
+  if (!certificate || typeof certificate !== 'object') return null;
+  const validFrom = certificate.valid_from ? Date.parse(certificate.valid_from) : NaN;
+  const validTo = certificate.valid_to ? Date.parse(certificate.valid_to) : NaN;
+  return Object.freeze({
+    fingerprint256: typeof certificate.fingerprint256 === 'string' ? certificate.fingerprint256.toUpperCase() : null,
+    subjectAltName: typeof certificate.subjectaltname === 'string' ? certificate.subjectaltname : null,
+    validFrom,
+    validTo,
+  });
+}
+
+/**
+ * MAS outbound mTLS client for the DII authorization decision endpoint.
+ * The caller supplies a validated MAS authorization request; this client
+ * signs the exact body bytes, authenticates DII's TLS peer and verifies the
+ * signed DII response before returning a decision.
+ */
+export async function createMasDiiAuthorizationHttpClient({
+  env = process.env,
+  signer: injectedSigner,
+  requestImpl = httpsRequest,
+} = {}) {
+  const endpoint = new URL(requiredEnvironment(env, 'MAS_DII_AUTHORIZATION_URL'));
+  if (endpoint.protocol !== 'https:' || endpoint.username || endpoint.password ||
+      endpoint.search || endpoint.hash || endpoint.pathname !== '/v1/mas/authorization/decision') {
+    throw new TypeError('MAS_DII_AUTHORIZATION_URL must be the exact HTTPS DII authorization endpoint.');
+  }
+  const tenantId = requiredEnvironment(env, 'MAS_DII_TENANT_ID');
+  const masPeerId = requiredEnvironment(env, 'MAS_DII_PEER_ID');
+  const masUriSan = requiredEnvironment(env, 'MAS_DII_CLIENT_URI_SAN');
+  const diiPeerId = requiredEnvironment(env, 'MAS_DII_SERVER_PEER_ID');
+  const diiUriSan = requiredEnvironment(env, 'MAS_DII_SERVER_URI_SAN');
+  const diiFingerprint = requiredEnvironment(env, 'MAS_DII_SERVER_CERT_SHA256').replaceAll(':', '').toUpperCase();
+  const responseKeyId = requiredEnvironment(env, 'MAS_DII_RESPONSE_KEY_ID');
+  const clientCertPath = requiredEnvironment(env, 'MAS_DII_CLIENT_TLS_CERT_FILE');
+  const clientKeyPath = requiredEnvironment(env, 'MAS_DII_CLIENT_TLS_KEY_FILE');
+  const serverCaPath = requiredEnvironment(env, 'MAS_DII_SERVER_CA_FILE');
+  const responsePublicKeyPath = requiredEnvironment(env, 'MAS_DII_RESPONSE_PUBLIC_KEY_FILE');
+  const requestKeyId = requiredEnvironment(env, 'MAS_DII_REQUEST_SIGNING_KEY_ID');
+  if (!/^[A-F0-9]{64}$/.test(diiFingerprint)) throw new TypeError('DII server certificate SHA-256 fingerprint is invalid.');
+  if (!/^spiffe:\/\/[a-z0-9.-]+\/[A-Za-z0-9._~/-]+$/.test(masUriSan) ||
+      !/^spiffe:\/\/[a-z0-9.-]+\/[A-Za-z0-9._~/-]+$/.test(diiUriSan)) {
+    throw new TypeError('MAS and DII URI SAN values must be exact SPIFFE URIs.');
+  }
+
+  const [clientCertPem, clientKeyPem, serverCaPem, responsePublicPem] = await Promise.all([
+    readTrustFile(clientCertPath, 'MAS client TLS certificate'),
+    readTrustFile(clientKeyPath, 'MAS client TLS private key', { privateKey: true }),
+    readTrustFile(serverCaPath, 'DII server CA bundle'),
+    readTrustFile(responsePublicKeyPath, 'DII response Ed25519 public key'),
+  ]);
+  const clientCertificate = new X509Certificate(clientCertPem);
+  const clientSan = String(clientCertificate.subjectAltName ?? '').split(', ');
+  const clientNow = Date.now();
+  if (!clientSan.includes('URI:' + masUriSan) ||
+      clientCertificate.validFromDate.getTime() > clientNow ||
+      clientCertificate.validToDate.getTime() <= clientNow) {
+    throw new Error('MAS client certificate does not match the configured SPIFFE identity or validity window.');
+  }
+  // Validates the client private-key/certificate pair and CA material before any request is sent.
+  createSecureContext({ key: clientKeyPem, cert: clientCertPem, ca: serverCaPem, minVersion: 'TLSv1.2' });
+  const diiPublicKey = createPublicKey(responsePublicPem);
+  if (diiPublicKey.asymmetricKeyType !== 'ed25519') throw new Error('DII response verification key must be Ed25519.');
+
+  const signer = injectedSigner ?? await createMasDiiKmsRequestSigner({ env });
+  if (!signer || signer.keyId !== requestKeyId || typeof signer.sign !== 'function') {
+    if (typeof signer?.close === 'function') await signer.close();
+    throw new Error('MAS KMS request signer does not match the configured RFC 9421 key ID.');
+  }
+  const expectedAuthority = endpoint.host.toLowerCase();
+  const expectedPath = endpoint.pathname;
+  const tenantContext = Object.freeze({ tenantId });
+  const clockSkew = Object.freeze({ forward: 5, delay: 60 });
+  let closed = false;
+
+  function validatePeerIdentity(peerIdentity, context) {
+    return !closed && context?.tenantId === tenantId && peerIdentity?.id === diiPeerId &&
+      peerIdentity?.uriSan?.split(', ').includes('URI:' + diiUriSan) === true &&
+      peerIdentity?.fingerprint256?.replaceAll(':', '').toUpperCase() === diiFingerprint &&
+      Number.isFinite(peerIdentity.validFrom) && Number.isFinite(peerIdentity.validTo) &&
+      peerIdentity.validFrom <= Date.now() && peerIdentity.validTo > Date.now();
+  }
+  function validateRequestTarget(request, context) {
+    const headers = typeof request?.getHeaders === 'function' ? request.getHeaders() : request?.headers ?? {};
+    return !closed && context?.tenantId === tenantId &&
+      String(headers.host ?? '').toLowerCase() === expectedAuthority &&
+      request?.method === 'POST' && request?.path === expectedPath;
+  }
+  function resolveTrustedKey({ keyId, algorithm, peerIdentity, tenantContext: context }) {
+    if (closed || keyId !== responseKeyId || algorithm !== 'ed25519' ||
+        peerIdentity?.id !== diiPeerId || context?.tenantId !== tenantId) return null;
+    return diiPublicKey;
+  }
+  function verifySignature({ key, signature, signingString, algorithm, keyId, peerIdentity, tenantContext: context }) {
+    if (closed || key !== diiPublicKey || keyId !== responseKeyId || algorithm !== 'ed25519' ||
+        peerIdentity?.id !== diiPeerId || context?.tenantId !== tenantId ||
+        !(signature instanceof Uint8Array) ||
+        !(signingString instanceof Uint8Array) && typeof signingString !== 'string') return false;
+    try { return verifyEd25519(null, Buffer.from(signingString), key, Buffer.from(signature)); }
+    catch { return false; }
+  }
+  const now = () => new Date();
+  function validateFreshness({ created, expires, now: current }) {
+    if (closed || !Number.isSafeInteger(created) || !Number.isSafeInteger(expires) || !(current instanceof Date)) return false;
+    const seconds = Math.floor(current.getTime() / 1000);
+    return created <= seconds + clockSkew.forward && created >= seconds - 60 &&
+      expires > seconds - clockSkew.delay && expires > created && expires - created <= 60;
+  }
+
+  return Object.freeze({
+    async authorize(authorizationRequest) {
+      if (closed) throw new Error('MAS DII authorization client is closed.');
+      if (!authorizationRequest || typeof authorizationRequest !== 'object' ||
+          Array.isArray(authorizationRequest) || authorizationRequest.tenantId !== tenantId) {
+        throw new TypeError('MAS authorization request must be an object bound to the configured tenant.');
+      }
+      const rawBody = new TextEncoder().encode(JSON.stringify(authorizationRequest));
+      const request = requestImpl(endpoint, {
+        method: 'POST',
+        headers: {
+          host: expectedAuthority,
+          'content-type': 'application/json',
+          'x-mas-dii-correlation-id': randomUUID(),
+        },
+        key: clientKeyPem,
+        cert: clientCertPem,
+        ca: serverCaPem,
+        minVersion: 'TLSv1.2',
+        rejectUnauthorized: true,
+        servername: endpoint.hostname,
+      });
+      request.setTimeout(5000, () => request.destroy(new Error('MAS–DII authorization request timed out.')));
+      const send = async () => new Promise((resolve, reject) => {
+        request.once('error', reject);
+        request.once('response', response => {
+          const chunks = [];
+          let size = 0;
+          response.on('data', chunk => {
+            size += chunk.length;
+            if (size > 16 * 1024) {
+              const error = new Error('DII authorization response exceeded the size limit.');
+              request.destroy(error);
+              reject(error);
+              return;
+            }
+            chunks.push(Buffer.from(chunk));
+          });
+          response.once('error', reject);
+          response.once('end', () => {
+            const socket = response.socket;
+            if (socket?.authorized !== true) return reject(new Error('DII TLS server certificate was not authorized.'));
+            const certificate = x509PeerIdentity(socket.getPeerCertificate?.(true));
+            if (!certificate) return reject(new Error('DII TLS peer certificate is unavailable.'));
+            const peerIdentity = Object.freeze({
+              id: diiPeerId, uriSan: certificate.subjectAltName, fingerprint256: certificate.fingerprint256,
+              validFrom: certificate.validFrom, validTo: certificate.validTo,
+            });
+            resolve({ response, rawBody: Buffer.concat(chunks, size), peerIdentity });
+          });
+        });
+        request.end(rawBody);
+      });
+      try {
+        const exchange = await sendSignedDiiRequest({
+          request,
+          rawBody,
+          keyId: signer.keyId,
+          signer: signer.sign.bind(signer),
+          created: Math.floor(now().getTime() / 1000),
+          expiresAfter: 60,
+          send,
+          tenantContext,
+          validatePeerIdentity,
+          validateRequestTarget,
+          resolveTrustedKey,
+          verifySignature,
+          now,
+          clockSkew,
+          validateFreshness,
+        });
+        const contentType = String(exchange.response.headers?.['content-type'] ?? '').split(';', 1)[0].trim().toLowerCase();
+        if (![200, 403].includes(exchange.response.statusCode) || contentType !== 'application/json') {
+          throw new Error('DII returned an unexpected authorization response envelope.');
+        }
+        const result = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(exchange.rawBody));
+        return Object.freeze({ response: result, verification: exchange.verification });
+      } catch (error) {
+        request.destroy();
+        throw error;
+      } finally {
+        rawBody.fill(0);
+      }
+    },
+    async healthCheck() {
+      if (closed) return false;
+      return typeof signer.healthCheck === 'function' ? await signer.healthCheck() === true : true;
+    },
+    async close() {
+      if (closed) return;
+      closed = true;
+      if (typeof signer.close === 'function') await signer.close();
+    },
+  });
+}
