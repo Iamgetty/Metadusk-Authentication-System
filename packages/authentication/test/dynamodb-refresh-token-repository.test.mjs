@@ -191,3 +191,21 @@ test('ambiguous write returns success only when exact idempotency and successor 
   assert.equal(result.outcome, 'rotated');
   assert.equal(result.reconciled, true);
 });
+
+
+test('family lookup fails closed when stored tenant, subject or family bindings disagree with the key', async () => {
+  const repository = new DynamoDbRefreshTokenRepository({
+    tableName: 'mas-test',
+    documentClient: { send: async command => {
+      if (command.constructor.name !== 'GetCommand') throw new Error('No write is expected.');
+      if (command.input.Key.sk.startsWith('FAMILY#')) return { Item: {
+        pk: command.input.Key.pk, sk: command.input.Key.sk, entityType: 'refresh_family',
+        ...familyRecord(), tenantId: 'tenant-other',
+      } };
+      throw new Error('Mismatched family identity must be rejected before epoch/session reads.');
+    } },
+  });
+  assert.equal(await repository.findTokenFamily({
+    tenantId: 'tenant-a', subjectRef: 'subject-a', familyId: 'family-a',
+  }), null);
+});
