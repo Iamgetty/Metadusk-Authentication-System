@@ -9,8 +9,8 @@ test('returns bounded-first and byte-for-byte legacy key candidates for every re
     ['subject-epoch', {}, 'REVOCATION_EPOCH'],
     ['session', { sessionId: 'session-a' }, 'SESSION#c2Vzc2lvbi1h'],
     ['refresh-family', { familyId: 'family-a' }, 'FAMILY#ZmFtaWx5LWE'],
-    ['refresh-digest', { familyId: 'family-a', tokenDigest: 'hmac-sha256:v1:ABCDEFGHIJKLMNOPQRSTUVWXYZabcdef' }, null],
-    ['refresh-rotation', { familyId: 'family-a', idempotencyRef: 'operation-a' }, null],
+    ['refresh-digest', { familyId: 'family-a', tokenDigest: 'hmac-sha256:v1:ABCDEFGHIJKLMNOPQRSTUVWXYZabcdef' }, 'TOKEN#ZmFtaWx5LWE#aG1hYy1zaGEyNTY6djE6QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVphYmNkZWY'],
+    ['refresh-rotation', { familyId: 'family-a', idempotencyRef: 'operation-a' }, 'ROTATION#ZmFtaWx5LWE#b3BlcmF0aW9uLWE'],
   ];
   for (const [type, fields, expectedLegacySortKey] of cases) {
     const candidates = masDynamoDbRecordKeyCandidates(type, { ...base, ...fields });
@@ -18,7 +18,7 @@ test('returns bounded-first and byte-for-byte legacy key candidates for every re
     assert.match(candidates[0].key.pk, /^SUBJECT#v1#/);
     assert.ok(Buffer.byteLength(candidates[0].key.pk, 'utf8') <= 2048);
     assert.ok(Buffer.byteLength(candidates[0].key.sk, 'utf8') <= 1024);
-    if (expectedLegacySortKey) assert.equal(candidates[1].key.sk, expectedLegacySortKey);
+    assert.equal(candidates[1].key.sk, expectedLegacySortKey);
     assert.match(candidates[1].key.pk, /^TENANT#dGVuYW50LWE#SUBJECT#c3ViamVjdC1h$/);
   }
 });
