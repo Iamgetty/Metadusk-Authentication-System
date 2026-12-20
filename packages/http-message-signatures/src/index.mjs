@@ -442,11 +442,11 @@ export async function createMasDiiAuthorizationHttpClient({
     return diiPublicKey;
   }
   function verifySignature({ key, signature, signingString, algorithm, keyId, peerIdentity, tenantContext: context }) {
-    if (closed || key?.asymmetricKeyType !== 'ed25519' || keyId !== responseKeyId || algorithm !== 'ed25519' ||
+    if (closed || keyId !== responseKeyId || algorithm !== 'ed25519' ||
         peerIdentity?.id !== diiPeerId || context?.tenantId !== tenantId ||
         !(signature instanceof Uint8Array) ||
         !(signingString instanceof Uint8Array) && typeof signingString !== 'string') return false;
-    try { return verifyEd25519(null, Buffer.from(signingString), key, Buffer.from(signature)); }
+    try { return verifyEd25519(null, Buffer.from(signingString), diiPublicKey, Buffer.from(signature)); }
     catch { return false; }
   }
   const now = () => new Date();
