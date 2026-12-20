@@ -109,7 +109,7 @@ test('reused predecessor digest returns typed replay_detected and does not autho
         if (command.input.Key.sk.startsWith('SESSION#')) return { Item: { entityType: 'session', status: 'active', subjectEpoch: 4, expiresAt: later } };
         if (command.input.Key.sk === 'REVOCATION_EPOCH') return { Item: { entityType: 'subject_revocation_epoch', epoch: 4 } };
         if (command.input.Key.sk.startsWith('ROTATION#')) return {};
-        if (command.input.Key.sk.startsWith('TOKEN#')) return { Item: { entityType: 'refresh_digest', status: 'consumed' } };
+        if (command.input.Key.sk.startsWith('TOKEN#')) return { Item: { entityType: 'refresh_digest', tenantId: 'tenant-a', subjectRef: 'subject-a', familyId: 'family-a', tokenDigest: digestA, status: 'consumed' } };
       }
       if (command.constructor.name === 'TransactWriteCommand') {
         transactionCalls += 1;
@@ -134,7 +134,7 @@ test('old idempotency receipt cannot return a successor after the family has rot
       if (command.constructor.name !== 'GetCommand') throw new Error('No write is expected.');
       const key = command.input.Key.sk;
       if (key.startsWith('ROTATION#')) return { Item: {
-        entityType: 'refresh_rotation', idempotencyRef: 'request-old',
+        entityType: 'refresh_rotation', tenantId: 'tenant-a', subjectRef: 'subject-a', familyId: 'family-a', idempotencyRef: 'request-old',
         predecessorDigestRef: digestA, successorDigestRef: digestB,
         expectedVersion: 1, committedVersion: 2,
       } };
@@ -170,13 +170,13 @@ test('ambiguous write returns success only when exact idempotency and successor 
         if (key.startsWith('ROTATION#')) {
           if (operationReads++ === 0) return {};
           return { Item: {
-            entityType: 'refresh_rotation', idempotencyRef: 'request-rotate-002',
+            entityType: 'refresh_rotation', tenantId: 'tenant-a', subjectRef: 'subject-a', familyId: 'family-a', idempotencyRef: 'request-rotate-002',
             predecessorDigestRef: digestA, successorDigestRef: digestB,
             expectedVersion: 1, committedVersion: 2,
           } };
         }
         if (key.startsWith('TOKEN#')) return { Item: {
-          entityType: 'refresh_digest', status: 'active', generation: 1,
+          entityType: 'refresh_digest', tenantId: 'tenant-a', subjectRef: 'subject-a', familyId: 'family-a', tokenDigest: digestB, status: 'active', generation: 1,
           subjectEpoch: 4, sessionId: 'session-a',
         } };
       }
