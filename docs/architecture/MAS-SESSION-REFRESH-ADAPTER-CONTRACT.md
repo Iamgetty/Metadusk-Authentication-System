@@ -143,3 +143,21 @@ The estimator uses AWS's published item-size approximation for Number attributes
 This is an analytical estimate, not consumed-capacity telemetry. DynamoDB Local tests validate transaction behavior but do not establish provisioned-capacity consumption, throttling, hot-partition behavior or the shared-table workload budget. A load qualification in an authorized environment remains required, and no table capacity/billing setting may be changed.
 
 **Review status:** the newly recorded collaborator approval predates the capacity-estimator commits and is not approval of the latest head. Fresh independent review is required after CI completes.
+
+### Compact projection capacity re-qualification (PR #23)
+
+The earlier 26-WCU result above models the full, unprojected identity attributes and is superseded for the PR #23 adapter path. The real persistence adapters now compact the same identity references on family, predecessor, successor and idempotency records, while hydrating them only from trusted operation context. A deterministic estimator regression test now applies that exact projection to the maximum-bound ASCII fixture, including the existing PK/SK values.
+
+| Projected rotation write item | Estimated bytes | Transactional WCU |
+|---|---:|---:|
+| Refresh-family update | 1,667 | 4 |
+| Consumed predecessor digest update | 1,843 | 4 |
+| Successor digest put | 1,807 | 4 |
+| Idempotency receipt put | 1,850 | 4 |
+| **Total** | **7,167** | **16 WCU** |
+
+The two transactional condition checks remain **4 RCU** and the five strongly consistent preflight reads remain **5 RCU** in this fixture. The deterministic compact-projection estimate therefore changes the maximum-bound single rotation from 26 to **16 transactional WCU**, a reduction of 10 WCU. This is an item-size estimate, not live consumed-capacity or contention evidence. It leaves at most 9 WCU of the shared 25-WCU ceiling for all concurrent enrollment, credential, session, and other writes; an approved workload budget and throttling/concurrency qualification are still required.
+
+**Important unchanged key-boundary finding:** compacting non-key attributes does not change the current partition/sort key composition. The accepted four-byte Unicode identifier case can still produce a partition key above DynamoDB's 2,048-byte limit. Do not enable these writes for unbounded Unicode identifiers or change the key layout until the canonical schema compatibility decision and legacy-writer migration gate are satisfied.
+
+The estimator regression is committed on the PR #23 branch and must pass full workspace CI before this revised estimate is treated as CI-qualified. No live DynamoDB table, capacity, billing mode, key layout, or production data was changed.
