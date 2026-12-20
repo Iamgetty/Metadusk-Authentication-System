@@ -128,12 +128,15 @@ function assertSignatureEnvelope(target) {
   }
 }
 
-function assertFreshnessParameters(parsed, { now, validateFreshness }) {
+function assertFreshnessParameters(parsed, { now, validateFreshness, expectedKeyId }) {
   if (parsed.algorithm !== HTTP_SIGNATURE_ALGORITHM) {
     fail('Only the pinned Ed25519 HTTP signature algorithm is accepted.', 'MAS_DII_SIGNATURE_ALGORITHM_REJECTED');
   }
   if (typeof parsed.keyid !== 'string' || parsed.keyid.length === 0) {
     fail('A trusted key identifier is required.', 'MAS_DII_SIGNATURE_KEY_ID_REQUIRED');
+  }
+  if (expectedKeyId && parsed.keyid !== expectedKeyId) {
+    fail('The DII response signature key identifier is not trusted.', 'MAS_DII_SIGNATURE_KEY_ID_REJECTED');
   }
   if (!Number.isSafeInteger(parsed.created) || !Number.isSafeInteger(parsed.expires) || parsed.expires <= parsed.created) {
     fail('Signature created and expires parameters are mandatory and must be ordered.', 'MAS_DII_SIGNATURE_FRESHNESS_INVALID');
@@ -196,7 +199,7 @@ async function verifyMessage({ message, rawBody, request, role, tenantContext, p
     fail('Only one RFC 9421 signature is accepted.', 'MAS_DII_SIGNATURE_ENVELOPE_INVALID');
   }
   const parsedValue = parsed.value[0][1];
-  assertFreshnessParameters(parsedValue, { now, validateFreshness: options.validateFreshness });
+  assertFreshnessParameters(parsedValue, { now, validateFreshness: options.validateFreshness, expectedKeyId: options.expectedKeyId });
   let verified = false;
   try {
     verified = await verifyRFC9421Signature(parsed.value, {
@@ -297,6 +300,7 @@ export async function sendSignedDiiRequest({
   now,
   clockSkew,
   validateFreshness,
+  expectedResponseKeyId,
 }) {
   if (typeof send !== 'function') {
     fail('An explicitly configured DII transport callback is required.', 'MAS_DII_TRANSPORT_REQUIRED');
@@ -321,6 +325,7 @@ export async function sendSignedDiiRequest({
     now,
     clockSkew,
     validateFreshness,
+    expectedKeyId: expectedResponseKeyId,
   });
   return Object.freeze({
     response: exchange.response,
@@ -436,8 +441,8 @@ export async function createMasDiiAuthorizationHttpClient({
       String(headers.host ?? '').toLowerCase() === expectedAuthority &&
       request?.method === 'POST' && request?.path === expectedPath;
   }
-  function resolveTrustedKey({ keyId, algorithm, peerIdentity, tenantContext: context }) {
-    if (closed || keyId !== responseKeyId || String(algorithm).toLowerCase() !== 'ed25519' ||
+  function resolveTrustedKey({ algorithm, peerIdentity, tenantContext: context }) {
+    if (closed || String(algorithm).toLowerCase() !== 'ed25519' ||
         peerIdentity?.id !== diiPeerId || context?.tenantId !== tenantId) return null;
     return diiPublicKey;
   }
@@ -520,6 +525,7 @@ export async function createMasDiiAuthorizationHttpClient({
           request,
           rawBody,
           keyId: signer.keyId,
+          expectedResponseKeyId: responseKeyId,
           signer: signer.sign.bind(signer),
           created: Math.floor(now().getTime() / 1000),
           expiresAfter: 60,
