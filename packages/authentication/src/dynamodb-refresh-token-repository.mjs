@@ -1,4 +1,4 @@
-import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
+import { DynamoDBClient } from '@aws-sdk/client-dynamodb';\nimport { compactMasRecordAttributes, hydrateMasRecordAttributes } from './dynamodb-record-attributes.mjs';
 import {
   DynamoDBDocumentClient, GetCommand, PutCommand, TransactWriteCommand, UpdateCommand,
 } from '@aws-sdk/lib-dynamodb';
@@ -118,8 +118,8 @@ export class DynamoDbRefreshTokenRepository {
             ExpressionAttributeValues: { ':session': 'session', ':active': 'active', ':zero': record.subjectEpoch, ':createdAt': record.createdAt, ':familyExpiresAt': record.expiresAt },
           },
         },
-        { Put: { TableName: this.tableName, Item: { ...familyKey(tenantId, subjectRef, record.familyId), entityType: 'refresh_family', ...record }, ConditionExpression: 'attribute_not_exists(pk) AND attribute_not_exists(sk)' } },
-        { Put: { TableName: this.tableName, Item: { ...digestKey(tenantId, subjectRef, record.familyId, initial.tokenDigest), entityType: 'refresh_digest', ...initial }, ConditionExpression: 'attribute_not_exists(pk) AND attribute_not_exists(sk)' } },
+        { Put: { TableName: this.tableName, Item: { ...familyKey(tenantId, subjectRef, record.familyId), entityType: 'refresh_family', ...compactMasRecordAttributes(record, ['tenantId', 'subjectRef', 'familyId']) }, ConditionExpression: 'attribute_not_exists(pk) AND attribute_not_exists(sk)' } },
+        { Put: { TableName: this.tableName, Item: { ...digestKey(tenantId, subjectRef, record.familyId, initial.tokenDigest), entityType: 'refresh_digest', ...compactMasRecordAttributes(initial, ['tenantId', 'subjectRef', 'familyId', 'sessionId', 'tokenDigest']) }, ConditionExpression: 'attribute_not_exists(pk) AND attribute_not_exists(sk)' } },
       ] }));
       return Object.freeze({ familyRecord: record, initialDigestRecord: initial });
     } catch (error) {
@@ -143,7 +143,7 @@ export class DynamoDbRefreshTokenRepository {
     const currentKey = digestKey(tenantId, subjectRef, familyId, currentTokenDigest);
     const successorKey = digestKey(tenantId, subjectRef, familyId, successorTokenDigest);
     const opKey = operationKey(tenantId, subjectRef, familyId, idempotencyRef);
-    const priorOperation = await this.documentClient.send(new GetCommand({ TableName: this.tableName, Key: opKey, ConsistentRead: true }));
+    const priorOperation = await this.documentClient.send(new GetCommand({ TableName: this.tableName, Key: opKey, ConsistentRead: true }));\n    if (priorOperation.Item?.entityType === 'refresh_rotation') priorOperation.Item = hydrateMasRecordAttributes(clean(priorOperation.Item), { tenantId, subjectRef, familyId, idempotencyRef });
     if (priorOperation.Item?.entityType === 'refresh_rotation' &&
         priorOperation.Item.idempotencyRef === idempotencyRef &&
         priorOperation.Item.predecessorDigestRef === currentTokenDigest &&
@@ -151,7 +151,7 @@ export class DynamoDbRefreshTokenRepository {
         priorOperation.Item.expectedVersion === expectedVersion &&
         priorOperation.Item.committedVersion === expectedVersion + 1) {
       const committedFamily = await this.documentClient.send(new GetCommand({ TableName: this.tableName, Key: fKey, ConsistentRead: true }));
-      const storedFamily = committedFamily.Item?.entityType === 'refresh_family' ? clean(committedFamily.Item) : null;
+      const storedFamily = committedFamily.Item?.entityType === 'refresh_family' ? hydrateMasRecordAttributes(clean(committedFamily.Item), { tenantId, subjectRef, familyId }) : null;
       if (!familyMatches(storedFamily, { tenantId, subjectRef, familyId }) || storedFamily.status !== 'active' || Date.parse(storedFamily.expiresAt) <= Date.parse(rotatedAt)) {
         return Object.freeze({ outcome: 'revoked', familyId });
       }
@@ -179,12 +179,12 @@ export class DynamoDbRefreshTokenRepository {
       }
       return Object.freeze({ outcome: 'rotated', familyId, version: expectedVersion + 1, successorTokenDigest, reconciled: true });
     }
-    const priorDigest = await this.documentClient.send(new GetCommand({ TableName: this.tableName, Key: currentKey, ConsistentRead: true }));
+    const priorDigest = await this.documentClient.send(new GetCommand({ TableName: this.tableName, Key: currentKey, ConsistentRead: true }));\n    if (priorDigest.Item?.entityType === 'refresh_digest') priorDigest.Item = hydrateMasRecordAttributes(clean(priorDigest.Item), { tenantId, subjectRef, familyId, tokenDigest: currentTokenDigest });
     if (priorDigest.Item?.entityType === 'refresh_digest' && priorDigest.Item.status === 'consumed') {
       return Object.freeze({ outcome: 'replay_detected', tenantId, subjectRef, familyId, detectedAt: rotatedAt });
     }
     const familyResponse = await this.documentClient.send(new GetCommand({ TableName: this.tableName, Key: fKey, ConsistentRead: true }));
-    const familyRecord = familyResponse.Item?.entityType === 'refresh_family' ? clean(familyResponse.Item) : null;
+    const familyRecord = familyResponse.Item?.entityType === 'refresh_family' ? hydrateMasRecordAttributes(clean(familyResponse.Item), { tenantId, subjectRef, familyId }) : null;
     if (!familyMatches(familyRecord, { tenantId, subjectRef, familyId })) return Object.freeze({ outcome: 'version_conflict', familyId });
     if (familyRecord.status !== 'active') return Object.freeze({ outcome: 'revoked', familyId });
     if (familyRecord.version !== expectedVersion) return Object.freeze({ outcome: 'version_conflict', familyId });
@@ -238,21 +238,21 @@ export class DynamoDbRefreshTokenRepository {
         {
           Put: {
             TableName: this.tableName,
-            Item: { ...successorKey, entityType: 'refresh_digest', tenantId, subjectRef, familyId, sessionId: familyRecord.sessionId, subjectEpoch: familyRecord.subjectEpoch, tokenDigest: successorTokenDigest, generation: expectedVersion, status: 'active', createdAt: rotatedAt, expiresAt: familyRecord.expiresAt },
+            Item: { ...successorKey, entityType: 'refresh_digest', ...compactMasRecordAttributes({ tenantId, subjectRef, familyId, sessionId: familyRecord.sessionId, subjectEpoch: familyRecord.subjectEpoch, tokenDigest: successorTokenDigest, generation: expectedVersion, status: 'active', createdAt: rotatedAt, expiresAt: familyRecord.expiresAt }, ['tenantId', 'subjectRef', 'familyId', 'sessionId', 'tokenDigest']) },
             ConditionExpression: 'attribute_not_exists(pk) AND attribute_not_exists(sk)',
           },
         },
         {
           Put: {
             TableName: this.tableName,
-            Item: { ...opKey, entityType: 'refresh_rotation', tenantId, subjectRef, familyId, idempotencyRef, predecessorDigestRef: currentTokenDigest, successorDigestRef: successorTokenDigest, expectedVersion, committedVersion: expectedVersion + 1, committedAt: rotatedAt },
+            Item: { ...opKey, entityType: 'refresh_rotation', ...compactMasRecordAttributes({ tenantId, subjectRef, familyId, idempotencyRef, predecessorDigestRef: currentTokenDigest, successorDigestRef: successorTokenDigest, expectedVersion, committedVersion: expectedVersion + 1, committedAt: rotatedAt }, ['tenantId', 'subjectRef', 'familyId', 'idempotencyRef', 'predecessorDigestRef', 'successorDigestRef']) },
             ConditionExpression: 'attribute_not_exists(pk) AND attribute_not_exists(sk)',
           },
         },
       ] }));
       return Object.freeze({ outcome: 'rotated', familyId, version: expectedVersion + 1, successorTokenDigest });
     } catch (error) {
-      const operation = await this.documentClient.send(new GetCommand({ TableName: this.tableName, Key: opKey, ConsistentRead: true })).catch(() => ({}));
+      const operation = await this.documentClient.send(new GetCommand({ TableName: this.tableName, Key: opKey, ConsistentRead: true })).catch(() => ({}));\n      if (operation.Item?.entityType === 'refresh_rotation') operation.Item = hydrateMasRecordAttributes(clean(operation.Item), { tenantId, subjectRef, familyId, idempotencyRef });
       if (operation.Item?.entityType === 'refresh_rotation' &&
           operation.Item.idempotencyRef === idempotencyRef &&
           operation.Item.predecessorDigestRef === currentTokenDigest &&
@@ -288,7 +288,7 @@ export class DynamoDbRefreshTokenRepository {
         }
         return Object.freeze({ outcome: 'rotated', familyId, version: expectedVersion + 1, successorTokenDigest, reconciled: true });
       }
-      const predecessor = await this.documentClient.send(new GetCommand({ TableName: this.tableName, Key: currentKey, ConsistentRead: true })).catch(() => ({}));
+      const predecessor = await this.documentClient.send(new GetCommand({ TableName: this.tableName, Key: currentKey, ConsistentRead: true })).catch(() => ({}));\n      if (predecessor.Item?.entityType === 'refresh_digest') predecessor.Item = hydrateMasRecordAttributes(clean(predecessor.Item), { tenantId, subjectRef, familyId, tokenDigest: currentTokenDigest });
       if (predecessor.Item?.entityType === 'refresh_digest' && predecessor.Item.status === 'consumed') {
         return Object.freeze({ outcome: 'replay_detected', tenantId, subjectRef, familyId, detectedAt: rotatedAt });
       }
