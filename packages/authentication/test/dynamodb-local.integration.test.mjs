@@ -223,6 +223,7 @@ test('DynamoDB Local qualifies reservation, atomic completion, lookup and creden
       familyRecord,
       initialDigestRecord: {
         ...refreshSubject, familyId: familyRecord.familyId,
+        sessionId: familyRecord.sessionId, subjectEpoch: familyRecord.subjectEpoch,
         tokenDigest: firstDigest, generation: 0, status: 'active',
         createdAt: at, expiresAt: familyRecord.expiresAt,
       },
