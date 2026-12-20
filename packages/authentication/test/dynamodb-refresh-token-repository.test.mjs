@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DynamoDbRefreshTokenRepository } from '../src/dynamodb-refresh-token-repository.mjs';\nimport { encodeDynamoDbKeyPart } from '../src/dynamodb-key-encoding.mjs';
+import { DynamoDbRefreshTokenRepository } from '../src/dynamodb-refresh-token-repository.mjs';
+import { encodeDynamoDbKeyPart } from '../src/dynamodb-key-encoding.mjs';
 
 const at = '2026-12-20T10:00:00.000Z';
 const later = '2027-01-01T00:00:00.000Z';
