@@ -16,7 +16,8 @@
     "./dii-mas-identity-registrar": "./src/dii-mas-identity-registrar.mjs",
     "./mas-dii-rfc9421-transport": "./src/mas-dii-rfc9421-transport.mjs",
     "./dynamodb-refresh-token-repository": "./src/dynamodb-refresh-token-repository.mjs",
-    "./dynamodb-capacity-estimator": "./src/dynamodb-capacity-estimator.mjs"
+    "./dynamodb-capacity-estimator": "./src/dynamodb-capacity-estimator.mjs",
+    "./cloudflare-d1-session-refresh-repository": "./src/cloudflare-d1-session-refresh-repository.mjs"
   },
   "scripts": {
     "test": "node --test"
