@@ -48,7 +48,9 @@ export class DynamoDbSessionEpochRepository {
       TableName: this.tableName, Key: epochKey(tenantId, subjectRef), ConsistentRead: true,
     }));
     if (!response.Item || response.Item.entityType !== 'subject_revocation_epoch') return null;
-    return validateSubjectRevocationEpoch(strip(response.Item));
+    const stored = strip(response.Item);
+    delete stored.lastRevocationReason;
+    return validateSubjectRevocationEpoch(stored);
   }
 
   async initializeSubjectEpoch({ tenantId, subjectRef, updatedAt }) {
