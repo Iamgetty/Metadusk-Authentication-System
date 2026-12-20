@@ -163,6 +163,7 @@ export class DynamoDbRefreshTokenRepository {
       const successorState = await this.documentClient.send(new GetCommand({
         TableName: this.tableName, Key: successorKey, ConsistentRead: true,
       }));
+      if (successorState.Item?.entityType === 'refresh_digest') successorState.Item = hydrateMasRecordAttributes(clean(successorState.Item), { tenantId, subjectRef, familyId, sessionId: storedFamily.sessionId, tokenDigest: successorTokenDigest });
       if (successorState.Item?.entityType !== 'refresh_digest' || successorState.Item.status !== 'active' ||
           successorState.Item.generation !== expectedVersion ||
           successorState.Item.subjectEpoch !== storedFamily.subjectEpoch ||
@@ -256,7 +257,7 @@ export class DynamoDbRefreshTokenRepository {
       return Object.freeze({ outcome: 'rotated', familyId, version: expectedVersion + 1, successorTokenDigest });
     } catch (error) {
       const operation = await this.documentClient.send(new GetCommand({ TableName: this.tableName, Key: opKey, ConsistentRead: true })).catch(() => ({}));
-      if (operation.Item?.entityType === 'refresh_rotation') operation.Item = hydrateMasRecordAttributes(clean(operation.Item), { tenantId, subjectRef, familyId, idempotencyRef });
+      if (operation.Item?.entityType === 'refresh_rotation') operation.Item = hydrateMasRecordAttributes(clean(operation.Item), { tenantId, subjectRef, familyId, idempotencyRef, predecessorDigestRef: currentTokenDigest, successorDigestRef: successorTokenDigest });
       if (operation.Item?.entityType === 'refresh_rotation' &&
           operation.Item.idempotencyRef === idempotencyRef &&
           operation.Item.predecessorDigestRef === currentTokenDigest &&
@@ -264,7 +265,7 @@ export class DynamoDbRefreshTokenRepository {
           operation.Item.expectedVersion === expectedVersion &&
           operation.Item.committedVersion === expectedVersion + 1) {
         const committedFamily = await this.documentClient.send(new GetCommand({ TableName: this.tableName, Key: fKey, ConsistentRead: true }));
-        const storedFamily = committedFamily.Item?.entityType === 'refresh_family' ? clean(committedFamily.Item) : null;
+        const storedFamily = committedFamily.Item?.entityType === 'refresh_family' ? hydrateMasRecordAttributes(clean(committedFamily.Item), { tenantId, subjectRef, familyId }) : null;
         if (!familyMatches(storedFamily, { tenantId, subjectRef, familyId }) || storedFamily.status !== 'active' || Date.parse(storedFamily.expiresAt) <= Date.parse(rotatedAt)) {
           return Object.freeze({ outcome: 'revoked', familyId });
         }
