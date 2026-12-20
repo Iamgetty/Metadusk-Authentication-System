@@ -36,7 +36,7 @@ test('successful password factor creates an epoch-bound session and stores only 
 test('does not create a session when password factor is denied or step-up is required',async()=>{
  const service=new AuthenticationSessionService({
   passwordAuthenticationService:{authenticate:async()=>({outcome:'denied'})},
-  sessionRepository:{},refreshTokenRepository:{},tokenIssuer:{},sessionPolicy:{},
+  sessionRepository:{findSubjectEpoch:async()=>null,initializeSubjectEpoch:async()=>({epoch:0}),createSession:async()=>{},revokeSession:async()=>{},revokeSubjectSessions:async()=>{}},refreshTokenRepository:{createTokenFamily:async()=>{}},tokenIssuer:{issueSessionTokens:async()=>({})},sessionPolicy:{createWindow:()=>({sessionExpiresAt,refreshFamilyExpiresAt:refreshExpiry})},
  });
  assert.deepEqual(await service.authenticate({context:{},password:'bad'}),{outcome:'denied'});
 });
