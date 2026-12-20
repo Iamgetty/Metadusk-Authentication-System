@@ -342,3 +342,64 @@ export const AUTH_STATE_ENUMS = Object.freeze({
   sessionStatuses: Object.freeze([...SESSION_STATUSES]),
   refreshStatuses: Object.freeze([...REFRESH_STATUSES]),
 });
+
+
+/**
+ * Candidate refresh-family record for the MAS DynamoDB adapter prototype.
+ * Lifetimes and replay policy remain owned by the approved token contract.
+ */
+export function validateRefreshTokenFamilyRecord(record) {
+  object(record, 'Refresh-token family record');
+  exactKeys(record, [
+    'familyId', 'tenantId', 'subjectRef', 'sessionId', 'status',
+    'generation', 'version', 'createdAt', 'expiresAt',
+  ], 'Refresh-token family record');
+  id(record.familyId, 'familyId');
+  id(record.tenantId, 'tenantId');
+  id(record.subjectRef, 'subjectRef');
+  id(record.sessionId, 'sessionId');
+  if (record.status !== 'active') throw new TypeError('New refresh-token families must begin active.');
+  if (!Number.isSafeInteger(record.generation) || record.generation < 0) {
+    throw new TypeError('generation must be a non-negative safe integer.');
+  }
+  version(record.version, 'version');
+  timestamp(record.createdAt, 'createdAt');
+  timestamp(record.expiresAt, 'expiresAt');
+  if (Date.parse(record.expiresAt) <= Date.parse(record.createdAt)) {
+    throw new RangeError('Refresh-token family expiry must be later than creation.');
+  }
+  return Object.freeze({ ...record });
+}
+
+/**
+ * Stores only a versioned keyed digest reference. This validator deliberately
+ * does not select the digest-key custody or rotation mechanism.
+ */
+export function validateRefreshTokenDigestRecord(record) {
+  object(record, 'Refresh-token digest record');
+  exactKeys(record, [
+    'tokenDigest', 'tenantId', 'subjectRef', 'familyId', 'sessionId',
+    'generation', 'status', 'version', 'createdAt', 'expiresAt',
+  ], 'Refresh-token digest record');
+  id(record.tokenDigest, 'tokenDigest');
+  if (!/^hmac-sha256:v[1-9][0-9]*:[A-Za-z0-9_-]{16,}$/.test(record.tokenDigest)) {
+    throw new TypeError('Refresh-token digest must use the versioned keyed-digest representation.');
+  }
+  id(record.tenantId, 'tenantId');
+  id(record.subjectRef, 'subjectRef');
+  id(record.familyId, 'familyId');
+  id(record.sessionId, 'sessionId');
+  if (!['active', 'rotated', 'revoked', 'reused'].includes(record.status)) {
+    throw new TypeError('Unsupported refresh-token digest status.');
+  }
+  if (!Number.isSafeInteger(record.generation) || record.generation < 0) {
+    throw new TypeError('generation must be a non-negative safe integer.');
+  }
+  version(record.version, 'version');
+  timestamp(record.createdAt, 'createdAt');
+  timestamp(record.expiresAt, 'expiresAt');
+  if (Date.parse(record.expiresAt) <= Date.parse(record.createdAt)) {
+    throw new RangeError('Refresh-token digest expiry must be later than creation.');
+  }
+  return Object.freeze({ ...record });
+}
