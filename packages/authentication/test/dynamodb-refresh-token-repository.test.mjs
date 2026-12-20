@@ -17,11 +17,12 @@ function familyRecord() {
 
 test('family creation atomically checks epoch and session and creates family plus initial digest', async () => {
   let captured;
+  let preflightReads = 0;
   const repository = new DynamoDbRefreshTokenRepository({
     tableName: 'mas-test',
     documentClient: { send: async command => {
       if (command.constructor.name === 'GetCommand') {
-        if (command.input.Key.sk === 'REVOCATION_EPOCH') return { Item: { entityType: 'subject_revocation_epoch', epoch: 4 } };
+        if (preflightReads++ === 0) return { Item: { entityType: 'subject_revocation_epoch', epoch: 4 } };
         return { Item: { entityType: 'session', status: 'active', subjectEpoch: 4, expiresAt: later } };
       }
       captured = command; return {};
