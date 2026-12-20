@@ -37,8 +37,10 @@ export function validateSubjectRevocationEpoch(value) {
 /** New sessions bind the epoch read in the same transaction as creation. */
 export function validateSessionEpochBinding(value) {
   record(value, 'Session epoch binding');
-  exact(value, ['tenantId', 'subjectRef', 'sessionId', 'subjectEpoch', 'createdAt', 'expiresAt'], 'Session epoch binding');
-  for (const field of ['tenantId', 'subjectRef', 'sessionId']) identifier(value[field], field);
+  exact(value, ['tenantId', 'subjectRef', 'sessionId', 'clientId', 'status', 'version', 'subjectEpoch', 'createdAt', 'expiresAt'], 'Session epoch binding');
+  for (const field of ['tenantId', 'subjectRef', 'sessionId', 'clientId']) identifier(value[field], field);
+  if (value.status !== 'active') throw new TypeError('New sessions must begin active.');
+  if (!Number.isSafeInteger(value.version) || value.version < 1) throw new TypeError('Session version must be a positive safe integer.');
   if (!Number.isSafeInteger(value.subjectEpoch) || value.subjectEpoch < 0) throw new TypeError('subjectEpoch must be a non-negative safe integer.');
   utc(value.createdAt, 'createdAt');
   utc(value.expiresAt, 'expiresAt');
