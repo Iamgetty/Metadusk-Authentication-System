@@ -35,3 +35,31 @@ npm test
 ```
 
 The upstream library is pinned to `@misskey-dev/node-http-message-signatures@1.1.3`; its three runtime dependencies are pinned with root npm overrides. This is a candidate for isolated testing only. It has not been represented as independently audited or production-approved.
+
+
+## Production MAS request-signing key provider
+
+`createMasDiiKmsRequestSigner({ env })` provides an Ed25519 signer backed by
+AWS KMS for MAS-to-DII RFC 9421 request signatures. The MAS private key remains
+inside KMS; the provider exports only the public DER key.
+
+Required environment:
+
+- `AWS_REGION=eu-north-1`
+- `MAS_DII_REQUEST_SIGNING_KMS_KEY_ID=alias/metadusk-mas-dii-auth-request-active`
+
+The default client obtains temporary credentials from EC2 IMDSv2 only. It
+rejects long-lived static credentials and does not fall back to anonymous or
+process-local private keys. The runtime role must have the dedicated
+`MetaduskMASDiiAuthorizationRequestSigning` policy attached before use.
+
+The signer accepts the exact RFC 9421 signing-string bytes, calls KMS with
+`ED25519_SHA_512` and `MessageType=RAW`, checks the 64-byte result, and
+independently verifies the signature against the KMS public key before
+returning it. It never creates or rotates keys. Key rotation requires a
+separately provisioned next key and verifier overlap procedure.
+
+This provider is not a MAS runtime, HTTP transport, mTLS certificate, or
+production activation. It must be composed by a production MAS service after
+its workload role, certificates, DII authority, peer identity and tenant
+binding are provisioned.
