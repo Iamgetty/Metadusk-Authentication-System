@@ -5,7 +5,8 @@ import { createMasDiiKmsRequestSigner } from '../src/aws-kms-request-signer.mjs'
 
 test('MAS DII request signer uses KMS Ed25519 and verifies each returned signature', async () => {
   const keys = generateKeyPairSync('ed25519');
-  const keyId = 'alias/metadusk-mas-dii-auth-request-active';
+  const kmsKeyId = 'alias/metadusk-mas-dii-auth-request-active';
+  const keyId = 'mas-dii-request-ed25519-v1';
   const calls = [];
   const client = {
     async send({ operation, input }) {
@@ -29,7 +30,7 @@ test('MAS DII request signer uses KMS Ed25519 and verifies each returned signatu
     },
   };
   const signer = await createMasDiiKmsRequestSigner({
-    env: { AWS_REGION: 'eu-north-1', MAS_DII_REQUEST_SIGNING_KMS_KEY_ID: keyId },
+    env: { AWS_REGION: 'eu-north-1', MAS_DII_REQUEST_SIGNING_KMS_KEY_ID: kmsKeyId, MAS_DII_REQUEST_SIGNING_KEY_ID: keyId },
     client,
   });
   const input = new TextEncoder().encode('MAS RFC 9421 request signing string');
