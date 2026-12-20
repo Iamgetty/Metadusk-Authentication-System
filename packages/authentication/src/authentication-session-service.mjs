@@ -93,6 +93,62 @@ export class AuthenticationSessionService {
   }
  }
 
+
+ async refresh({refreshToken,idempotencyRef}) {
+  required(refreshToken,'refreshToken',16384);
+  required(idempotencyRef,'idempotencyRef',256);
+  for(const [name,fn] of Object.entries({
+   verifyRefreshToken:this.tokenIssuer.verifyRefreshToken,
+   issueRefreshSuccessor:this.tokenIssuer.issueRefreshSuccessor,
+   issueAccessToken:this.tokenIssuer.issueAccessToken,
+   findTokenFamily:this.refreshTokenRepository.findTokenFamily,
+   rotateToken:this.refreshTokenRepository.rotateToken,
+  })) if(typeof fn!=='function') throw new TypeError('MAS refresh dependency is unavailable: '+name);
+  const claims=await this.tokenIssuer.verifyRefreshToken(refreshToken);
+  exact(claims,['tenantId','subjectRef','clientId','sessionId','familyId','subjectEpoch','generation','tokenDigest'],'verified refresh-token claims');
+  for(const k of ['tenantId','subjectRef','clientId','sessionId','familyId']) required(claims[k],k);
+  digest(claims.tokenDigest);
+  if(!Number.isSafeInteger(claims.subjectEpoch)||claims.subjectEpoch<0||!Number.isSafeInteger(claims.generation)||claims.generation<0)
+   throw new TypeError('Verified refresh-token epoch or generation is invalid.');
+  const family=await this.refreshTokenRepository.findTokenFamily({
+   tenantId:claims.tenantId,subjectRef:claims.subjectRef,familyId:claims.familyId,
+  });
+  if(!family||family.sessionId!==claims.sessionId||family.subjectEpoch!==claims.subjectEpoch||
+     family.tenantId!==claims.tenantId||family.subjectRef!==claims.subjectRef||
+     claims.generation>family.generation) return Object.freeze({outcome:'revoked'});
+  const session=await this.sessionRepository.findSession({
+   tenantId:claims.tenantId,subjectRef:claims.subjectRef,sessionId:claims.sessionId,
+  });
+  if(!session||session.clientId!==claims.clientId||session.subjectEpoch!==claims.subjectEpoch)
+   return Object.freeze({outcome:'revoked'});
+  const rotatedAt=this.clock().toISOString(),expectedVersion=claims.generation+1;
+  const successor=await this.tokenIssuer.issueRefreshSuccessor(Object.freeze({
+   tenantId:claims.tenantId,subjectRef:claims.subjectRef,clientId:claims.clientId,
+   sessionId:claims.sessionId,familyId:claims.familyId,subjectEpoch:claims.subjectEpoch,
+   generation:expectedVersion,idempotencyRef,issuedAt:rotatedAt,expiresAt:family.expiresAt,
+  }));
+  exact(successor,['refreshToken','refreshTokenDigest'],'refresh successor');
+  required(successor.refreshToken,'successor refreshToken',16384);
+  digest(successor.refreshTokenDigest);
+  const rotation=await this.refreshTokenRepository.rotateToken({
+   tenantId:claims.tenantId,subjectRef:claims.subjectRef,familyId:claims.familyId,
+   currentTokenDigest:claims.tokenDigest,successorTokenDigest:successor.refreshTokenDigest,
+   expectedVersion,rotatedAt,idempotencyRef,
+  });
+  if(rotation.outcome!=='rotated') return rotation;
+  const accessToken=await this.tokenIssuer.issueAccessToken(Object.freeze({
+   tenantId:claims.tenantId,subjectRef:claims.subjectRef,clientId:claims.clientId,
+   sessionId:claims.sessionId,subjectEpoch:claims.subjectEpoch,issuedAt:rotatedAt,
+   sessionExpiresAt:session.expiresAt,
+  }));
+  required(accessToken,'accessToken',16384);
+  return Object.freeze({
+   outcome:'rotated',tenantId:claims.tenantId,subjectRef:claims.subjectRef,
+   clientId:claims.clientId,sessionId:claims.sessionId,accessToken,
+   refreshToken:successor.refreshToken,issuedAt:rotatedAt,expiresAt:session.expiresAt,
+   reconciled:rotation.reconciled===true,
+  });
+ }
  async revokeSession(input) { return this.sessionRepository.revokeSession(input); }
  async revokeSubjectSessions(input) { return this.sessionRepository.revokeSubjectSessions(input); }
 }
