@@ -46,14 +46,15 @@ inside KMS; the provider exports only the public DER key.
 Required environment:
 
 - `AWS_REGION=eu-north-1`
-- `MAS_DII_REQUEST_SIGNING_KMS_KEY_ID=alias/metadusk-mas-dii-auth-request-active`
+- `MAS_DII_REQUEST_SIGNING_KMS_KEY_ID=alias/metadusk-mas-dii-auth-request-active` (AWS KMS key selector)
+- `MAS_DII_REQUEST_SIGNING_KEY_ID=mas-dii-request-ed25519-v1` (stable RFC 9421 key identifier)
 
 The default client obtains temporary credentials from EC2 IMDSv2 only. It
 rejects long-lived static credentials and does not fall back to anonymous or
 process-local private keys. The runtime role must have the dedicated
 `MetaduskMASDiiAuthorizationRequestSigning` policy attached before use.
 
-The signer accepts the exact RFC 9421 signing-string bytes, calls KMS with
+The stable RFC 9421 key identifier is deliberately separate from the KMS alias so key rotation can publish a new immutable key ID while retaining a controlled KMS alias lifecycle. The signer accepts the exact RFC 9421 signing-string bytes, calls KMS with
 `ED25519_SHA_512` and `MessageType=RAW`, checks the 64-byte result, and
 independently verifies the signature against the KMS public key before
 returning it. It never creates or rotates keys. Key rotation requires a
