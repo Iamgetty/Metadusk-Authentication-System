@@ -1,0 +1,149 @@
+import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
+import {
+  DynamoDBDocumentClient, GetCommand, PutCommand, TransactWriteCommand, UpdateCommand,
+} from '@aws-sdk/lib-dynamodb';
+import {
+  validateSubjectRevocationEpoch,
+  validateSessionEpochBinding,
+  validateSubjectEpochIncrement,
+} from '@metadusk/mas-auth-state/session-epoch-policy';
+
+function required(value, field) {
+  if (typeof value !== 'string' || value.length === 0 || value.trim() !== value) throw new TypeError(field + ' is invalid.');
+}
+function encoded(value) { return Buffer.from(value, 'utf8').toString('base64url'); }
+function subjectPartition(tenantId, subjectRef) {
+  return 'TENANT#' + encoded(tenantId) + '#SUBJECT#' + encoded(subjectRef);
+}
+function epochKey(tenantId, subjectRef) {
+  return { pk: subjectPartition(tenantId, subjectRef), sk: 'REVOCATION_EPOCH' };
+}
+function sessionKey(tenantId, subjectRef, sessionId) {
+  return { pk: subjectPartition(tenantId, subjectRef), sk: 'SESSION#' + encoded(sessionId) };
+}
+function strip(item) {
+  const { pk: _pk, sk: _sk, entityType: _entityType, ...record } = item;
+  return record;
+}
+function conditional(error) {
+  return error?.name === 'ConditionalCheckFailedException' || error?.name === 'TransactionCanceledException';
+}
+
+/**
+ * Durable subject-epoch/session adapter. It uses the existing MAS table only;
+ * it never provisions resources or changes table capacity/billing.
+ */
+export class DynamoDbSessionEpochRepository {
+  constructor({ documentClient, tableName }) {
+    if (!documentClient || typeof documentClient.send !== 'function') throw new TypeError('A DynamoDB document client is required.');
+    required(tableName, 'tableName');
+    this.documentClient = documentClient;
+    this.tableName = tableName;
+  }
+
+  async findSubjectEpoch({ tenantId, subjectRef }) {
+    required(tenantId, 'tenantId');
+    required(subjectRef, 'subjectRef');
+    const response = await this.documentClient.send(new GetCommand({
+      TableName: this.tableName, Key: epochKey(tenantId, subjectRef), ConsistentRead: true,
+    }));
+    if (!response.Item || response.Item.entityType !== 'subject_revocation_epoch') return null;
+    return validateSubjectRevocationEpoch(strip(response.Item));
+  }
+
+  async initializeSubjectEpoch({ tenantId, subjectRef, updatedAt }) {
+    const value = validateSubjectRevocationEpoch({ tenantId, subjectRef, epoch: 0, updatedAt });
+    try {
+      await this.documentClient.send(new PutCommand({
+        TableName: this.tableName,
+        Item: { ...epochKey(tenantId, subjectRef), entityType: 'subject_revocation_epoch', ...value },
+        ConditionExpression: 'attribute_not_exists(pk) AND attribute_not_exists(sk)',
+      }));
+      return value;
+    } catch (error) {
+      if (!conditional(error)) throw new Error('MAS subject epoch initialization unavailable.');
+      const existing = await this.findSubjectEpoch({ tenantId, subjectRef });
+      if (existing) return existing;
+      throw new Error('MAS subject epoch initialization conflict could not be reconciled.');
+    }
+  }
+
+  async createSession(input) {
+    const session = validateSessionEpochBinding(input);
+    const key = sessionKey(session.tenantId, session.subjectRef, session.sessionId);
+    try {
+      await this.documentClient.send(new TransactWriteCommand({
+        TransactItems: [
+          {
+            ConditionCheck: {
+              TableName: this.tableName,
+              Key: epochKey(session.tenantId, session.subjectRef),
+              ConditionExpression: '#entityType = :epochType AND #epoch = :expectedEpoch',
+              ExpressionAttributeNames: { '#entityType': 'entityType', '#epoch': 'epoch' },
+              ExpressionAttributeValues: { ':epochType': 'subject_revocation_epoch', ':expectedEpoch': session.subjectEpoch },
+            },
+          },
+          {
+            Put: {
+              TableName: this.tableName,
+              Item: { ...key, entityType: 'session', ...session },
+              ConditionExpression: 'attribute_not_exists(pk) AND attribute_not_exists(sk)',
+            },
+          },
+        ],
+      }));
+      return session;
+    } catch (error) {
+      if (conditional(error)) throw new Error('MAS session creation rejected: epoch changed or session already exists.');
+      throw new Error('MAS session creation unavailable.');
+    }
+  }
+
+  async findSession({ tenantId, subjectRef, sessionId }) {
+    for (const [field, value] of Object.entries({ tenantId, subjectRef, sessionId })) required(value, field);
+    const response = await this.documentClient.send(new GetCommand({
+      TableName: this.tableName, Key: sessionKey(tenantId, subjectRef, sessionId), ConsistentRead: true,
+    }));
+    if (!response.Item || response.Item.entityType !== 'session') return null;
+    const session = validateSessionEpochBinding(strip(response.Item));
+    const epoch = await this.findSubjectEpoch({ tenantId, subjectRef });
+    if (!epoch || epoch.epoch !== session.subjectEpoch) return null;
+    return session;
+  }
+
+  async revokeSubjectSessions(input) {
+    const change = validateSubjectEpochIncrement(input);
+    try {
+      const response = await this.documentClient.send(new UpdateCommand({
+        TableName: this.tableName,
+        Key: epochKey(change.tenantId, change.subjectRef),
+        UpdateExpression: 'SET #epoch = :nextEpoch, #updatedAt = :revokedAt, #lastReason = :reasonCode',
+        ConditionExpression: '#entityType = :epochType AND #epoch = :expectedEpoch',
+        ExpressionAttributeNames: {
+          '#entityType': 'entityType', '#epoch': 'epoch',
+          '#updatedAt': 'updatedAt', '#lastReason': 'lastRevocationReason',
+        },
+        ExpressionAttributeValues: {
+          ':epochType': 'subject_revocation_epoch',
+          ':expectedEpoch': change.expectedEpoch,
+          ':nextEpoch': change.nextEpoch,
+          ':revokedAt': change.revokedAt,
+          ':reasonCode': change.reasonCode,
+        },
+        ReturnValues: 'ALL_NEW',
+      }));
+      return validateSubjectRevocationEpoch(strip(response.Attributes));
+    } catch (error) {
+      if (conditional(error)) throw new Error('MAS subject epoch version conflict.');
+      throw new Error('MAS subject-wide revocation unavailable.');
+    }
+  }
+}
+
+export function createDynamoDbSessionEpochRepository({ tableName, clientConfig = {} }) {
+  const lowLevelClient = new DynamoDBClient(clientConfig);
+  const documentClient = DynamoDBDocumentClient.from(lowLevelClient, {
+    marshallOptions: { removeUndefinedValues: true },
+  });
+  return new DynamoDbSessionEpochRepository({ documentClient, tableName });
+}
