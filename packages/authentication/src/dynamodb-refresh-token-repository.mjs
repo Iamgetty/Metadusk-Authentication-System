@@ -145,7 +145,7 @@ export class DynamoDbRefreshTokenRepository {
     const successorKey = digestKey(tenantId, subjectRef, familyId, successorTokenDigest);
     const opKey = operationKey(tenantId, subjectRef, familyId, idempotencyRef);
     const priorOperation = await this.documentClient.send(new GetCommand({ TableName: this.tableName, Key: opKey, ConsistentRead: true }));
-    if (priorOperation.Item?.entityType === 'refresh_rotation') priorOperation.Item = hydrateMasRecordAttributes(clean(priorOperation.Item), { tenantId, subjectRef, familyId, idempotencyRef, predecessorDigestRef: currentTokenDigest, successorDigestRef: successorTokenDigest });
+    if (priorOperation.Item?.entityType === 'refresh_rotation') priorOperation.Item = { entityType: 'refresh_rotation', ...hydrateMasRecordAttributes(clean(priorOperation.Item), { tenantId, subjectRef, familyId, idempotencyRef, predecessorDigestRef: currentTokenDigest, successorDigestRef: successorTokenDigest }) };
     if (priorOperation.Item?.entityType === 'refresh_rotation' &&
         priorOperation.Item.idempotencyRef === idempotencyRef &&
         priorOperation.Item.predecessorDigestRef === currentTokenDigest &&
@@ -163,7 +163,7 @@ export class DynamoDbRefreshTokenRepository {
       const successorState = await this.documentClient.send(new GetCommand({
         TableName: this.tableName, Key: successorKey, ConsistentRead: true,
       }));
-      if (successorState.Item?.entityType === 'refresh_digest') successorState.Item = hydrateMasRecordAttributes(clean(successorState.Item), { tenantId, subjectRef, familyId, sessionId: storedFamily.sessionId, tokenDigest: successorTokenDigest });
+      if (successorState.Item?.entityType === 'refresh_digest') successorState.Item = { entityType: 'refresh_digest', ...hydrateMasRecordAttributes(clean(successorState.Item), { tenantId, subjectRef, familyId, sessionId: storedFamily.sessionId, tokenDigest: successorTokenDigest }) };
       if (successorState.Item?.entityType !== 'refresh_digest' || successorState.Item.status !== 'active' ||
           successorState.Item.generation !== expectedVersion ||
           successorState.Item.subjectEpoch !== storedFamily.subjectEpoch ||
@@ -183,7 +183,7 @@ export class DynamoDbRefreshTokenRepository {
       return Object.freeze({ outcome: 'rotated', familyId, version: expectedVersion + 1, successorTokenDigest, reconciled: true });
     }
     const priorDigest = await this.documentClient.send(new GetCommand({ TableName: this.tableName, Key: currentKey, ConsistentRead: true }));
-    if (priorDigest.Item?.entityType === 'refresh_digest') priorDigest.Item = hydrateMasRecordAttributes(clean(priorDigest.Item), { tenantId, subjectRef, familyId, tokenDigest: currentTokenDigest });
+    if (priorDigest.Item?.entityType === 'refresh_digest') priorDigest.Item = { entityType: 'refresh_digest', ...hydrateMasRecordAttributes(clean(priorDigest.Item), { tenantId, subjectRef, familyId, tokenDigest: currentTokenDigest }) };
     if (priorDigest.Item?.entityType === 'refresh_digest' && priorDigest.Item.status === 'consumed') {
       return Object.freeze({ outcome: 'replay_detected', tenantId, subjectRef, familyId, detectedAt: rotatedAt });
     }
@@ -257,7 +257,7 @@ export class DynamoDbRefreshTokenRepository {
       return Object.freeze({ outcome: 'rotated', familyId, version: expectedVersion + 1, successorTokenDigest });
     } catch (error) {
       const operation = await this.documentClient.send(new GetCommand({ TableName: this.tableName, Key: opKey, ConsistentRead: true })).catch(() => ({}));
-      if (operation.Item?.entityType === 'refresh_rotation') operation.Item = hydrateMasRecordAttributes(clean(operation.Item), { tenantId, subjectRef, familyId, idempotencyRef, predecessorDigestRef: currentTokenDigest, successorDigestRef: successorTokenDigest });
+      if (operation.Item?.entityType === 'refresh_rotation') operation.Item = { entityType: 'refresh_rotation', ...hydrateMasRecordAttributes(clean(operation.Item), { tenantId, subjectRef, familyId, idempotencyRef, predecessorDigestRef: currentTokenDigest, successorDigestRef: successorTokenDigest }) };
       if (operation.Item?.entityType === 'refresh_rotation' &&
           operation.Item.idempotencyRef === idempotencyRef &&
           operation.Item.predecessorDigestRef === currentTokenDigest &&
@@ -295,7 +295,7 @@ export class DynamoDbRefreshTokenRepository {
         return Object.freeze({ outcome: 'rotated', familyId, version: expectedVersion + 1, successorTokenDigest, reconciled: true });
       }
       const predecessor = await this.documentClient.send(new GetCommand({ TableName: this.tableName, Key: currentKey, ConsistentRead: true })).catch(() => ({}));
-      if (predecessor.Item?.entityType === 'refresh_digest') predecessor.Item = hydrateMasRecordAttributes(clean(predecessor.Item), { tenantId, subjectRef, familyId, tokenDigest: currentTokenDigest });
+      if (predecessor.Item?.entityType === 'refresh_digest') predecessor.Item = { entityType: 'refresh_digest', ...hydrateMasRecordAttributes(clean(predecessor.Item), { tenantId, subjectRef, familyId, tokenDigest: currentTokenDigest }) };
       if (predecessor.Item?.entityType === 'refresh_digest' && predecessor.Item.status === 'consumed') {
         return Object.freeze({ outcome: 'replay_detected', tenantId, subjectRef, familyId, detectedAt: rotatedAt });
       }
