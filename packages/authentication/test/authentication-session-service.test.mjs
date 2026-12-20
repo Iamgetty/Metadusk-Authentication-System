@@ -11,7 +11,8 @@ function setup({issue=async()=>({accessToken:'access-opaque',refreshToken:'refre
   sessionRepository:{
    findSubjectEpoch:async()=>({tenantId:'t',subjectRef:'s',epoch:3,updatedAt:now}),
    initializeSubjectEpoch:async()=>({tenantId:'t',subjectRef:'s',epoch:0,updatedAt:now}),
-   createSession:async s=>{calls.push({type:'session',value:s});return s;},\n   findSession:async()=>({tenantId:'t',subjectRef:'s',sessionId:'session-a',clientId:'c',status:'active',version:1,subjectEpoch:3,createdAt:now,expiresAt:sessionExpiry}),
+   createSession:async s=>{calls.push({type:'session',value:s});return s;},
+   findSession:async()=>({tenantId:'t',subjectRef:'s',sessionId:'session-a',clientId:'c',status:'active',version:1,subjectEpoch:3,createdAt:now,expiresAt:sessionExpiry}),
    revokeSession:async s=>{calls.push({type:'revoke',value:s});return revoke(s);},
   },
   refreshTokenRepository:{createTokenFamily:async v=>{calls.push({type:'family',value:v});return family(v);}},
