@@ -40,6 +40,11 @@ function clean(item) {
 function conditional(error) {
   return error?.name === 'ConditionalCheckFailedException' || error?.name === 'TransactionCanceledException';
 }
+function familyMatches(record, expected) {
+  return record?.tenantId === expected.tenantId &&
+    record?.subjectRef === expected.subjectRef &&
+    record?.familyId === expected.familyId;
+}
 function family(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new TypeError('familyRecord must be an object.');
   const keys = ['familyId', 'tenantId', 'subjectRef', 'sessionId', 'subjectEpoch', 'status', 'version', 'generation', 'createdAt', 'expiresAt'];
@@ -147,7 +152,7 @@ export class DynamoDbRefreshTokenRepository {
         priorOperation.Item.committedVersion === expectedVersion + 1) {
       const committedFamily = await this.documentClient.send(new GetCommand({ TableName: this.tableName, Key: fKey, ConsistentRead: true }));
       const storedFamily = committedFamily.Item?.entityType === 'refresh_family' ? clean(committedFamily.Item) : null;
-      if (!storedFamily || storedFamily.status !== 'active' || Date.parse(storedFamily.expiresAt) <= Date.parse(rotatedAt)) {
+      if (!familyMatches(storedFamily, { tenantId, subjectRef, familyId }) || storedFamily.status !== 'active' || Date.parse(storedFamily.expiresAt) <= Date.parse(rotatedAt)) {
         return Object.freeze({ outcome: 'revoked', familyId });
       }
       if (storedFamily.version !== expectedVersion + 1 || storedFamily.generation !== expectedVersion) {
@@ -180,7 +185,7 @@ export class DynamoDbRefreshTokenRepository {
     }
     const familyResponse = await this.documentClient.send(new GetCommand({ TableName: this.tableName, Key: fKey, ConsistentRead: true }));
     const familyRecord = familyResponse.Item?.entityType === 'refresh_family' ? clean(familyResponse.Item) : null;
-    if (!familyRecord) return Object.freeze({ outcome: 'version_conflict', familyId });
+    if (!familyMatches(familyRecord, { tenantId, subjectRef, familyId })) return Object.freeze({ outcome: 'version_conflict', familyId });
     if (familyRecord.status !== 'active') return Object.freeze({ outcome: 'revoked', familyId });
     if (familyRecord.version !== expectedVersion) return Object.freeze({ outcome: 'version_conflict', familyId });
     if (Date.parse(familyRecord.expiresAt) <= Date.parse(rotatedAt)) return Object.freeze({ outcome: 'expired', familyId });
@@ -256,7 +261,7 @@ export class DynamoDbRefreshTokenRepository {
           operation.Item.committedVersion === expectedVersion + 1) {
         const committedFamily = await this.documentClient.send(new GetCommand({ TableName: this.tableName, Key: fKey, ConsistentRead: true }));
         const storedFamily = committedFamily.Item?.entityType === 'refresh_family' ? clean(committedFamily.Item) : null;
-        if (!storedFamily || storedFamily.status !== 'active' || Date.parse(storedFamily.expiresAt) <= Date.parse(rotatedAt)) {
+        if (!familyMatches(storedFamily, { tenantId, subjectRef, familyId }) || storedFamily.status !== 'active' || Date.parse(storedFamily.expiresAt) <= Date.parse(rotatedAt)) {
           return Object.freeze({ outcome: 'revoked', familyId });
         }
         if (storedFamily.version !== expectedVersion + 1 || storedFamily.generation !== expectedVersion) {
@@ -322,6 +327,7 @@ export class DynamoDbRefreshTokenRepository {
     }));
     if (response.Item?.entityType !== 'refresh_family') return null;
     const result = clean(response.Item);
+    if (!familyMatches(result, { tenantId, subjectRef, familyId })) return null;
     if (result.status !== 'active' || Date.parse(result.expiresAt) <= Date.now()) return null;
     const [epochResponse, sessionResponse] = await Promise.all([
       this.documentClient.send(new GetCommand({ TableName: this.tableName, Key: epochKey(tenantId, subjectRef), ConsistentRead: true })),
