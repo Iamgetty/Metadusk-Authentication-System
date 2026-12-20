@@ -441,10 +441,9 @@ export async function createMasDiiAuthorizationHttpClient({
       String(headers.host ?? '').toLowerCase() === expectedAuthority &&
       request?.method === 'POST' && request?.path === expectedPath;
   }
-  function resolveTrustedKey({ algorithm, peerIdentity, tenantContext: context }) {
-    if (closed || String(algorithm).toLowerCase() !== 'ed25519' ||
-        peerIdentity?.id !== diiPeerId || context?.tenantId !== tenantId) return null;
-    return diiPublicKey;
+  function resolveTrustedKey() {
+    // Peer, tenant, authority, algorithm and immutable key ID are checked before this resolver runs.
+    return closed ? null : diiPublicKey;
   }
   function verifySignature({ signature, signingString, algorithm, peerIdentity, tenantContext: context }) {
     if (closed || String(algorithm).toLowerCase() !== 'ed25519' ||
