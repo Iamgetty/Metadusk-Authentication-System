@@ -1,0 +1,74 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { DynamoDbSessionEpochRepository } from '../src/dynamodb-session-epoch-repository.mjs';
+
+const now = '2026-12-20T10:00:00.000Z';
+const later = '2026-12-20T11:00:00.000Z';
+
+test('session creation transaction is conditional on the exact current subject epoch', async () => {
+  let captured;
+  const repository = new DynamoDbSessionEpochRepository({
+    tableName: 'mas-local-test',
+    documentClient: { send: async command => { captured = command; return {}; } },
+  });
+  const session = {
+    tenantId: 'tenant-a', subjectRef: 'subject-a', sessionId: 'session-a',
+    subjectEpoch: 7, createdAt: now, expiresAt: later,
+  };
+  assert.deepEqual(await repository.createSession(session), session);
+  assert.equal(captured.constructor.name, 'TransactWriteCommand');
+  assert.equal(captured.input.TransactItems.length, 2);
+  assert.match(captured.input.TransactItems[0].ConditionCheck.ConditionExpression, /#epoch = :expectedEpoch/);
+  assert.equal(captured.input.TransactItems[0].ExpressionAttributeValues[':expectedEpoch'], 7);
+  assert.match(captured.input.TransactItems[1].Put.ConditionExpression, /attribute_not_exists/);
+});
+
+test('epoch initialization is conditional and reconciles concurrent initialization', async () => {
+  let calls = 0;
+  const repository = new DynamoDbSessionEpochRepository({
+    tableName: 'mas-local-test',
+    documentClient: { send: async command => {
+      calls += 1;
+      if (calls === 1) {
+        const error = new Error('conditional'); error.name = 'ConditionalCheckFailedException'; throw error;
+      }
+      assert.equal(command.constructor.name, 'GetCommand');
+      return { Item: { pk: 'p', sk: 's', entityType: 'subject_revocation_epoch', tenantId: 'tenant-a', subjectRef: 'subject-a', epoch: 3, updatedAt: now } };
+    } },
+  });
+  const result = await repository.initializeSubjectEpoch({ tenantId: 'tenant-a', subjectRef: 'subject-a', updatedAt: now });
+  assert.equal(result.epoch, 3);
+  assert.equal(calls, 2);
+});
+
+test('subject revocation compare-and-sets and increments the epoch', async () => {
+  let captured;
+  const repository = new DynamoDbSessionEpochRepository({
+    tableName: 'mas-local-test',
+    documentClient: { send: async command => {
+      captured = command;
+      return { Attributes: { pk: 'p', sk: 's', entityType: 'subject_revocation_epoch', tenantId: 'tenant-a', subjectRef: 'subject-a', epoch: 8, updatedAt: later } };
+    } },
+  });
+  const result = await repository.revokeSubjectSessions({
+    tenantId: 'tenant-a', subjectRef: 'subject-a', expectedEpoch: 7,
+    revokedAt: later, reasonCode: 'security_event',
+  });
+  assert.equal(result.epoch, 8);
+  assert.equal(captured.constructor.name, 'UpdateCommand');
+  assert.match(captured.input.ConditionExpression, /#epoch = :expectedEpoch/);
+  assert.equal(captured.input.ExpressionAttributeValues[':nextEpoch'], 8);
+});
+
+test('session lookup rejects stale epochs even when the session row exists', async () => {
+  let calls = 0;
+  const repository = new DynamoDbSessionEpochRepository({
+    tableName: 'mas-local-test',
+    documentClient: { send: async () => {
+      calls += 1;
+      if (calls === 1) return { Item: { pk: 'p', sk: 's', entityType: 'session', tenantId: 'tenant-a', subjectRef: 'subject-a', sessionId: 'session-a', subjectEpoch: 6, createdAt: now, expiresAt: later } };
+      return { Item: { pk: 'p', sk: 'e', entityType: 'subject_revocation_epoch', tenantId: 'tenant-a', subjectRef: 'subject-a', epoch: 7, updatedAt: now } };
+    } },
+  });
+  assert.equal(await repository.findSession({ tenantId: 'tenant-a', subjectRef: 'subject-a', sessionId: 'session-a' }), null);
+});
