@@ -94,7 +94,9 @@ test('rotation atomically consumes predecessor, creates one successor and record
   assert.equal(transaction.input.TransactItems.length, 6);
   assert.match(transaction.input.TransactItems[3].Update.ConditionExpression, /#status = :active/);
   assert.match(transaction.input.TransactItems[4].Put.ConditionExpression, /attribute_not_exists/);
-  const rotation = transaction.input.TransactItems[5].Put.Item;\n  assert.equal(rotation.successorDigestHash, encodeDynamoDbKeyPart(digestB, 'successor-digest-ref'));\n  assert.equal(Object.hasOwn(rotation, 'successorDigestRef'), false);
+  const rotation = transaction.input.TransactItems[5].Put.Item;
+  assert.equal(rotation.successorDigestHash, encodeDynamoDbKeyPart(digestB, 'successor-digest-ref'));
+  assert.equal(Object.hasOwn(rotation, 'successorDigestRef'), false);
 });
 
 test('reused predecessor digest returns typed replay_detected and does not authorize rotation', async () => {
