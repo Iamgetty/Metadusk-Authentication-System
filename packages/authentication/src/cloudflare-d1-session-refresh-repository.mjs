@@ -1,5 +1,5 @@
 import {
-  SessionRepository, RefreshTokenRepository, validateSessionRevocation,
+  SessionRepository, validateSessionRevocation,
 } from '@metadusk/mas-auth-state/repositories';
 import {
   validateSubjectRevocationEpoch, validateSessionEpochBinding,
