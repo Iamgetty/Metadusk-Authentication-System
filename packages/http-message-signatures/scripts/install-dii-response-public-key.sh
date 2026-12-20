@@ -17,6 +17,7 @@ fail() {
 command -v aws >/dev/null 2>&1 || fail 'AWS CLI is required'
 command -v openssl >/dev/null 2>&1 || fail 'OpenSSL is required'
 command -v realpath >/dev/null 2>&1 || fail 'realpath is required'
+command -v stat >/dev/null 2>&1 || fail 'stat is required'
 [[ -n "${AWS_REGION:-}" ]] || fail 'AWS_REGION must be explicitly configured'
 
 target="$1"
@@ -25,6 +26,10 @@ target_name="$(basename -- "$target")"
 [[ -d "$target_dir" ]] || fail 'target directory must already exist'
 [[ ! -L "$target_dir" ]] || fail 'target directory must not be a symbolic link'
 target_dir="$(realpath -e -- "$target_dir")"
+dir_uid="$(stat -c '%u' -- "$target_dir")"
+dir_mode="$(stat -c '%a' -- "$target_dir")"
+[[ "$dir_uid" == '0' ]] || fail 'target directory must be owned by root'
+(( (8#$dir_mode & 0022) == 0 )) || fail 'target directory must not be group- or world-writable'
 target="$target_dir/$target_name"
 [[ ! -L "$target" ]] || fail 'target file must not be a symbolic link'
 
