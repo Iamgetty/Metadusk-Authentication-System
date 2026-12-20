@@ -72,3 +72,33 @@ test('key sizes and capacity remain bounded for maximum-length three-byte Unicod
   assert.deepEqual(result.writes.map(item => item.transactionalWcu), [8, 8, 8, 8]);
   assert.ok(Buffer.byteLength(subjectPartitionKey('\u0800'.repeat(256), '\u0800'.repeat(256)), 'utf8') <= 2048);
 });
+
+import {
+  storeSubjectEpochAttributes, storeSessionAttributes, storeRefreshFamilyAttributes,
+  storeRefreshDigestAttributes, storeRefreshRotationAttributes,
+} from '../src/dynamodb-reference-attribute-storage.mjs';
+
+test('compact reference attributes bring maximum accepted Unicode rotation below the 25 WCU ceiling', () => {
+  const f = rotationFixture('\\u0800'.repeat(256));
+  const compact = estimateRefreshRotationCapacity({
+    writeItems: [
+      storeRefreshFamilyAttributes(f.family),
+      storeRefreshDigestAttributes(f.predecessor),
+      storeRefreshDigestAttributes(f.successor),
+      storeRefreshRotationAttributes(f.operation),
+    ],
+    conditionCheckItems: [
+      storeSubjectEpochAttributes(f.epochItem),
+      storeSessionAttributes(f.sessionItem),
+    ],
+    strongReadItems: [
+      storeRefreshRotationAttributes(f.operation),
+      storeRefreshDigestAttributes(f.predecessor),
+      storeRefreshFamilyAttributes(f.family),
+      storeSubjectEpochAttributes(f.epochItem),
+      storeSessionAttributes(f.sessionItem),
+    ],
+  });
+  assert.ok(compact.totalTransactionalWcu <= 25, JSON.stringify(compact.writes));
+  assert.ok(compact.totalTransactionalWcu < estimate('\\u0800'.repeat(256)).totalTransactionalWcu);
+});
