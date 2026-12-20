@@ -60,6 +60,8 @@ export function hydrateMasRecordAttributes(stored, identity) {
     const expected = encodeDynamoDbKeyPart(value, domain(field));
     if (result[field] !== undefined) {
       if (result[field] !== value) throw new Error('Legacy identity binding mismatch: ' + field + '.');
+      if (result[attribute] !== undefined && result[attribute] !== expected) throw new Error('Conflicting compact identity binding: ' + field + '.');
+      delete result[attribute];
       continue;
     }
     if (result[attribute] !== expected) throw new Error('Compact identity binding mismatch: ' + field + '.');
