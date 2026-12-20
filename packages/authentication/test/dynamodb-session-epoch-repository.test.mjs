@@ -13,6 +13,7 @@ test('session creation transaction is conditional on the exact current subject e
   });
   const session = {
     tenantId: 'tenant-a', subjectRef: 'subject-a', sessionId: 'session-a',
+    clientId: 'client-a', status: 'active', version: 1,
     subjectEpoch: 7, createdAt: now, expiresAt: later,
   };
   assert.deepEqual(await repository.createSession(session), session);
@@ -67,9 +68,35 @@ test('session lookup rejects stale epochs even when the session row exists', asy
     tableName: 'mas-local-test',
     documentClient: { send: async () => {
       calls += 1;
-      if (calls === 1) return { Item: { pk: 'p', sk: 's', entityType: 'session', tenantId: 'tenant-a', subjectRef: 'subject-a', sessionId: 'session-a', subjectEpoch: 6, createdAt: now, expiresAt: later } };
+      if (calls === 1) return { Item: { pk: 'p', sk: 's', entityType: 'session', tenantId: 'tenant-a', subjectRef: 'subject-a', sessionId: 'session-a', clientId: 'client-a', status: 'active', version: 1, subjectEpoch: 6, createdAt: now, expiresAt: later } };
       return { Item: { pk: 'p', sk: 'e', entityType: 'subject_revocation_epoch', tenantId: 'tenant-a', subjectRef: 'subject-a', epoch: 7, updatedAt: now } };
     } },
   });
   assert.equal(await repository.findSession({ tenantId: 'tenant-a', subjectRef: 'subject-a', sessionId: 'session-a' }), null);
+});
+
+
+test('single-session revocation is a conditional versioned transition', async () => {
+  let captured;
+  const repository = new DynamoDbSessionEpochRepository({
+    tableName: 'mas-local-test',
+    documentClient: { send: async command => {
+      captured = command;
+      return { Attributes: {
+        pk: 'p', sk: 's', entityType: 'session',
+        tenantId: 'tenant-a', subjectRef: 'subject-a', sessionId: 'session-a',
+        clientId: 'client-a', status: 'revoked', version: 2,
+        subjectEpoch: 7, createdAt: now, expiresAt: later,
+        revokedAt: later, revocationReasonCode: 'user_request',
+      } };
+    } },
+  });
+  const result = await repository.revokeSession({
+    tenantId: 'tenant-a', subjectRef: 'subject-a', sessionId: 'session-a',
+    expectedVersion: 1, revokedAt: later, reasonCode: 'user_request',
+  });
+  assert.equal(result.status, 'revoked');
+  assert.equal(result.version, 2);
+  assert.equal(captured.constructor.name, 'UpdateCommand');
+  assert.match(captured.input.ConditionExpression, /#version = :expectedVersion/);
 });
