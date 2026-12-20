@@ -225,6 +225,21 @@ export class DynamoDbRefreshTokenRepository {
           operation.Item.successorDigestRef === successorTokenDigest &&
           operation.Item.expectedVersion === expectedVersion &&
           operation.Item.committedVersion === expectedVersion + 1) {
+        const committedFamily = await this.documentClient.send(new GetCommand({ TableName: this.tableName, Key: fKey, ConsistentRead: true }));
+        const storedFamily = committedFamily.Item?.entityType === 'refresh_family' ? clean(committedFamily.Item) : null;
+        if (!storedFamily || storedFamily.status !== 'active' || Date.parse(storedFamily.expiresAt) <= Date.parse(rotatedAt)) {
+          return Object.freeze({ outcome: 'revoked', familyId });
+        }
+        const [epochNow, sessionNow] = await Promise.all([
+          this.documentClient.send(new GetCommand({ TableName: this.tableName, Key: epochKey(tenantId, subjectRef), ConsistentRead: true })),
+          this.documentClient.send(new GetCommand({ TableName: this.tableName, Key: sessionKey(tenantId, subjectRef, storedFamily.sessionId), ConsistentRead: true })),
+        ]);
+        if (epochNow.Item?.epoch !== storedFamily.subjectEpoch ||
+            sessionNow.Item?.status !== 'active' ||
+            sessionNow.Item?.subjectEpoch !== storedFamily.subjectEpoch ||
+            Date.parse(sessionNow.Item?.expiresAt ?? 0) <= Date.parse(rotatedAt)) {
+          return Object.freeze({ outcome: 'revoked', familyId });
+        }
         return Object.freeze({ outcome: 'rotated', familyId, version: expectedVersion + 1, successorTokenDigest, reconciled: true });
       }
       const predecessor = await this.documentClient.send(new GetCommand({ TableName: this.tableName, Key: currentKey, ConsistentRead: true })).catch(() => ({}));
