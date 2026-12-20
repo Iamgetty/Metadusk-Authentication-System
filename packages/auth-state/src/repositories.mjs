@@ -196,7 +196,6 @@ export function validateAuthenticatorRecord(record) {
     }
   }
   version(record.version, 'version');
-  if (!Number.isSafeInteger(record.subjectEpoch) || record.subjectEpoch < 0) throw new TypeError('Session subjectEpoch must be a non-negative safe integer.');
   timestamp(record.createdAt, 'createdAt');
   timestamp(record.updatedAt, 'updatedAt');
   return Object.freeze({
@@ -260,6 +259,7 @@ export function validateSessionRecord(record) {
   exactKeys(record, ['sessionId', 'tenantId', 'subjectRef', 'clientId', 'status', 'version', 'subjectEpoch', 'createdAt', 'expiresAt'], 'Session record');
   if (record.status !== 'active') throw new TypeError('New sessions must begin active.');
   version(record.version, 'version');
+  if (!Number.isSafeInteger(record.subjectEpoch) || record.subjectEpoch < 0) throw new TypeError('Session subjectEpoch must be a non-negative safe integer.');
   timestamp(record.createdAt, 'createdAt');
   timestamp(record.expiresAt, 'expiresAt');
   if (Date.parse(record.expiresAt) <= Date.parse(record.createdAt)) {
