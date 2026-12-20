@@ -9,15 +9,14 @@
     "./totp-step-up-service": "./src/totp-step-up-service.mjs",
     "./identity-registration-service": "./src/identity-registration-service.mjs",
     "./dynamodb-enrollment-intent-repository": "./src/dynamodb-enrollment-intent-repository.mjs",
+    "./dynamodb-session-epoch-repository": "./src/dynamodb-session-epoch-repository.mjs",
     "./cloudflare-mas-binding-provider": "./src/cloudflare-mas-binding-provider.mjs",
     "./create-mas-identity-registration-runtime": "./src/create-mas-identity-registration-runtime.mjs",
     "./create-mas-durable-enrollment-runtime": "./src/create-mas-durable-enrollment-runtime.mjs",
     "./dii-mas-identity-registrar": "./src/dii-mas-identity-registrar.mjs",
     "./mas-dii-rfc9421-transport": "./src/mas-dii-rfc9421-transport.mjs"
   },
-  "scripts": {
-    "test": "node --test"
-  },
+  "scripts": { "test": "node --test" },
   "dependencies": {
     "@metadusk/mas-credentials": "0.1.0",
     "@metadusk/mas-auth-state": "0.1.0",
