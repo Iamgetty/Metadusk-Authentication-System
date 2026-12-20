@@ -1,0 +1,43 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { masDynamoDbRecordKeyCandidates } from '../src/dynamodb-key-layout.mjs';
+
+const base = { tenantId: 'tenant-a', subjectRef: 'subject-a' };
+
+test('returns bounded-first and byte-for-byte legacy key candidates for every record family', () => {
+  const cases = [
+    ['subject-epoch', {} , 'REVOCATION_EPOCH'],
+    ['session', { sessionId: 'session-a' }, 'SESSION#c2Vzc2lvbi1h'],
+    ['refresh-family', { familyId: 'family-a' }, 'FAMILY#ZmFtaWx5LWE'],
+    ['refresh-digest', { familyId: 'family-a', tokenDigest: 'hmac-sha256:v1:ABCDEFGHIJKLMNOPQRSTUVWXYZabcdef' }, null],
+    ['refresh-rotation', { familyId: 'family-a', idempotencyRef: 'operation-a' }, null],
+  ];
+  for (const [type, fields, expectedLegacySortKey] of cases) {
+    const candidates = masDynamoDbRecordKeyCandidates(type, { ...base, ...fields });
+    assert.deepEqual(candidates.map(candidate => candidate.layout), ['bounded-v1', 'legacy-base64url']);
+    assert.match(candidates[0].key.pk, /^SUBJECT#v1#/);
+    assert.ok(Buffer.byteLength(candidates[0].key.pk, 'utf8') <= 2048);
+    assert.ok(Buffer.byteLength(candidates[0].key.sk, 'utf8') <= 1024);
+    if (expectedLegacySortKey) assert.equal(candidates[1].key.sk, expectedLegacySortKey);
+    assert.match(candidates[1].key.pk, /^TENANT#dGVuYW50LWE#SUBJECT#c3ViamVjdC1h$/);
+  }
+});
+
+test('candidate identity binds tenant and subject and supports maximum accepted UTF-8 values', () => {
+  const one = masDynamoDbRecordKeyCandidates('session', { ...base, sessionId: 'session-a' });
+  const otherTenant = masDynamoDbRecordKeyCandidates('session', { ...base, tenantId: 'tenant-b', sessionId: 'session-a' });
+  assert.notEqual(one[0].key.pk, otherTenant[0].key.pk);
+  const long = '\u0800'.repeat(256);
+  const candidates = masDynamoDbRecordKeyCandidates('session', {
+    tenantId: long, subjectRef: long, sessionId: long,
+  });
+  assert.ok(Buffer.byteLength(candidates[0].key.pk, 'utf8') <= 2048);
+  assert.ok(Buffer.byteLength(candidates[0].key.sk, 'utf8') <= 1024);
+  assert.ok(Buffer.byteLength(candidates[1].key.pk, 'utf8') > 2048);
+  assert.ok(Buffer.byteLength(candidates[1].key.sk, 'utf8') > 1024);
+});
+
+test('rejects malformed identity and unsupported record types', () => {
+  assert.throws(() => masDynamoDbRecordKeyCandidates('session', { tenantId: '', subjectRef: 's', sessionId: 'id' }), /tenantId/);
+  assert.throws(() => masDynamoDbRecordKeyCandidates('unknown', base), /Unsupported/);
+});
