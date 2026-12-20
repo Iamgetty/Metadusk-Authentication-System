@@ -2,7 +2,7 @@
 
 **Status:** Draft proposal for joint MAS/DII approval. Not approved for production and not an operational API.
 **Purpose:** Define MAS as the sole first-party issuer and signing authority for MAS authentication access tokens; DII validates MAS-issued tokens and remains authoritative for identity, membership and authorization policy.
-**Related work:** MAS PR #19 (durable session/refresh adapter); DII PR #273 (canonical MAS integration execution plan); DII PR #317 (fail-closed first-party credential boundary).
+**Related work:** MAS PR #5 (merged, transport-neutral DII–MAS subject-resolution and authorization messages); MAS PR #19 (durable session/refresh adapter); DII PR #273 (canonical MAS integration execution plan); DII PR #317 (fail-closed first-party credential boundary).
 **Non-actions:** No token endpoint, signing key, secret, AWS/Cloudflare resource, production route, deployment, merge or traffic change is created by this document.
 
 ## 1. Ownership boundaries
@@ -26,7 +26,7 @@ Proposed signing profile:
 - Private-key custody is behind an injected MAS signing-key provider. The concrete provider and operational custody system remain a separate approval decision; application code must not log, return or export private key material.
 - Public JWKS contains only public Ed25519 key material (`kty=OKP`, `crv=Ed25519`, `use=sig`, `alg=EdDSA`, `kid`, `x`). Never publish private parameter `d`.
 
-The EdDSA profile is proposed because the existing DII/MTS integration already has EdDSA verification support. It is not yet jointly approved for MAS.
+The JWT EdDSA profile is proposed because the existing DII/MTS integration already has EdDSA verification support. It is not yet jointly approved for MAS. This is distinct from the separately approved Ed25519 algorithm for RFC 9421 HTTP Message Signatures: approval of the service-message signature algorithm does not approve the JWT access-token algorithm.
 
 ## 3. Required claims
 
@@ -78,7 +78,7 @@ For every protected DII request:
 6. Evaluate current DII identity status, organisation membership and resource policy. DII remains the authorization authority; token scopes are only an upper bound on delegated capability.
 7. Fail closed on MAS timeout, stale/ambiguous introspection, revoked/expired session, disabled identity, tenant mismatch, changed membership/policy, invalid signature or unavailable trusted keys.
 
-DII must not fall back to DII-local password verification or DII-local token issuance when MAS is unavailable. The DII-to-MAS service-authentication and message-integrity profile must be approved before the introspection client or production route is implemented.
+DII must not fall back to DII-local password verification or DII-local token issuance when MAS is unavailable. The existing DII–MAS logical message schemas in MAS PR #5 remain the canonical subject-resolution and authorization-decision payload contract; this proposal extends those messages with the access-token/JWKS profile and must not fork or redefine them. The owners have approved layered mutual TLS plus RFC 9421 HTTP Message Signatures, RFC 9530 Content-Digest, and Ed25519 for the HTTP-message-signature algorithm for implementation. That approval is distinct from JWT signing and does not settle service identity names, certificate trust roots/issuance, private-key custody, freshness/clock-skew parameters, proxy topology or operational rotation. Those unresolved transport details must be approved before a live introspection client or production route is enabled.
 
 ## 6. Refresh, revocation and replay
 
@@ -129,7 +129,7 @@ The tests must run across the supported DII persistence/identity-authority profi
 3. Approve access-token lifetime, maximum lifetime and clock-skew allowance.
 4. Approve the audience registration and scope vocabulary.
 5. Approve key custody/provider, rotation ownership and JWKS cache/overlap durations without violating the zero-cost infrastructure constraint.
-6. Approve DII-to-MAS service authentication and message-integrity transport for introspection and authorization hand-off.
+6. Complete the remaining DII-to-MAS service identity, mTLS certificate/trust-root, key custody, freshness and proxy-topology decisions for the already selected mTLS + RFC 9421/RFC 9530 message-integrity approach.
 7. Confirm whether all protected DII routes require online introspection or define a documented bounded-revocation exception.
 
 Until these decisions are recorded, this proposal must not be labelled approved, and no production token issuer, signer, introspection endpoint, DII adapter or deployment may be activated.
