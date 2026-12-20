@@ -31,7 +31,7 @@ test('refresh family and digest fixtures reject raw tokens and mismatched scope'
     createdAt, expiresAt,
   };
   const digest = {
-    tokenDigest: 'hmac-sha256:v1:opaque-digest', tenantId: 'tenant-a',
+    tokenDigest: 'hmac-sha256:v1:opaque-digest-value', tenantId: 'tenant-a',
     subjectRef: 'subject-a', familyId: 'family-a', sessionId: 'session-a',
     generation: 0, status: 'active', version: 1, createdAt, expiresAt,
   };
