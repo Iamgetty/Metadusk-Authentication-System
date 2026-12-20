@@ -437,7 +437,7 @@ export async function createMasDiiAuthorizationHttpClient({
       request?.method === 'POST' && request?.path === expectedPath;
   }
   function resolveTrustedKey({ keyId, algorithm, peerIdentity, tenantContext: context }) {
-    if (closed || keyId !== responseKeyId || algorithm !== 'ed25519' ||
+    if (closed || keyId !== responseKeyId || String(algorithm).toLowerCase() !== 'ed25519' ||
         peerIdentity?.id !== diiPeerId || context?.tenantId !== tenantId) return null;
     return diiPublicKey;
   }
