@@ -79,7 +79,7 @@ import {
 } from '../src/dynamodb-reference-attribute-storage.mjs';
 
 test('compact reference attributes bring maximum accepted Unicode rotation below the 25 WCU ceiling', () => {
-  const f = rotationFixture('\\u0800'.repeat(256));
+  const f = rotationFixture('\u0800'.repeat(256));
   const compact = estimateRefreshRotationCapacity({
     writeItems: [
       storeRefreshFamilyAttributes(f.family),
@@ -100,5 +100,5 @@ test('compact reference attributes bring maximum accepted Unicode rotation below
     ],
   });
   assert.ok(compact.totalTransactionalWcu <= 25, JSON.stringify(compact.writes));
-  assert.ok(compact.totalTransactionalWcu < estimate('\\u0800'.repeat(256)).totalTransactionalWcu);
+  assert.ok(compact.totalTransactionalWcu < estimate('\u0800'.repeat(256)).totalTransactionalWcu);
 });
