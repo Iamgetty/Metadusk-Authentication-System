@@ -48,7 +48,7 @@ function fixtures() {
 }
 
 test('DynamoDB item estimator counts UTF-8 names/strings and approximate numbers', () => {
-  assert.equal(estimateDynamoDbItemBytes({ abc: 'é', n: 1234, yes: true }), 3 + 2 + 1 + 3 + 3);
+  assert.equal(estimateDynamoDbItemBytes({ abc: 'é', n: 1234, yes: true }), 13);
   assert.throws(() => estimateDynamoDbItemBytes({ invalid: undefined }), /Unsupported/);
 });
 
@@ -68,5 +68,5 @@ test('max-accepted ASCII refresh rotation fixture produces reproducible per-item
 });
 
 test('item sizes use UTF-8 byte lengths, not JavaScript character counts', () => {
-  assert.equal(estimateDynamoDbItemBytes({ value: '😀' }), 5);
+  assert.equal(estimateDynamoDbItemBytes({ value: '😀' }), 9);
 });
