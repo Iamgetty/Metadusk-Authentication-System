@@ -442,7 +442,7 @@ export async function createMasDiiAuthorizationHttpClient({
     return diiPublicKey;
   }
   function verifySignature({ key, signature, signingString, algorithm, keyId, peerIdentity, tenantContext: context }) {
-    if (closed || key !== diiPublicKey || keyId !== responseKeyId || algorithm !== 'ed25519' ||
+    if (closed || key?.asymmetricKeyType !== 'ed25519' || keyId !== responseKeyId || algorithm !== 'ed25519' ||
         peerIdentity?.id !== diiPeerId || context?.tenantId !== tenantId ||
         !(signature instanceof Uint8Array) ||
         !(signingString instanceof Uint8Array) && typeof signingString !== 'string') return false;
