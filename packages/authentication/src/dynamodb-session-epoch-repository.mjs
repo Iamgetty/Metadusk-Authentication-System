@@ -106,7 +106,10 @@ export class DynamoDbSessionEpochRepository {
       TableName: this.tableName, Key: sessionKey(tenantId, subjectRef, sessionId), ConsistentRead: true,
     }));
     if (!response.Item || response.Item.entityType !== 'session') return null;
-    const session = validateSessionEpochBinding(strip(response.Item));
+    const storedSession = strip(response.Item);
+    delete storedSession.revokedAt;
+    delete storedSession.revocationReasonCode;
+    const session = validateSessionEpochBinding(storedSession);
     const epoch = await this.findSubjectEpoch({ tenantId, subjectRef });
     if (!epoch || epoch.epoch !== session.subjectEpoch || session.status !== 'active' ||
         Date.parse(session.expiresAt) <= Date.now()) return null;
