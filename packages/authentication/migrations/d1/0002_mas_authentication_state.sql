@@ -58,7 +58,7 @@ BEGIN
  SELECT CASE WHEN NOT EXISTS (
   SELECT 1 FROM mas_refresh_families f WHERE f.tenant_id=NEW.tenant_id AND f.subject_ref=NEW.subject_ref
    AND f.family_id=NEW.family_id AND f.session_id=NEW.session_id AND f.subject_epoch=NEW.subject_epoch
-   AND f.status='active' AND f.generation=NEW.generation AND f.expires_at=NEW.expires_at
+   AND f.status='active' AND NEW.status='active' AND f.generation=NEW.generation AND f.expires_at=NEW.expires_at
  ) THEN RAISE(ABORT,'MAS_D1_DIGEST_FAMILY_CONFLICT') END;
 END;
 CREATE TRIGGER IF NOT EXISTS mas_rotation_guard BEFORE INSERT ON mas_refresh_rotations
