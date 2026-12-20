@@ -31,7 +31,7 @@ test('refresh rotation is one trigger-backed atomic insert and stores only keyed
  assert.equal(result.outcome,'rotated');
  const write=db.calls.find(x=>x.type==='run');
  assert.match(write.sql,/INSERT INTO mas_refresh_rotations/);
- assert.deepEqual(write.values,['t','s','f','req-1',da,db,1,2,now]);
+ assert.deepEqual(write.values,['t','s','f','req-1',da,digestB,1,2,now]);
  assert.equal(write.values.some(x=>typeof x==='string'&&!x.startsWith('hmac-sha256:')&&x===da),false);
 });
 test('rotation refuses raw bearer token fields',async()=>{
@@ -55,4 +55,14 @@ test('session revocation uses tenant, subject, session and expected version',asy
  const call=db.calls.find(x=>x.type==='run');
  assert.match(call.sql,/version=\?/);
  assert.deepEqual(call.values,[now,'user_request','t','s','ss',1]);
+});
+
+test('D1 migration defines atomic trigger-backed refresh rotation guards',async()=>{
+ const {readFile}=await import('node:fs/promises');
+ const sql=await readFile(new URL('../migrations/d1/0002_mas_authentication_state.sql',import.meta.url),'utf8');
+ assert.match(sql,/CREATE TRIGGER IF NOT EXISTS mas_rotation_guard BEFORE INSERT ON mas_refresh_rotations/);
+ assert.match(sql,/RAISE\(ABORT,'MAS_D1_ROTATION_CONFLICT'\)/);
+ assert.match(sql,/CREATE TRIGGER IF NOT EXISTS mas_rotation_apply AFTER INSERT ON mas_refresh_rotations/);
+ assert.match(sql,/status='consumed',consumed_at=NEW.committed_at/);
+ assert.match(sql,/INSERT INTO mas_refresh_digests/);
 });
