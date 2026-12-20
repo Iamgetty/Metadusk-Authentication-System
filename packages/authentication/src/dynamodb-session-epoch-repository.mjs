@@ -70,6 +70,7 @@ export class DynamoDbSessionEpochRepository {
 
   async createSession(input) {
     const session = validateSessionEpochBinding(input);
+    if (session.status !== 'active') throw new TypeError('New sessions must begin active.');
     const key = sessionKey(session.tenantId, session.subjectRef, session.sessionId);
     try {
       await this.documentClient.send(new TransactWriteCommand({
@@ -134,7 +135,10 @@ export class DynamoDbSessionEpochRepository {
         },
         ReturnValues: 'ALL_NEW',
       }));
-      return validateSessionEpochBinding(strip(response.Attributes));
+      const stored = strip(response.Attributes);
+      delete stored.revokedAt;
+      delete stored.revocationReasonCode;
+      return validateSessionEpochBinding(stored);
     } catch (error) {
       if (conditional(error)) throw new Error('MAS session revocation version conflict.');
       throw new Error('MAS session revocation unavailable.');
