@@ -25,14 +25,20 @@ test('tenant-scoped lookups bind all untrusted values',async()=>{
 });
 test('completion uses one D1 batch with guarded credential and outbox inserts',async()=>{
  const db=fakeDb(), repo=new CloudflareD1EnrollmentIntentRepository({database:db});
- // Invalid verifier is rejected by the shared canonical contract before any write.
+ // The adapter sends the conditional transition and dependent inserts as one D1 batch.
  const input={key:{tenantId:'t',clientId:'c',enrollmentRequestRef:'r'},expectedVersion:1,
   subjectRef:'s',credentialRecord:{credentialId:'id',tenantId:'t',subjectRef:'s',
-  enrollmentRequestRef:'r',verifier:{bad:true},status:'active',version:1,
+  enrollmentRequestRef:'r',verifier:'$argon2id$v=19$m=19456,t=2,p=1$c2FsdHNhbHRzYWx0c2FsdA$aGFzaGFzaGFzaGFzaGFzaGFzaGFzaGFzaGFzaGFzaGE',status:'active',version:1,
   createdAt:'2026-01-01T00:00:00.000Z',updatedAt:'2026-01-01T00:00:00.000Z'},
   outboxEvent:{eventType:'identity_registration_completed',tenantId:'t',clientId:'c',
   subjectRef:'s',enrollmentRequestRef:'r',credentialId:'id',occurredAt:'2026-01-01T00:00:00.000Z'},
   completedAt:'2026-01-01T00:00:00.000Z'};
- await assert.rejects(repo.completeEnrollmentIntent(input));
- assert.equal(db.calls.length,0);
+ await assert.rejects(repo.completeEnrollmentIntent(input),/completion conflict/);
+ assert.equal(db.calls.length,2);
+ const batch=db.calls.find(call=>call.kind==='batch');
+ assert.equal(batch.stmts.length,3);
+ assert.match(batch.stmts[1].sql,/INSERT OR IGNORE INTO mas_password_credentials/);
+ assert.match(batch.stmts[2].sql,/INSERT OR IGNORE INTO mas_registration_outbox/);
+ assert.ok(batch.stmts[1].sql.includes('EXISTS'));
+ assert.ok(batch.stmts[2].sql.includes('EXISTS'));
 });
