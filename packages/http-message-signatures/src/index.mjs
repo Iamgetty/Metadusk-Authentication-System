@@ -465,6 +465,10 @@ export async function createMasDiiAuthorizationHttpClient({
         throw new TypeError('MAS authorization request must be an object bound to the configured tenant.');
       }
       const rawBody = new TextEncoder().encode(JSON.stringify(authorizationRequest));
+      if (rawBody.byteLength < 1 || rawBody.byteLength > 16 * 1024) {
+        rawBody.fill(0);
+        throw new TypeError('MAS authorization request exceeds the DII 16 KiB request limit.');
+      }
       const request = requestImpl(endpoint, {
         method: 'POST',
         headers: {
