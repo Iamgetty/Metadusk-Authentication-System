@@ -41,3 +41,29 @@ The helper masDynamoDbRecordKeyCandidates returns both candidates for a record i
 ## Current implementation boundary
 
 This branch contains bounded key encoders, candidate generation for both layouts and unit tests. It does not alter the existing session or refresh repositories, perform dual reads, change write keys, migrate data, or authorize deployment. The current adapter's legacy layout remains authoritative until all gates above are satisfied.
+
+## 9. Deployment and zero-cost inventory (2026-12-20)
+
+**Runtime inventory result: no MAS production writer has been identified, and no migration target is established.**
+
+The repository default-branch README currently states that:
+- the DynamoDB enrollment/credential adapter is branch-only and not deployed;
+- the Cloudflare Worker HMAC authority option is branch-only and not deployed;
+- the CloudFormation table template is not production-qualified or deployed;
+- MAS has no deployable authentication HTTP service, login flow, production key custody, session/token issuer, JWKS endpoint or approved production infrastructure.
+
+The default-branch DII integration contract remains a draft proposal. The RFC 9421 transport qualification document on the implementation branch explicitly requires a deployed non-production end-to-end qualification before production enablement. Repository code and CI therefore cannot be treated as evidence of a live MAS writer.
+
+Read-only AWS inspection in account region `eu-north-1` found no MAS-specific Lambda function or identifiable MAS session/refresh DynamoDB table. The available tables are tagged for DII audit-witness and MIS identity-storage purposes; they are not approved MAS persistence targets. AWS Organizations service-control-policy denies prevented equivalent Lambda/DynamoDB inventory in other enabled regions. Consequently, this is a bounded finding, not an account-wide proof that no writer exists.
+
+### Zero-cost operating guardrail
+
+1. Do not create an AWS table, Lambda, EC2 instance, NAT gateway, load balancer, VPC endpoint, log group, secret, key, queue, or other billable resource to advance MAS qualification.
+2. Keep implementation, unit tests, DynamoDB Local integration, static analysis and CI on existing GitHub-hosted workflows and local/ephemeral test infrastructure.
+3. Do not deploy the branch-only Cloudflare Worker or expose a new Worker, route, hostname, tunnel, Durable Object or paid Cloudflare feature for MAS. Reuse existing Cloudflare capabilities only after a documented architecture and zero-incremental-cost check.
+4. Do not use or repurpose the DII audit-witness or MIS identity-storage tables as MAS credential/session storage.
+5. Do not run a real-table inventory, migration, capacity test or load test until an existing approved MAS table is positively identified and access is authorized. Use synthetic data and isolated local infrastructure meanwhile.
+6. No provisioned-capacity increase, on-demand conversion, autoscaling, or additional AWS free-tier assumption is permitted. “Free tier” is not equivalent to guaranteed zero billing.
+7. Any future runtime proposal must include a resource-by-resource cost delta of exactly $0 incremental monthly spend, and must be rejected if that cannot be demonstrated.
+
+**Gate outcome:** The writer-fence and migration sequence is not applicable to a live MAS data store until a real MAS runtime and table are identified. The current safe state is no MAS production deployment and no migration. Continue code-level work only; do not provision infrastructure to manufacture deployment evidence.
