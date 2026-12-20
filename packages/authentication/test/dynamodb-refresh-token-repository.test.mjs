@@ -100,7 +100,8 @@ test('ambiguous write returns success only when exact idempotency and successor 
         if (command.input.Key.sk.startsWith('SESSION#')) return { Item: { entityType: 'session', status: 'active', subjectEpoch: 4, expiresAt: later } };
         if (command.input.Key.sk.startsWith('ROTATION#')) return { Item: {
           entityType: 'refresh_rotation', idempotencyRef: 'request-rotate-002',
-          successorDigestRef: digestB, committedVersion: 2,
+          predecessorDigestRef: digestA, successorDigestRef: digestB,
+          expectedVersion: 1, committedVersion: 2,
         } };
       }
       if (command.constructor.name === 'TransactWriteCommand') {
