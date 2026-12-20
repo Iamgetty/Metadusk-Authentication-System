@@ -93,13 +93,19 @@ test('reused predecessor digest returns typed replay_detected and does not autho
 
 test('ambiguous write returns success only when exact idempotency and successor are reconciled', async () => {
   let operationReads = 0;
+  let familyReads = 0;
   const repository = new DynamoDbRefreshTokenRepository({
     tableName: 'mas-test',
     documentClient: { send: async command => {
       if (command.constructor.name === 'GetCommand') {
         const key = command.input.Key.sk;
-        if (key.startsWith('FAMILY#')) return { Item: { entityType: 'refresh_family', ...familyRecord() } };
+        if (key.startsWith('FAMILY#')) {
+          const stored = familyRecord();
+          if (familyReads++ > 0) { stored.version = 2; stored.generation = 1; }
+          return { Item: { entityType: 'refresh_family', ...stored } };
+        }
         if (key.startsWith('SESSION#')) return { Item: { entityType: 'session', status: 'active', subjectEpoch: 4, expiresAt: later } };
+        if (key === 'REVOCATION_EPOCH') return { Item: { entityType: 'subject_revocation_epoch', epoch: 4 } };
         if (key.startsWith('ROTATION#')) {
           if (operationReads++ === 0) return {};
           return { Item: {
