@@ -45,8 +45,7 @@ export class CloudflareD1EnrollmentIntentRepository extends EnrollmentIntentRepo
       .bind(r.intentId,r.tenantId,r.clientId,r.enrollmentRequestRef,JSON.stringify(r.identityRequestBinding),JSON.stringify(r.verifier),r.status,r.version,r.subjectRef,r.credentialId,r.createdAt,r.updatedAt).run();
     const stored = await this.findEnrollmentIntent({tenantId:r.tenantId,clientId:r.clientId,enrollmentRequestRef:r.enrollmentRequestRef});
     if (!stored || stored.identityRequestBinding.keyVersion !== r.identityRequestBinding.keyVersion ||
-        stored.identityRequestBinding.mac !== r.identityRequestBinding.mac ||
-        JSON.stringify(stored.verifier) !== JSON.stringify(r.verifier))
+        stored.identityRequestBinding.mac !== r.identityRequestBinding.mac)
       throw new Error('MAS enrollment reservation uniqueness conflict.');
     return stored;
   }
