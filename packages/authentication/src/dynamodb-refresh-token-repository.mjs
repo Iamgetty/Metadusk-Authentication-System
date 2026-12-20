@@ -42,9 +42,10 @@ function conditional(error) {
 }
 function family(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new TypeError('familyRecord must be an object.');
-  const keys = ['familyId', 'tenantId', 'subjectRef', 'sessionId', 'status', 'version', 'generation', 'createdAt', 'expiresAt'];
+  const keys = ['familyId', 'tenantId', 'subjectRef', 'sessionId', 'subjectEpoch', 'status', 'version', 'generation', 'createdAt', 'expiresAt'];
   if (Object.keys(value).some(key => !keys.includes(key)) || keys.some(key => !Object.hasOwn(value, key))) throw new TypeError('familyRecord has an invalid shape.');
   for (const field of ['familyId', 'tenantId', 'subjectRef', 'sessionId']) id(value[field], field);
+  if (!Number.isSafeInteger(value.subjectEpoch) || value.subjectEpoch < 0) throw new TypeError('subjectEpoch must be a non-negative safe integer.');
   if (value.status !== 'active' || value.version !== 1 || value.generation !== 0) throw new TypeError('New token families must be active at version 1 and generation 0.');
   utc(value.createdAt, 'createdAt'); utc(value.expiresAt, 'expiresAt');
   if (Date.parse(value.expiresAt) <= Date.parse(value.createdAt)) throw new TypeError('Family expiry must follow creation.');
@@ -88,7 +89,7 @@ export class DynamoDbRefreshTokenRepository {
             TableName: this.tableName, Key: epochKey(tenantId, subjectRef),
             ConditionExpression: '#entityType = :epochType AND #epoch = :zero',
             ExpressionAttributeNames: { '#entityType': 'entityType', '#epoch': 'epoch' },
-            ExpressionAttributeValues: { ':epochType': 'subject_revocation_epoch', ':zero': 0 },
+            ExpressionAttributeValues: { ':epochType': 'subject_revocation_epoch', ':zero': record.subjectEpoch },
           },
         },
         {
@@ -96,7 +97,7 @@ export class DynamoDbRefreshTokenRepository {
             TableName: this.tableName, Key: sessionKey(tenantId, subjectRef, sessionId),
             ConditionExpression: '#entityType = :session AND #status = :active AND #subjectEpoch = :zero AND #expiresAt > :createdAt',
             ExpressionAttributeNames: { '#entityType': 'entityType', '#status': 'status', '#subjectEpoch': 'subjectEpoch', '#expiresAt': 'expiresAt' },
-            ExpressionAttributeValues: { ':session': 'session', ':active': 'active', ':zero': 0, ':createdAt': record.createdAt },
+            ExpressionAttributeValues: { ':session': 'session', ':active': 'active', ':zero': record.subjectEpoch, ':createdAt': record.createdAt },
           },
         },
         { Put: { TableName: this.tableName, Item: { ...familyKey(tenantId, subjectRef, record.familyId), entityType: 'refresh_family', ...record }, ConditionExpression: 'attribute_not_exists(pk) AND attribute_not_exists(sk)' } },
@@ -124,6 +125,18 @@ export class DynamoDbRefreshTokenRepository {
     const currentKey = digestKey(tenantId, subjectRef, familyId, currentTokenDigest);
     const successorKey = digestKey(tenantId, subjectRef, familyId, successorTokenDigest);
     const opKey = operationKey(tenantId, subjectRef, familyId, idempotencyRef);
+    const familyResponse = await this.documentClient.send(new GetCommand({ TableName: this.tableName, Key: fKey, ConsistentRead: true }));
+    const familyRecord = familyResponse.Item?.entityType === 'refresh_family' ? clean(familyResponse.Item) : null;
+    if (!familyRecord || familyRecord.status !== 'active' || familyRecord.version !== expectedVersion ||
+        Date.parse(familyRecord.expiresAt) <= Date.parse(rotatedAt)) {
+      return Object.freeze({ outcome: 'version_conflict', familyId });
+    }
+    const sessionResponse = await this.documentClient.send(new GetCommand({
+      TableName: this.tableName, Key: sessionKey(tenantId, subjectRef, familyRecord.sessionId), ConsistentRead: true,
+    }));
+    const session = sessionResponse.Item?.entityType === 'session' ? sessionResponse.Item : null;
+    if (!session || session.status !== 'active' || session.subjectEpoch !== familyRecord.subjectEpoch ||
+        Date.parse(session.expiresAt) <= Date.parse(rotatedAt)) return Object.freeze({ outcome: 'revoked', familyId });
     try {
       await this.documentClient.send(new TransactWriteCommand({ TransactItems: [
         {
@@ -131,15 +144,15 @@ export class DynamoDbRefreshTokenRepository {
             TableName: this.tableName, Key: epochKey(tenantId, subjectRef),
             ConditionExpression: '#entityType = :epochType AND #epoch = :familyEpoch',
             ExpressionAttributeNames: { '#entityType': 'entityType', '#epoch': 'epoch' },
-            ExpressionAttributeValues: { ':epochType': 'subject_revocation_epoch', ':familyEpoch': 0 },
+            ExpressionAttributeValues: { ':epochType': 'subject_revocation_epoch', ':familyEpoch': familyRecord.subjectEpoch },
           },
         },
         {
           ConditionCheck: {
-            TableName: this.tableName, Key: sessionKey(tenantId, subjectRef, input.sessionId ?? ''),
+            TableName: this.tableName, Key: sessionKey(tenantId, subjectRef, familyRecord.sessionId),
             ConditionExpression: '#entityType = :session AND #status = :active AND #subjectEpoch = :epoch AND #expiresAt > :now',
             ExpressionAttributeNames: { '#entityType': 'entityType', '#status': 'status', '#subjectEpoch': 'subjectEpoch', '#expiresAt': 'expiresAt' },
-            ExpressionAttributeValues: { ':session': 'session', ':active': 'active', ':epoch': 0, ':now': rotatedAt },
+            ExpressionAttributeValues: { ':session': 'session', ':active': 'active', ':epoch': familyRecord.subjectEpoch, ':now': rotatedAt },
           },
         },
         {
@@ -163,7 +176,7 @@ export class DynamoDbRefreshTokenRepository {
         {
           Put: {
             TableName: this.tableName,
-            Item: { ...successorKey, entityType: 'refresh_digest', tenantId, subjectRef, familyId, tokenDigest: successorTokenDigest, generation: expectedVersion, status: 'active', createdAt: rotatedAt },
+            Item: { ...successorKey, entityType: 'refresh_digest', tenantId, subjectRef, familyId, tokenDigest: successorTokenDigest, generation: expectedVersion, status: 'active', createdAt: rotatedAt, expiresAt: familyRecord.expiresAt },
             ConditionExpression: 'attribute_not_exists(pk) AND attribute_not_exists(sk)',
           },
         },
