@@ -10,7 +10,7 @@ function identifier(value, field) {
   }
 }
 function utc(value, field) {
-  if (typeof value !== 'string' || !/^\\d{4}-\\d{2}-\\d{2}T/.test(value) ||
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}T/.test(value) ||
       !Number.isFinite(Date.parse(value)) || new Date(value).toISOString() !== value) {
     throw new TypeError(field + ' must be canonical UTC ISO 8601.');
   }
@@ -18,9 +18,6 @@ function utc(value, field) {
 function exact(value, keys, label) {
   const extras = Object.keys(value).filter(key => !keys.includes(key));
   if (extras.length) throw new TypeError(label + ' contains unsupported fields: ' + extras.join(', '));
-}
-function positiveVersion(value, field) {
-  if (!Number.isSafeInteger(value) || value < 1) throw new TypeError(field + ' must be a positive safe integer.');
 }
 
 /**
