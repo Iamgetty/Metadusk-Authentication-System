@@ -166,7 +166,9 @@ export class DynamoDbSessionEpochRepository {
         },
         ReturnValues: 'ALL_NEW',
       }));
-      return validateSubjectRevocationEpoch(strip(response.Attributes));
+      const stored = strip(response.Attributes);
+      delete stored.lastRevocationReason;
+      return validateSubjectRevocationEpoch(stored);
     } catch (error) {
       if (conditional(error)) throw new Error('MAS subject epoch version conflict.');
       throw new Error('MAS subject-wide revocation unavailable.');
