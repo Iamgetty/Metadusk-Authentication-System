@@ -49,7 +49,7 @@ export class DynamoDbSessionEpochRepository {
       TableName: this.tableName, Key: epochKey(tenantId, subjectRef), ConsistentRead: true,
     }));
     if (!response.Item || response.Item.entityType !== 'subject_revocation_epoch') return null;
-    const stored = strip(response.Item);
+    const stored = hydrateMasRecordAttributes(strip(response.Item), { tenantId, subjectRef });
     delete stored.lastRevocationReason;
     return validateSubjectRevocationEpoch(stored);
   }
@@ -146,7 +146,7 @@ export class DynamoDbSessionEpochRepository {
         },
         ReturnValues: 'ALL_NEW',
       }));
-      const stored = strip(response.Attributes);
+      const stored = hydrateMasRecordAttributes(strip(response.Attributes), { tenantId: input.tenantId, subjectRef: input.subjectRef });
       delete stored.revokedAt;
       delete stored.revocationReasonCode;
       return validateSessionEpochBinding(stored);
@@ -182,7 +182,7 @@ export class DynamoDbSessionEpochRepository {
         },
         ReturnValues: 'ALL_NEW',
       }));
-      const stored = strip(response.Attributes);
+      const stored = hydrateMasRecordAttributes(strip(response.Attributes), { tenantId: change.tenantId, subjectRef: change.subjectRef });
       delete stored.lastRevocationReason;
       return validateSubjectRevocationEpoch(stored);
     } catch (error) {
