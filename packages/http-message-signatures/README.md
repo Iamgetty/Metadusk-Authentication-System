@@ -64,3 +64,22 @@ This provider is not a MAS runtime, HTTP transport, mTLS certificate, or
 production activation. It must be composed by a production MAS service after
 its workload role, certificates, DII authority, peer identity and tenant
 binding are provisioned.
+
+
+## DII response verification key installation
+
+The DII response verification public key is published separately in SSM at
+`/metadusk/dii/production/mas-authorization/response-public-key-pem`. After
+the MAS runtime role receives the prepared least-privilege policy, install it
+to an approved root-owned trust directory:
+
+```sh
+AWS_REGION=eu-north-1 bash packages/http-message-signatures/scripts/install-dii-response-public-key.sh \
+  /etc/metadusk-authentication/dii/response-public.pem \
+  dii-mas-response-ed25519-v1
+```
+
+The script checks the stable RFC 9421 key ID and algorithm, validates the PEM
+as Ed25519, rejects symlinked target paths, and atomically installs a
+root-owned public-key file. It does not install MAS client certificates or
+activate an outbound authorization connection.
