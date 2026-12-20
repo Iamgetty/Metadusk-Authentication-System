@@ -153,8 +153,7 @@ test('old idempotency receipt cannot return a successor after the family has rot
 });
 
 test('ambiguous write returns success only when exact idempotency and successor are reconciled', async () => {
-  let operationReads = 0;
-  let familyReads = 0;
+  let transactionCommitted = false;
   const repository = new DynamoDbRefreshTokenRepository({
     tableName: 'mas-test',
     documentClient: { send: async command => {
@@ -162,13 +161,13 @@ test('ambiguous write returns success only when exact idempotency and successor 
         const key = command.input.Key.sk;
         if (key.startsWith('FAMILY#')) {
           const stored = familyRecord();
-          if (familyReads++ > 0) { stored.version = 2; stored.generation = 1; }
+          if (transactionCommitted) { stored.version = 2; stored.generation = 1; }
           return { Item: { entityType: 'refresh_family', ...stored } };
         }
         if (key.startsWith('SESSION#')) return { Item: { entityType: 'session', status: 'active', subjectEpoch: 4, expiresAt: later } };
         if (key === 'REVOCATION_EPOCH') return { Item: { entityType: 'subject_revocation_epoch', epoch: 4 } };
         if (key.startsWith('ROTATION#')) {
-          if (operationReads++ === 0) return {};
+          if (!transactionCommitted) return {};
           return { Item: {
             entityType: 'refresh_rotation', tenantId: 'tenant-a', subjectRef: 'subject-a', familyId: 'family-a', idempotencyRef: 'request-rotate-002',
             predecessorDigestRef: digestA, successorDigestRef: digestB,
@@ -179,13 +178,13 @@ test('ambiguous write returns success only when exact idempotency and successor 
           const tokenDigest = key.endsWith(Buffer.from(digestB, 'utf8').toString('base64url')) ? digestB : digestA;
           return { Item: {
             entityType: 'refresh_digest', tenantId: 'tenant-a', subjectRef: 'subject-a', familyId: 'family-a', tokenDigest,
-            status: 'active',
-            generation: tokenDigest === digestB ? 1 : 0,
+            status: 'active', generation: tokenDigest === digestB ? 1 : 0,
             subjectEpoch: 4, sessionId: 'session-a',
           } };
         }
       }
       if (command.constructor.name === 'TransactWriteCommand') {
+        transactionCommitted = true;
         throw new Error('network timeout after commit');
       }
       return {};
