@@ -41,11 +41,11 @@ test('rotation atomically consumes predecessor, creates one successor and record
     tableName: 'mas-test',
     documentClient: { send: async command => {
       calls.push(command);
-      if (command.constructor.name === 'GetCommand' && calls.length === 1) {
-        return { Item: { entityType: 'refresh_family', ...familyRecord() } };
-      }
-      if (command.constructor.name === 'GetCommand' && calls.length === 2) {
-        return { Item: { entityType: 'session', status: 'active', subjectEpoch: 4, expiresAt: later } };
+      if (command.constructor.name === 'GetCommand') {
+        const key = command.input.Key.sk;
+        if (key.startsWith('FAMILY#')) return { Item: { entityType: 'refresh_family', ...familyRecord() } };
+        if (key.startsWith('SESSION#')) return { Item: { entityType: 'session', status: 'active', subjectEpoch: 4, expiresAt: later } };
+        return {};
       }
       return {};
     } },
@@ -87,7 +87,7 @@ test('reused predecessor digest returns typed replay_detected and does not autho
     currentTokenDigest: digestA, successorTokenDigest: digestB,
     expectedVersion: 1, rotatedAt: at, idempotencyRef: 'request-replay-001',
   });
-  assert.equal(transactionCalls, 1);
+  assert.equal(transactionCalls, 0);
   assert.equal(result.outcome, 'replay_detected');
 });
 
@@ -96,13 +96,18 @@ test('ambiguous write returns success only when exact idempotency and successor 
     tableName: 'mas-test',
     documentClient: { send: async command => {
       if (command.constructor.name === 'GetCommand') {
-        if (command.input.Key.sk.startsWith('FAMILY#')) return { Item: { entityType: 'refresh_family', ...familyRecord() } };
-        if (command.input.Key.sk.startsWith('SESSION#')) return { Item: { entityType: 'session', status: 'active', subjectEpoch: 4, expiresAt: later } };
-        if (command.input.Key.sk.startsWith('ROTATION#')) return { Item: {
-          entityType: 'refresh_rotation', idempotencyRef: 'request-rotate-002',
-          predecessorDigestRef: digestA, successorDigestRef: digestB,
-          expectedVersion: 1, committedVersion: 2,
-        } };
+        const key = command.input.Key.sk;
+        if (key.startsWith('FAMILY#')) return { Item: { entityType: 'refresh_family', ...familyRecord() } };
+        if (key.startsWith('SESSION#')) return { Item: { entityType: 'session', status: 'active', subjectEpoch: 4, expiresAt: later } };
+        if (key.startsWith('ROTATION#')) {
+          if (!globalThis.__retryOpSeen) { globalThis.__retryOpSeen = true; return {}; }
+          return { Item: {
+            entityType: 'refresh_rotation', idempotencyRef: 'request-rotate-002',
+            predecessorDigestRef: digestA, successorDigestRef: digestB,
+            expectedVersion: 1, committedVersion: 2,
+          } };
+        }
+        if (key.startsWith('TOKEN#')) return { Item: { entityType: 'refresh_digest', status: 'active', generation: 0 } };
       }
       if (command.constructor.name === 'TransactWriteCommand') {
         throw new Error('network timeout after commit');
