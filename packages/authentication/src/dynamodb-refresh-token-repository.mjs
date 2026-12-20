@@ -91,7 +91,8 @@ export class DynamoDbRefreshTokenRepository {
     if (epochState.Item?.entityType !== 'subject_revocation_epoch' || epochState.Item.epoch !== record.subjectEpoch ||
         sessionState.Item?.entityType !== 'session' || sessionState.Item.status !== 'active' ||
         sessionState.Item.subjectEpoch !== record.subjectEpoch ||
-        Date.parse(sessionState.Item.expiresAt ?? 0) <= Date.parse(record.createdAt)) {
+        Date.parse(sessionState.Item.expiresAt ?? 0) <= Date.parse(record.createdAt) ||
+        Date.parse(record.expiresAt) > Date.parse(sessionState.Item.expiresAt)) {
       throw new Error('MAS refresh-family creation rejected: session or subject epoch is not active.');
     }
     try {
@@ -107,9 +108,9 @@ export class DynamoDbRefreshTokenRepository {
         {
           ConditionCheck: {
             TableName: this.tableName, Key: sessionKey(tenantId, subjectRef, sessionId),
-            ConditionExpression: '#entityType = :session AND #status = :active AND #subjectEpoch = :zero AND #expiresAt > :createdAt',
+            ConditionExpression: '#entityType = :session AND #status = :active AND #subjectEpoch = :zero AND #expiresAt >= :familyExpiresAt AND #expiresAt > :createdAt',
             ExpressionAttributeNames: { '#entityType': 'entityType', '#status': 'status', '#subjectEpoch': 'subjectEpoch', '#expiresAt': 'expiresAt' },
-            ExpressionAttributeValues: { ':session': 'session', ':active': 'active', ':zero': record.subjectEpoch, ':createdAt': record.createdAt },
+            ExpressionAttributeValues: { ':session': 'session', ':active': 'active', ':zero': record.subjectEpoch, ':createdAt': record.createdAt, ':familyExpiresAt': record.expiresAt },
           },
         },
         { Put: { TableName: this.tableName, Item: { ...familyKey(tenantId, subjectRef, record.familyId), entityType: 'refresh_family', ...record }, ConditionExpression: 'attribute_not_exists(pk) AND attribute_not_exists(sk)' } },
