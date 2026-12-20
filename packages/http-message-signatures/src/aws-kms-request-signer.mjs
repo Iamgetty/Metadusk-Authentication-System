@@ -111,13 +111,14 @@ export function createMasDiiKmsRestClient({ region, fetchImpl = fetch } = {}) {
  */
 export async function createMasDiiKmsRequestSigner({ env = process.env, client, fetchImpl = fetch } = {}) {
   const region = required(env.AWS_REGION, 'AWS_REGION');
-  const keyId = required(env.MAS_DII_REQUEST_SIGNING_KMS_KEY_ID, 'MAS_DII_REQUEST_SIGNING_KMS_KEY_ID');
+  const kmsKeyId = required(env.MAS_DII_REQUEST_SIGNING_KMS_KEY_ID, 'MAS_DII_REQUEST_SIGNING_KMS_KEY_ID');
+  const keyId = required(env.MAS_DII_REQUEST_SIGNING_KEY_ID, 'MAS_DII_REQUEST_SIGNING_KEY_ID');
   const kms = client ?? createMasDiiKmsRestClient({ region, fetchImpl });
   const send = (operation, input) => kms.send({ operation, input });
   const [description, publicResponse, tagResponse] = await Promise.all([
-    send('DescribeKey', { KeyId: keyId }),
-    send('GetPublicKey', { KeyId: keyId }),
-    send('ListResourceTags', { KeyId: keyId }),
+    send('DescribeKey', { KeyId: kmsKeyId }),
+    send('GetPublicKey', { KeyId: kmsKeyId }),
+    send('ListResourceTags', { KeyId: kmsKeyId }),
   ]);
   const metadata = description?.KeyMetadata;
   const tags = new Map((tagResponse?.Tags ?? []).map(tag => [tag.TagKey, tag.TagValue]));
@@ -149,7 +150,7 @@ export async function createMasDiiKmsRequestSigner({ env = process.env, client, 
         throw new TypeError('MAS RFC 9421 signing input is invalid.');
       }
       const result = await send('Sign', {
-        KeyId: keyId,
+        KeyId: kmsKeyId,
         Message: Buffer.from(signingString),
         MessageType: 'RAW',
         SigningAlgorithm: 'ED25519_SHA_512',
@@ -164,7 +165,7 @@ export async function createMasDiiKmsRequestSigner({ env = process.env, client, 
     },
     async healthCheck() {
       if (closed) return false;
-      const result = await send('DescribeKey', { KeyId: keyId });
+      const result = await send('DescribeKey', { KeyId: kmsKeyId });
       return result?.KeyMetadata?.Enabled === true && result?.KeyMetadata?.KeyState === 'Enabled';
     },
     async close() {
