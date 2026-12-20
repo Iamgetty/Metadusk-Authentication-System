@@ -1,0 +1,119 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { DynamoDbRefreshTokenRepository } from '../src/dynamodb-refresh-token-repository.mjs';
+
+const at = '2026-12-20T10:00:00.000Z';
+const later = '2027-01-01T00:00:00.000Z';
+const digestA = 'hmac-sha256:v1:' + 'A'.repeat(43);
+const digestB = 'hmac-sha256:v1:' + 'B'.repeat(43);
+
+function familyRecord() {
+  return {
+    familyId: 'family-a', tenantId: 'tenant-a', subjectRef: 'subject-a',
+    sessionId: 'session-a', subjectEpoch: 4, status: 'active', version: 1,
+    generation: 0, createdAt: at, expiresAt: later,
+  };
+}
+
+test('family creation atomically checks epoch and session and creates family plus initial digest', async () => {
+  let captured;
+  const repository = new DynamoDbRefreshTokenRepository({
+    tableName: 'mas-test',
+    documentClient: { send: async command => { captured = command; return {}; } },
+  });
+  const record = familyRecord();
+  const initialDigestRecord = {
+    tenantId: record.tenantId, subjectRef: record.subjectRef, familyId: record.familyId,
+    tokenDigest: digestA, generation: 0, status: 'active',
+    createdAt: at, expiresAt: later,
+  };
+  const result = await repository.createTokenFamily({ familyRecord: record, initialDigestRecord });
+  assert.equal(result.familyRecord.familyId, record.familyId);
+  assert.equal(captured.constructor.name, 'TransactWriteCommand');
+  assert.equal(captured.input.TransactItems.length, 4);
+  assert.equal(captured.input.TransactItems[0].ConditionCheck.ExpressionAttributeValues[':zero'], 4);
+  assert.equal(captured.input.TransactItems[1].ConditionCheck.ExpressionAttributeValues[':zero'], 4);
+});
+
+test('rotation atomically consumes predecessor, creates one successor and records exact idempotency', async () => {
+  const calls = [];
+  const repository = new DynamoDbRefreshTokenRepository({
+    tableName: 'mas-test',
+    documentClient: { send: async command => {
+      calls.push(command);
+      if (command.constructor.name === 'GetCommand' && calls.length === 1) {
+        return { Item: { entityType: 'refresh_family', ...familyRecord() } };
+      }
+      if (command.constructor.name === 'GetCommand' && calls.length === 2) {
+        return { Item: { entityType: 'session', status: 'active', subjectEpoch: 4, expiresAt: later } };
+      }
+      return {};
+    } },
+  });
+  const result = await repository.rotateToken({
+    tenantId: 'tenant-a', subjectRef: 'subject-a', familyId: 'family-a',
+    currentTokenDigest: digestA, successorTokenDigest: digestB,
+    expectedVersion: 1, rotatedAt: at, idempotencyRef: 'request-rotate-001',
+  });
+  assert.equal(result.outcome, 'rotated');
+  assert.equal(result.version, 2);
+  const transaction = calls.find(command => command.constructor.name === 'TransactWriteCommand');
+  assert.equal(transaction.input.TransactItems.length, 6);
+  assert.match(transaction.input.TransactItems[3].Update.ConditionExpression, /#status = :active/);
+  assert.match(transaction.input.TransactItems[4].Put.ConditionExpression, /attribute_not_exists/);
+  assert.equal(transaction.input.TransactItems[5].Put.Item.successorDigestRef, digestB);
+});
+
+test('reused predecessor digest returns typed replay_detected and does not authorize rotation', async () => {
+  let transactionCalls = 0;
+  const repository = new DynamoDbRefreshTokenRepository({
+    tableName: 'mas-test',
+    documentClient: { send: async command => {
+      if (command.constructor.name === 'GetCommand') {
+        if (command.input.Key.sk.startsWith('FAMILY#')) return { Item: { entityType: 'refresh_family', ...familyRecord() } };
+        if (command.input.Key.sk.startsWith('SESSION#')) return { Item: { entityType: 'session', status: 'active', subjectEpoch: 4, expiresAt: later } };
+        if (command.input.Key.sk.startsWith('ROTATION#')) return {};
+        if (command.input.Key.sk.startsWith('TOKEN#')) return { Item: { entityType: 'refresh_digest', status: 'consumed' } };
+      }
+      if (command.constructor.name === 'TransactWriteCommand') {
+        transactionCalls += 1;
+        const error = new Error('transaction cancelled'); error.name = 'TransactionCanceledException'; throw error;
+      }
+      return {};
+    } },
+  });
+  const result = await repository.rotateToken({
+    tenantId: 'tenant-a', subjectRef: 'subject-a', familyId: 'family-a',
+    currentTokenDigest: digestA, successorTokenDigest: digestB,
+    expectedVersion: 1, rotatedAt: at, idempotencyRef: 'request-replay-001',
+  });
+  assert.equal(transactionCalls, 1);
+  assert.equal(result.outcome, 'replay_detected');
+});
+
+test('ambiguous write returns success only when exact idempotency and successor are reconciled', async () => {
+  const repository = new DynamoDbRefreshTokenRepository({
+    tableName: 'mas-test',
+    documentClient: { send: async command => {
+      if (command.constructor.name === 'GetCommand') {
+        if (command.input.Key.sk.startsWith('FAMILY#')) return { Item: { entityType: 'refresh_family', ...familyRecord() } };
+        if (command.input.Key.sk.startsWith('SESSION#')) return { Item: { entityType: 'session', status: 'active', subjectEpoch: 4, expiresAt: later } };
+        if (command.input.Key.sk.startsWith('ROTATION#')) return { Item: {
+          entityType: 'refresh_rotation', idempotencyRef: 'request-rotate-002',
+          successorDigestRef: digestB, committedVersion: 2,
+        } };
+      }
+      if (command.constructor.name === 'TransactWriteCommand') {
+        throw new Error('network timeout after commit');
+      }
+      return {};
+    } },
+  });
+  const result = await repository.rotateToken({
+    tenantId: 'tenant-a', subjectRef: 'subject-a', familyId: 'family-a',
+    currentTokenDigest: digestA, successorTokenDigest: digestB,
+    expectedVersion: 1, rotatedAt: at, idempotencyRef: 'request-rotate-002',
+  });
+  assert.equal(result.outcome, 'rotated');
+  assert.equal(result.reconciled, true);
+});
