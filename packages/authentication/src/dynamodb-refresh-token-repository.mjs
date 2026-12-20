@@ -53,12 +53,14 @@ function family(value) {
 }
 function digest(value, expectedFamily) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new TypeError('initialDigestRecord must be an object.');
-  const keys = ['tenantId', 'subjectRef', 'familyId', 'tokenDigest', 'generation', 'status', 'createdAt', 'expiresAt'];
+  const keys = ['tenantId', 'subjectRef', 'familyId', 'sessionId', 'subjectEpoch', 'tokenDigest', 'generation', 'status', 'createdAt', 'expiresAt'];
   if (Object.keys(value).some(key => !keys.includes(key)) || keys.some(key => !Object.hasOwn(value, key))) throw new TypeError('Digest record has an invalid shape.');
-  for (const field of ['tenantId', 'subjectRef', 'familyId', 'tokenDigest']) id(value[field], field);
+  for (const field of ['tenantId', 'subjectRef', 'familyId', 'sessionId', 'tokenDigest']) id(value[field], field);
+  if (!Number.isSafeInteger(value.subjectEpoch) || value.subjectEpoch < 0) throw new TypeError('Digest subjectEpoch must be a non-negative safe integer.');
   if (!/^hmac-sha256:v[1-9][0-9]*:[A-Za-z0-9_-]{32,}$/.test(value.tokenDigest)) throw new TypeError('Only versioned keyed digests are accepted.');
   if (value.tenantId !== expectedFamily.tenantId || value.subjectRef !== expectedFamily.subjectRef ||
-      value.familyId !== expectedFamily.familyId || value.generation !== 0 || value.status !== 'active' ||
+      value.familyId !== expectedFamily.familyId || value.sessionId !== expectedFamily.sessionId ||
+      value.subjectEpoch !== expectedFamily.subjectEpoch || value.generation !== 0 || value.status !== 'active' ||
       value.createdAt !== expectedFamily.createdAt || value.expiresAt !== expectedFamily.expiresAt) {
     throw new TypeError('Initial digest must match its family bindings.');
   }
@@ -204,7 +206,7 @@ export class DynamoDbRefreshTokenRepository {
         {
           Put: {
             TableName: this.tableName,
-            Item: { ...successorKey, entityType: 'refresh_digest', tenantId, subjectRef, familyId, tokenDigest: successorTokenDigest, generation: expectedVersion, status: 'active', createdAt: rotatedAt, expiresAt: familyRecord.expiresAt },
+            Item: { ...successorKey, entityType: 'refresh_digest', tenantId, subjectRef, familyId, sessionId: familyRecord.sessionId, subjectEpoch: familyRecord.subjectEpoch, tokenDigest: successorTokenDigest, generation: expectedVersion, status: 'active', createdAt: rotatedAt, expiresAt: familyRecord.expiresAt },
             ConditionExpression: 'attribute_not_exists(pk) AND attribute_not_exists(sk)',
           },
         },
