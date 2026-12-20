@@ -107,8 +107,38 @@ export class DynamoDbSessionEpochRepository {
     if (!response.Item || response.Item.entityType !== 'session') return null;
     const session = validateSessionEpochBinding(strip(response.Item));
     const epoch = await this.findSubjectEpoch({ tenantId, subjectRef });
-    if (!epoch || epoch.epoch !== session.subjectEpoch) return null;
+    if (!epoch || epoch.epoch !== session.subjectEpoch || session.status !== 'active' ||
+        Date.parse(session.expiresAt) <= Date.now()) return null;
     return session;
+  }
+
+  async revokeSession(input) {
+    for (const field of ['tenantId', 'subjectRef', 'sessionId', 'reasonCode']) required(input?.[field], field);
+    if (!Number.isSafeInteger(input.expectedVersion) || input.expectedVersion < 1) throw new TypeError('expectedVersion is invalid.');
+    if (typeof input.revokedAt !== 'string' || !Number.isFinite(Date.parse(input.revokedAt)) ||
+        new Date(input.revokedAt).toISOString() !== input.revokedAt) throw new TypeError('revokedAt is invalid.');
+    try {
+      const response = await this.documentClient.send(new UpdateCommand({
+        TableName: this.tableName,
+        Key: sessionKey(input.tenantId, input.subjectRef, input.sessionId),
+        UpdateExpression: 'SET #status = :revoked, #version = #version + :one, #revokedAt = :revokedAt, #reasonCode = :reasonCode',
+        ConditionExpression: '#entityType = :session AND #status = :active AND #version = :expectedVersion',
+        ExpressionAttributeNames: {
+          '#entityType': 'entityType', '#status': 'status', '#version': 'version',
+          '#revokedAt': 'revokedAt', '#reasonCode': 'revocationReasonCode',
+        },
+        ExpressionAttributeValues: {
+          ':session': 'session', ':active': 'active', ':revoked': 'revoked',
+          ':one': 1, ':expectedVersion': input.expectedVersion,
+          ':revokedAt': input.revokedAt, ':reasonCode': input.reasonCode,
+        },
+        ReturnValues: 'ALL_NEW',
+      }));
+      return validateSessionEpochBinding(strip(response.Attributes));
+    } catch (error) {
+      if (conditional(error)) throw new Error('MAS session revocation version conflict.');
+      throw new Error('MAS session revocation unavailable.');
+    }
   }
 
   async revokeSubjectSessions(input) {
