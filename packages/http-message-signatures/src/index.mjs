@@ -1,4 +1,4 @@
-import { createHash, createPublicKey, randomUUID, verify as verifyEd25519, X509Certificate } from 'node:crypto';
+import { createHash, createPublicKey, randomUUID, webcrypto, X509Certificate } from 'node:crypto';
 import { readFile, realpath, stat } from 'node:fs/promises';
 import { request as httpsRequest } from 'node:https';
 import { createSecureContext } from 'node:tls';
@@ -414,8 +414,12 @@ export async function createMasDiiAuthorizationHttpClient({
   }
   // Validates the client private-key/certificate pair and CA material before any request is sent.
   createSecureContext({ key: clientKeyPem, cert: clientCertPem, ca: serverCaPem, minVersion: 'TLSv1.2' });
-  const diiPublicKey = createPublicKey(responsePublicPem);
-  if (diiPublicKey.asymmetricKeyType !== 'ed25519') throw new Error('DII response verification key must be Ed25519.');
+  const diiPublicKeyObject = createPublicKey(responsePublicPem);
+  if (diiPublicKeyObject.asymmetricKeyType !== 'ed25519') throw new Error('DII response verification key must be Ed25519.');
+  const diiPublicKey = await webcrypto.subtle.importKey(
+    'spki', diiPublicKeyObject.export({ type: 'spki', format: 'der' }),
+    { name: 'Ed25519' }, false, ['verify'],
+  );
 
   const signer = injectedSigner ?? await createMasDiiKmsRequestSigner({ env });
   if (!signer || signer.keyId !== requestKeyId || typeof signer.sign !== 'function') {
@@ -445,12 +449,12 @@ export async function createMasDiiAuthorizationHttpClient({
     // Peer, tenant, authority, algorithm and immutable key ID are checked before this resolver runs.
     return closed ? null : diiPublicKey;
   }
-  function verifySignature({ signature, signingString, algorithm, peerIdentity, tenantContext: context }) {
+  async function verifySignature({ signature, signingString, algorithm, peerIdentity, tenantContext: context }) {
     if (closed || String(algorithm).toLowerCase() !== 'ed25519' ||
         peerIdentity?.id !== diiPeerId || context?.tenantId !== tenantId ||
         !(signature instanceof Uint8Array) ||
         !(signingString instanceof Uint8Array) && typeof signingString !== 'string') return false;
-    try { return verifyEd25519(null, Buffer.from(signingString), diiPublicKey, Buffer.from(signature)); }
+    try { return await webcrypto.subtle.verify('Ed25519', diiPublicKey, signature, new TextEncoder().encode(signingString)); }
     catch { return false; }
   }
   const now = () => new Date();
