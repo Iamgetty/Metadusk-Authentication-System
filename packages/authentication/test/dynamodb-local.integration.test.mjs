@@ -10,6 +10,7 @@ import {
 import { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
 import { DynamoDbEnrollmentIntentRepository } from '../src/dynamodb-enrollment-intent-repository.mjs';
 import { DynamoDbSessionEpochRepository } from '../src/dynamodb-session-epoch-repository.mjs';
+import { DynamoDbRefreshTokenRepository } from '../src/dynamodb-refresh-token-repository.mjs';
 
 const endpoint = process.env.DYNAMODB_LOCAL_ENDPOINT;
 const at = '2026-12-18T12:00:00.000Z';
@@ -199,6 +200,43 @@ test('DynamoDB Local qualifies reservation, atomic completion, lookup and creden
       ...subject, expectedEpoch: 0, revokedAt: updatedAt, reasonCode: 'subject_revocation',
     });
     assert.equal(nextEpoch.epoch, 1);
+
+    
+    const refreshSubject = { tenantId: 'tenant-local', subjectRef: 'subject-refresh-local' };
+    const refreshEpoch = await sessions.initializeSubjectEpoch({ ...refreshSubject, updatedAt: at });
+    const refreshSession = {
+      ...refreshSubject, sessionId: 'session-refresh-local', clientId: 'client-local',
+      status: 'active', version: 1, subjectEpoch: refreshEpoch.epoch,
+      createdAt: at, expiresAt: '2099-01-01T00:00:00.000Z',
+    };
+    await sessions.createSession(refreshSession);
+    const refresh = new DynamoDbRefreshTokenRepository({ documentClient, tableName });
+    const familyRecord = {
+      familyId: 'family-refresh-local', ...refreshSubject,
+      sessionId: refreshSession.sessionId, subjectEpoch: refreshEpoch.epoch,
+      status: 'active', version: 1, generation: 0,
+      createdAt: at, expiresAt: '2099-01-01T00:00:00.000Z',
+    };
+    const firstDigest = 'hmac-sha256:v1:' + 'A'.repeat(43);
+    const secondDigest = 'hmac-sha256:v1:' + 'B'.repeat(43);
+    await refresh.createTokenFamily({
+      familyRecord,
+      initialDigestRecord: {
+        ...refreshSubject, familyId: familyRecord.familyId,
+        tokenDigest: firstDigest, generation: 0, status: 'active',
+        createdAt: at, expiresAt: familyRecord.expiresAt,
+      },
+    });
+    const rotated = await refresh.rotateToken({
+      ...refreshSubject, familyId: familyRecord.familyId,
+      currentTokenDigest: firstDigest, successorTokenDigest: secondDigest,
+      expectedVersion: 1, rotatedAt: updatedAt, idempotencyRef: 'rotate-local-001',
+    });
+    assert.equal(rotated.outcome, 'rotated');
+    assert.equal(rotated.version, 2);
+    assert.equal((await refresh.findTokenFamily({
+      ...refreshSubject, familyId: familyRecord.familyId,
+    })).version, 2);
   } finally {
     try {
       await client.send(new DeleteTableCommand({ TableName: tableName }));
