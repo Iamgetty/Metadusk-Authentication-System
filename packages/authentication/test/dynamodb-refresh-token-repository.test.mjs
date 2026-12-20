@@ -124,6 +124,31 @@ test('reused predecessor digest returns typed replay_detected and does not autho
   assert.equal(result.outcome, 'replay_detected');
 });
 
+test('old idempotency receipt cannot return a successor after the family has rotated again', async () => {
+  const repository = new DynamoDbRefreshTokenRepository({
+    tableName: 'mas-test',
+    documentClient: { send: async command => {
+      if (command.constructor.name !== 'GetCommand') throw new Error('No write is expected.');
+      const key = command.input.Key.sk;
+      if (key.startsWith('ROTATION#')) return { Item: {
+        entityType: 'refresh_rotation', idempotencyRef: 'request-old',
+        predecessorDigestRef: digestA, successorDigestRef: digestB,
+        expectedVersion: 1, committedVersion: 2,
+      } };
+      if (key.startsWith('FAMILY#')) return { Item: {
+        entityType: 'refresh_family', ...familyRecord(), version: 3, generation: 2,
+      } };
+      throw new Error('The adapter must reject the stale receipt before any more reads.');
+    } },
+  });
+  const result = await repository.rotateToken({
+    tenantId: 'tenant-a', subjectRef: 'subject-a', familyId: 'family-a',
+    currentTokenDigest: digestA, successorTokenDigest: digestB,
+    expectedVersion: 1, rotatedAt: at, idempotencyRef: 'request-old',
+  });
+  assert.equal(result.outcome, 'version_conflict');
+});
+
 test('ambiguous write returns success only when exact idempotency and successor are reconciled', async () => {
   let operationReads = 0;
   let familyReads = 0;
