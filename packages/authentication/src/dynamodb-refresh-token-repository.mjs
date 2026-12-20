@@ -183,7 +183,7 @@ export class DynamoDbRefreshTokenRepository {
         {
           Put: {
             TableName: this.tableName,
-            Item: { ...opKey, entityType: 'refresh_rotation', tenantId, subjectRef, familyId, idempotencyRef, successorDigestRef: successorTokenDigest, committedVersion: expectedVersion + 1, committedAt: rotatedAt },
+            Item: { ...opKey, entityType: 'refresh_rotation', tenantId, subjectRef, familyId, idempotencyRef, predecessorDigestRef: currentTokenDigest, successorDigestRef: successorTokenDigest, expectedVersion, committedVersion: expectedVersion + 1, committedAt: rotatedAt },
             ConditionExpression: 'attribute_not_exists(pk) AND attribute_not_exists(sk)',
           },
         },
@@ -193,7 +193,9 @@ export class DynamoDbRefreshTokenRepository {
       const operation = await this.documentClient.send(new GetCommand({ TableName: this.tableName, Key: opKey, ConsistentRead: true })).catch(() => ({}));
       if (operation.Item?.entityType === 'refresh_rotation' &&
           operation.Item.idempotencyRef === idempotencyRef &&
+          operation.Item.predecessorDigestRef === currentTokenDigest &&
           operation.Item.successorDigestRef === successorTokenDigest &&
+          operation.Item.expectedVersion === expectedVersion &&
           operation.Item.committedVersion === expectedVersion + 1) {
         return Object.freeze({ outcome: 'rotated', familyId, version: expectedVersion + 1, successorTokenDigest, reconciled: true });
       }
