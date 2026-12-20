@@ -446,8 +446,8 @@ export async function createMasDiiAuthorizationHttpClient({
         peerIdentity?.id !== diiPeerId || context?.tenantId !== tenantId) return null;
     return diiPublicKey;
   }
-  function verifySignature({ key, signature, signingString, algorithm, keyId, peerIdentity, tenantContext: context }) {
-    if (closed || keyId !== responseKeyId || algorithm !== 'ed25519' ||
+  function verifySignature({ signature, signingString, algorithm, peerIdentity, tenantContext: context }) {
+    if (closed || String(algorithm).toLowerCase() !== 'ed25519' ||
         peerIdentity?.id !== diiPeerId || context?.tenantId !== tenantId ||
         !(signature instanceof Uint8Array) ||
         !(signingString instanceof Uint8Array) && typeof signingString !== 'string') return false;
