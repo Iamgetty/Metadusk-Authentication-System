@@ -172,7 +172,10 @@ test('ambiguous write returns success only when exact idempotency and successor 
             expectedVersion: 1, committedVersion: 2,
           } };
         }
-        if (key.startsWith('TOKEN#')) return { Item: { entityType: 'refresh_digest', status: 'active', generation: 0 } };
+        if (key.startsWith('TOKEN#')) return { Item: {
+          entityType: 'refresh_digest', status: 'active', generation: 1,
+          subjectEpoch: 4, sessionId: 'session-a',
+        } };
       }
       if (command.constructor.name === 'TransactWriteCommand') {
         throw new Error('network timeout after commit');
