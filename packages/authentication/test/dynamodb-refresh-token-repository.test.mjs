@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DynamoDbRefreshTokenRepository } from '../src/dynamodb-refresh-token-repository.mjs';
+import { DynamoDbRefreshTokenRepository } from '../src/dynamodb-refresh-token-repository.mjs';\nimport { encodeDynamoDbKeyPart } from '../src/dynamodb-key-encoding.mjs';
 
 const at = '2026-12-20T10:00:00.000Z';
 const later = '2027-01-01T00:00:00.000Z';
@@ -93,7 +93,7 @@ test('rotation atomically consumes predecessor, creates one successor and record
   assert.equal(transaction.input.TransactItems.length, 6);
   assert.match(transaction.input.TransactItems[3].Update.ConditionExpression, /#status = :active/);
   assert.match(transaction.input.TransactItems[4].Put.ConditionExpression, /attribute_not_exists/);
-  assert.equal(transaction.input.TransactItems[5].Put.Item.successorDigestRef, digestB);
+  const rotation = transaction.input.TransactItems[5].Put.Item;\n  assert.equal(rotation.successorDigestHash, encodeDynamoDbKeyPart(digestB, 'successor-digest-ref'));\n  assert.equal(Object.hasOwn(rotation, 'successorDigestRef'), false);
 });
 
 test('reused predecessor digest returns typed replay_detected and does not authorize rotation', async () => {
