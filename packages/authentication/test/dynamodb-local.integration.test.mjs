@@ -238,6 +238,37 @@ test('DynamoDB Local qualifies reservation, atomic completion, lookup and creden
     assert.equal((await refresh.findTokenFamily({
       ...refreshSubject, familyId: familyRecord.familyId,
     })).version, 2);
+
+    
+    const raceFamily = {
+      ...familyRecord, familyId: 'family-refresh-race-local',
+    };
+    const raceFirst = 'hmac-sha256:v1:' + 'C'.repeat(43);
+    const raceSecondA = 'hmac-sha256:v1:' + 'D'.repeat(43);
+    const raceSecondB = 'hmac-sha256:v1:' + 'E'.repeat(43);
+    await refresh.createTokenFamily({
+      familyRecord: raceFamily,
+      initialDigestRecord: {
+        ...refreshSubject, familyId: raceFamily.familyId,
+        sessionId: raceFamily.sessionId, subjectEpoch: raceFamily.subjectEpoch,
+        tokenDigest: raceFirst, generation: 0, status: 'active',
+        createdAt: at, expiresAt: raceFamily.expiresAt,
+      },
+    });
+    const concurrentRotations = await Promise.all([
+      refresh.rotateToken({
+        ...refreshSubject, familyId: raceFamily.familyId,
+        currentTokenDigest: raceFirst, successorTokenDigest: raceSecondA,
+        expectedVersion: 1, rotatedAt: updatedAt, idempotencyRef: 'race-rotation-a',
+      }),
+      refresh.rotateToken({
+        ...refreshSubject, familyId: raceFamily.familyId,
+        currentTokenDigest: raceFirst, successorTokenDigest: raceSecondB,
+        expectedVersion: 1, rotatedAt: updatedAt, idempotencyRef: 'race-rotation-b',
+      }),
+    ]);
+    assert.equal(concurrentRotations.filter(result => result.outcome === 'rotated').length, 1);
+    assert.equal(concurrentRotations.filter(result => result.outcome === 'replay_detected').length, 1);
   } finally {
     try {
       await client.send(new DeleteTableCommand({ TableName: tableName }));
