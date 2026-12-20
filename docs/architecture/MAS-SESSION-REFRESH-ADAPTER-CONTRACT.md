@@ -106,3 +106,40 @@ No representative maximum-bound item-size fixture or reproducible capacity repor
 4. A load/concurrency qualification with throttling and consumed-capacity evidence in an authorized environment. No capacity/billing-mode changes are permitted.
 
 **Gate status:** current-head CI passed; source-level fixes committed; independent review approval is stale relative to the current head and must be refreshed; capacity qualification remains open; no production runtime integration or deployment authorized.
+
+
+### Reproducible capacity estimate (maximum accepted ASCII identifiers)
+
+A deterministic estimator and regression fixture now live at:
+- `packages/authentication/src/dynamodb-capacity-estimator.mjs`
+- `packages/authentication/test/dynamodb-capacity-estimator.test.mjs`
+- exported as `@metadusk/mas-authentication/dynamodb-capacity-estimator`
+
+The fixture uses 256-byte ASCII identifiers (the adapter's current maximum), 256-byte versioned digest strings, maximum safe-integer version/epoch values, the actual base64url key shapes, and the actual four rotation write-item attribute sets. It uses AWS's documented UTF-8 string sizing and approximate number sizing, rounds each write item independently to 1 KB, applies the 2x transactional write multiplier, and calculates transactional condition reads in 4 KB units.
+
+| Rotation write item | Estimated bytes | Transactional WCU |
+|---|---:|---:|
+| Refresh-family update (including updatedAt) | 2,303 | 6 |
+| Consumed predecessor digest update | 2,899 | 6 |
+| Successor digest put | 2,863 | 6 |
+| Idempotency receipt put | 3,122 | 8 |
+| **Total** | **11,187** | **26 WCU** |
+
+The two transactional condition checks use the epoch and session records:
+- Epoch item: 1,607 bytes → 2 transactional RCU.
+- Session item: 2,245 bytes → 2 transactional RCU.
+- **ConditionCheck total: 4 transactional RCU.**
+
+The normal rotation path also performs five strongly consistent preflight GetItem reads (idempotency receipt, predecessor digest, family, epoch and session). Under the fixture's sub-4-KB item sizes, that is **5 additional RCU**. The modeled normal-path total is therefore 26 transactional WCU and 9 RCU (4 transactional + 5 strongly consistent), before any retries, contention, other MAS workloads or capacity consumed by cancelled transactions.
+
+**Important result:** the single maximum-bound rotation already estimates at **26 WCU**, exceeding the shared 25 WCU ceiling before enrollment, credential operations, session writes or any concurrent request. Therefore the adapter cannot be capacity-qualified for every value currently accepted by its maximum identifier/digest bounds under the existing ceiling. This is a worst-case accepted-input bound, not a claim that typical production identifiers consume 26 WCU. Do not silently narrow the accepted schema or raise table capacity; obtain a compatibility decision and an approved workload profile first.
+
+The estimator uses AWS's published item-size approximation for Number attributes; AWS describes number sizing as one byte per two significant digits plus one byte. Item storage overhead (100 bytes) is not included in read/write throughput sizing. References:
+- https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/CapacityUnitCalculations.html
+- https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/read-write-operations.html
+
+**Additional key-boundary finding:** the 256-character identifier validator does not enforce DynamoDB's UTF-8 byte limits after key encoding. Two 256-character identifiers made entirely of four-byte UTF-8 characters each encode to 1,366 base64url bytes; the resulting tenant+subject partition key is approximately 2,748 bytes, exceeding DynamoDB's 2,048-byte partition-key maximum. The current adapter therefore accepts some Unicode identifiers that DynamoDB cannot store as keys. This requires a separate compatibility decision (for example, a documented ASCII/byte-length rule or a key-derivation change); neither has been applied.
+
+This is an analytical estimate, not consumed-capacity telemetry. DynamoDB Local tests validate transaction behavior but do not establish provisioned-capacity consumption, throttling, hot-partition behavior or the shared-table workload budget. A load qualification in an authorized environment remains required, and no table capacity/billing setting may be changed.
+
+**Review status:** the newly recorded collaborator approval predates the capacity-estimator commits and is not approval of the latest head. Fresh independent review is required after CI completes.
