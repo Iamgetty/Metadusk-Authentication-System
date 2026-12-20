@@ -34,7 +34,7 @@ test('completion uses one D1 batch with guarded credential and outbox inserts',a
   subjectRef:'s',enrollmentRequestRef:'r',credentialId:'id',occurredAt:'2026-01-01T00:00:00.000Z'},
   completedAt:'2026-01-01T00:00:00.000Z'};
  await assert.rejects(repo.completeEnrollmentIntent(input),/completion conflict/);
- assert.equal(db.calls.length,2);
+ assert.equal(db.calls.length,3);
  const batch=db.calls.find(call=>call.kind==='batch');
  assert.equal(batch.stmts.length,3);
  assert.match(batch.stmts[1].sql,/INSERT OR IGNORE INTO mas_password_credentials/);
