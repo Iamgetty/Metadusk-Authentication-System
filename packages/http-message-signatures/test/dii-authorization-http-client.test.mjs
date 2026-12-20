@@ -9,8 +9,8 @@ import { createHash, generateKeyPairSync, sign as signEd25519 } from 'node:crypt
 import { signAsRFC9421ToRequestOrResponse } from '@misskey-dev/node-http-message-signatures';
 import {
   createMasDiiAuthorizationHttpClient,
-  DII_MAS_SIGNATURE_LABEL,
-  DII_MAS_SIGNATURE_COMPONENTS,
+  HTTP_SIGNATURE_LABEL,
+  CORRELATION_HEADER,
 } from '../src/index.mjs';
 
 class FakeClientRequest extends EventEmitter {
@@ -110,7 +110,7 @@ test('MAS DII HTTPS client signs requests and verifies the DII response before r
       const body = Buffer.from(JSON.stringify({ decision: 'allow', tenantId: 'metadusk-production' }));
       response.setHeader('Content-Digest', 'sha-256=:' + createHash('sha256').update(body).digest('base64') + ':');
       await signAsRFC9421ToRequestOrResponse(response, {
-        [DII_MAS_SIGNATURE_LABEL]: {
+        [HTTP_SIGNATURE_LABEL]: {
           key: {
             keyId: 'dii-mas-response-ed25519-v1',
             algorithm: { name: 'Ed25519' },
@@ -119,7 +119,11 @@ test('MAS DII HTTPS client signs requests and verifies the DII response before r
               signEd25519(null, new TextEncoder().encode(signingString), diiKeys.privateKey),
             ),
           },
-          identifiers: [...DII_MAS_SIGNATURE_COMPONENTS.response],
+          identifiers: [
+            '@status', 'content-type', 'content-digest',
+            '"@method";req', '"@authority";req', '"@path";req',
+            '"content-type";req', '"content-digest";req', `"${CORRELATION_HEADER}";req`,
+          ],
           created: Math.floor(Date.now() / 1000),
           expiresAfter: 30,
         },
