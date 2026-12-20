@@ -9,7 +9,10 @@ test('session creation transaction is conditional on the exact current subject e
   let captured;
   const repository = new DynamoDbSessionEpochRepository({
     tableName: 'mas-local-test',
-    documentClient: { send: async command => { captured = command; return {}; } },
+    documentClient: { send: async command => {
+      if (command.constructor.name === 'GetCommand') return { Item: { pk: 'p', sk: 'e', entityType: 'subject_revocation_epoch', tenantId: 'tenant-a', subjectRef: 'subject-a', epoch: 7, updatedAt: now } };
+      captured = command; return {};
+    } },
   });
   const session = {
     tenantId: 'tenant-a', subjectRef: 'subject-a', sessionId: 'session-a',
@@ -48,6 +51,7 @@ test('subject revocation compare-and-sets and increments the epoch', async () =>
   const repository = new DynamoDbSessionEpochRepository({
     tableName: 'mas-local-test',
     documentClient: { send: async command => {
+      if (command.constructor.name === 'GetCommand') return { Item: { pk: 'p', sk: 'e', entityType: 'subject_revocation_epoch', tenantId: 'tenant-a', subjectRef: 'subject-a', epoch: 7, updatedAt: now } };
       captured = command;
       return { Attributes: { pk: 'p', sk: 's', entityType: 'subject_revocation_epoch', tenantId: 'tenant-a', subjectRef: 'subject-a', epoch: 8, updatedAt: later } };
     } },
