@@ -24,7 +24,7 @@ test('family creation atomically checks epoch and session and creates family plu
   const record = familyRecord();
   const initialDigestRecord = {
     tenantId: record.tenantId, subjectRef: record.subjectRef, familyId: record.familyId,
-    tokenDigest: digestA, generation: 0, status: 'active',
+    sessionId: record.sessionId, subjectEpoch: record.subjectEpoch, tokenDigest: digestA, generation: 0, status: 'active',
     createdAt: at, expiresAt: later,
   };
   const result = await repository.createTokenFamily({ familyRecord: record, initialDigestRecord });
