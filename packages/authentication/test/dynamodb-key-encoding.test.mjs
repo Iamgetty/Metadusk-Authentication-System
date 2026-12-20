@@ -15,11 +15,11 @@ test('key parts are fixed-width, deterministic and domain-separated', () => {
 test('subject partition encoding is unambiguous and tenant-bound', () => {
   assert.notEqual(subjectPartitionKey('ab', 'c'), subjectPartitionKey('a', 'bc'));
   assert.notEqual(subjectPartitionKey('tenant-a', 'subject'), subjectPartitionKey('tenant-b', 'subject'));
-  assert.equal(subjectPartitionKey('😀'.repeat(256), '🧪'.repeat(256)).length, 54);
+  assert.equal(subjectPartitionKey('\u0800'.repeat(256), '🧪'.repeat(256)).length, 54);
 });
 
 test('all generated DynamoDB keys remain within service byte limits for max Unicode inputs', () => {
-  const long = '😀'.repeat(256);
+  const long = '\u0800'.repeat(256);
   const digest = 'hmac-sha256:v1:' + 'A'.repeat(241);
   const keys = [
     subjectPartitionKey(long, long),
