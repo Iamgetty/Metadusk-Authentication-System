@@ -78,3 +78,23 @@ At commit `870fb7d460d73c0089e63f732b7562ff097b497f`, MAS core verification push
 ## 8. Approval boundary
 
 The subject-epoch, typed replay and exact-reconciliation policies are approved for repository implementation. This does not authorize AWS provisioning, table changes, IAM, customer database access, secret/key creation, image publishing, deployment, endpoint exposure, PR merge, or production traffic changes. Those remain separately gated.
+
+
+## 9. Review and capacity qualification update
+
+The first source-level review identified and corrected two refresh-lifecycle defects on the PR branch:
+
+- Refresh-family expiry is now required to be no later than its parent session expiry, both during preflight and in the transactional session condition.
+- Ambiguous retry reconciliation now requires the family to remain at the exact committed version/generation and the exact successor digest to remain active and bound to that family/session. A stale idempotency receipt cannot return an already-superseded successor as a successful rotation.
+
+Regression tests were added for both cases. These are author-side review fixes, not an independent review. No independent reviewer approval has been recorded.
+
+### Capacity result: not qualified
+
+A static upper-bound estimate using the currently accepted 256-character identifier limits and the accepted versioned-HMAC digest shape produces approximate DynamoDB item sizes of 1.6 KiB for the subject-epoch condition item, 2.3 KiB for the session condition item, 2.3 KiB for the family item, 2.8 KiB for each digest item, and 3.1 KiB for the idempotency item. A six-action refresh rotation therefore has an estimated transactional write demand of approximately 34 WCUs (2 × (2 + 3 + 3 + 3 + 3 + 3)), before retries or concurrent enrollment/credential writes. This exceeds the shared 25 WCU ceiling.
+
+This is a conservative static estimate from the maximum lengths the adapter currently accepts, not a measured production workload. It is sufficient to show that the current input contract cannot guarantee the 25 WCU ceiling for every accepted input. Qualification requires a deliberate resolution: tighten the persisted identifier/digest bounds with compatibility evidence, or revise the approved key/item design without adding a table, index, or capacity. Do not change provisioned capacity or billing mode. Runtime ReturnConsumedCapacity and CloudWatch evidence will still be required for an approved workload profile.
+
+The same rotation path performs five strongly consistent preflight reads in the normal path (idempotency record, predecessor digest, family, epoch and session), in addition to transaction capacity. The shared 25 RCU ceiling must be budgeted against all other MAS reads; it is not available exclusively to refresh.
+
+**Gate status:** source-level fixes committed; CI pending on the current head; independent review outstanding; capacity qualification failed for the current maximum-length input envelope; no production runtime integration or deployment authorized.
