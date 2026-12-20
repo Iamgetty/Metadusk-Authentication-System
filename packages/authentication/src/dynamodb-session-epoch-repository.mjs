@@ -58,7 +58,7 @@ export class DynamoDbSessionEpochRepository {
     try {
       await this.documentClient.send(new PutCommand({
         TableName: this.tableName,
-        Item: { ...epochKey(tenantId, subjectRef), entityType: 'subject_revocation_epoch', ...value },
+        Item: { ...epochKey(tenantId, subjectRef), entityType: 'subject_revocation_epoch', ...compactMasRecordAttributes(value, ['tenantId', 'subjectRef']) },
         ConditionExpression: 'attribute_not_exists(pk) AND attribute_not_exists(sk)',
       }));
       return value;
@@ -94,7 +94,7 @@ export class DynamoDbSessionEpochRepository {
           {
             Put: {
               TableName: this.tableName,
-              Item: { ...key, entityType: 'session', ...session },
+              Item: { ...key, entityType: 'session', ...compactMasRecordAttributes(session, ['tenantId', 'subjectRef']) },
               ConditionExpression: 'attribute_not_exists(pk) AND attribute_not_exists(sk)',
             },
           },
@@ -113,7 +113,7 @@ export class DynamoDbSessionEpochRepository {
       TableName: this.tableName, Key: sessionKey(tenantId, subjectRef, sessionId), ConsistentRead: true,
     }));
     if (!response.Item || response.Item.entityType !== 'session') return null;
-    const storedSession = strip(response.Item);
+    const storedSession = hydrateMasRecordAttributes(strip(response.Item), { tenantId, subjectRef });
     delete storedSession.revokedAt;
     delete storedSession.revocationReasonCode;
     const session = validateSessionEpochBinding(storedSession);
