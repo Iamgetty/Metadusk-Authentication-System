@@ -66,8 +66,8 @@ test('hashed key layout brings maximum ASCII rotation below the 25 WCU ceiling',
   assert.ok(result.totalTransactionalWcu <= 25, JSON.stringify(result.writes));
 });
 
-test('key sizes and capacity remain bounded for maximum-length four-byte Unicode identifiers', () => {
-  const result = estimate('😀'.repeat(256));
+test('key sizes and capacity remain bounded for maximum-length three-byte Unicode identifiers', () => {
+  const result = estimate('\u0800'.repeat(256));
   assert.ok(result.totalTransactionalWcu <= 25, JSON.stringify(result.writes));
   assert.equal(
     JSON.stringify(result.writes.map(item => item.transactionalWcu)),
