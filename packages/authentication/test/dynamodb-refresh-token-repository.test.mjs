@@ -175,10 +175,15 @@ test('ambiguous write returns success only when exact idempotency and successor 
             expectedVersion: 1, committedVersion: 2,
           } };
         }
-        if (key.startsWith('TOKEN#')) return { Item: {
-          entityType: 'refresh_digest', tenantId: 'tenant-a', subjectRef: 'subject-a', familyId: 'family-a', tokenDigest: digestB, status: 'active', generation: 1,
-          subjectEpoch: 4, sessionId: 'session-a',
-        } };
+        if (key.startsWith('TOKEN#')) {
+          const tokenDigest = key.endsWith(Buffer.from(digestB, 'utf8').toString('base64url')) ? digestB : digestA;
+          return { Item: {
+            entityType: 'refresh_digest', tenantId: 'tenant-a', subjectRef: 'subject-a', familyId: 'family-a', tokenDigest,
+            status: tokenDigest === digestB ? 'active' : 'consumed',
+            generation: tokenDigest === digestB ? 1 : 0,
+            subjectEpoch: 4, sessionId: 'session-a',
+          } };
+        }
       }
       if (command.constructor.name === 'TransactWriteCommand') {
         throw new Error('network timeout after commit');
