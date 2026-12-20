@@ -11,7 +11,7 @@ function setup({issue=async()=>({accessToken:'access-opaque',refreshToken:'refre
   sessionRepository:{
    findSubjectEpoch:async()=>({tenantId:'t',subjectRef:'s',epoch:3,updatedAt:now}),
    initializeSubjectEpoch:async()=>({tenantId:'t',subjectRef:'s',epoch:0,updatedAt:now}),
-   createSession:async s=>{calls.push({type:'session',value:s});return s;},
+   createSession:async s=>{calls.push({type:'session',value:s});return s;},\n   findSession:async()=>({tenantId:'t',subjectRef:'s',sessionId:'session-a',clientId:'c',status:'active',version:1,subjectEpoch:3,createdAt:now,expiresAt:sessionExpiry}),
    revokeSession:async s=>{calls.push({type:'revoke',value:s});return revoke(s);},
   },
   refreshTokenRepository:{createTokenFamily:async v=>{calls.push({type:'family',value:v});return family(v);}},
@@ -55,4 +55,56 @@ test('session policy cannot extend refresh family beyond the session',async()=>{
  service.sessionPolicy.createWindow=()=>({sessionExpiresAt:refreshExpiry,refreshFamilyExpiresAt:sessionExpiry});
  await assert.rejects(service.authenticate({context:{},password:'valid'}),/invalid or out-of-bounds/);
  assert.equal(calls.length,0);
+});
+
+const refreshClaims={tenantId:'t',subjectRef:'s',clientId:'c',sessionId:'session-a',familyId:'family-a',subjectEpoch:3,generation:0,tokenDigest:digest};
+function refreshSetup({familyGeneration=0,rotation={outcome:'rotated',version:2,reconciled:false}}={}) {
+ const {service,calls}=setup();
+ let rotationInput,successorContext,accessContext;
+ service.sessionRepository.findSession=async()=>({tenantId:'t',subjectRef:'s',sessionId:'session-a',clientId:'c',status:'active',version:1,subjectEpoch:3,createdAt:now,expiresAt:sessionExpiry});
+ service.refreshTokenRepository.findTokenFamily=async()=>({familyId:'family-a',tenantId:'t',subjectRef:'s',sessionId:'session-a',subjectEpoch:3,status:'active',version:familyGeneration+1,generation:familyGeneration,createdAt:now,expiresAt:refreshExpiry});
+ service.refreshTokenRepository.rotateToken=async input=>{rotationInput=input;return rotation;};
+ service.tokenIssuer={
+  verifyRefreshToken:async()=>refreshClaims,
+  issueRefreshSuccessor:async input=>{successorContext=input;return{refreshToken:'refresh-successor',refreshTokenDigest:'hmac-sha256:v1:'+'B'.repeat(43)};},
+  issueAccessToken:async input=>{accessContext=input;return'access-successor';},
+  issueSessionTokens:async()=>({accessToken:'a',refreshToken:'r',refreshTokenDigest:digest}),
+ };
+ return {service,calls,get rotationInput(){return rotationInput;},get successorContext(){return successorContext;},get accessContext(){return accessContext;}};
+}
+test('refresh rotates one keyed digest and returns successor credentials only after repository success',async()=>{
+ const x=refreshSetup();
+ const r=await x.service.refresh({refreshToken:'old-opaque-refresh',idempotencyRef:'refresh-request-1'});
+ assert.equal(r.outcome,'rotated');
+ assert.equal(r.accessToken,'access-successor');
+ assert.equal(r.refreshToken,'refresh-successor');
+ assert.equal(x.rotationInput.currentTokenDigest,digest);
+ assert.match(x.rotationInput.successorTokenDigest,/^hmac-sha256:v1:/);
+ assert.equal(Object.hasOwn(x.rotationInput,'refreshToken'),false);
+ assert.equal(x.successorContext.generation,1);
+ assert.equal(x.successorContext.idempotencyRef,'refresh-request-1');
+ assert.equal(x.accessContext.sessionExpiresAt,sessionExpiry);
+});
+test('refresh replay returns no replacement credentials',async()=>{
+ const x=refreshSetup({rotation:{outcome:'replay_detected',familyId:'family-a'}});
+ const r=await x.service.refresh({refreshToken:'reused-refresh',idempotencyRef:'replay-request'});
+ assert.equal(r.outcome,'replay_detected');
+ assert.equal(Object.hasOwn(r,'refreshToken'),false);
+ assert.equal(x.accessContext,undefined);
+});
+test('ambiguous retry uses the same generation and idempotency reference to reconcile the prior rotation',async()=>{
+ const x=refreshSetup({familyGeneration:1,rotation:{outcome:'rotated',version:2,reconciled:true}});
+ const r=await x.service.refresh({refreshToken:'old-opaque-refresh',idempotencyRef:'same-request'});
+ assert.equal(r.outcome,'rotated');
+ assert.equal(r.reconciled,true);
+ assert.equal(x.rotationInput.expectedVersion,1);
+ assert.equal(x.successorContext.generation,1);
+ assert.equal(x.successorContext.idempotencyRef,'same-request');
+});
+test('refresh rejects a token whose tenant binding does not match the family',async()=>{
+ const x=refreshSetup();
+ x.service.refreshTokenRepository.findTokenFamily=async()=>({familyId:'family-a',tenantId:'other-tenant',subjectRef:'s',sessionId:'session-a',subjectEpoch:3,status:'active',version:1,generation:0,expiresAt:refreshExpiry});
+ const r=await x.service.refresh({refreshToken:'cross-tenant-token',idempotencyRef:'request-cross-tenant'});
+ assert.equal(r.outcome,'revoked');
+ assert.equal(x.rotationInput,undefined);
 });
