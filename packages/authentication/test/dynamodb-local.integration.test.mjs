@@ -202,6 +202,27 @@ test('DynamoDB Local qualifies reservation, atomic completion, lookup and creden
     assert.equal(nextEpoch.epoch, 1);
 
     
+    // A first session and subject-wide revocation racing on a missing epoch
+    // must never leave a session valid after the epoch increment.
+    const raceSubject = { tenantId: 'tenant-local', subjectRef: 'subject-epoch-race-local' };
+    const raceSession = {
+      ...raceSubject, sessionId: 'session-epoch-race-local', clientId: 'client-local',
+      status: 'active', version: 1, subjectEpoch: 0,
+      createdAt: at, expiresAt: '2099-01-01T00:00:00.000Z',
+    };
+    const epochRace = await Promise.allSettled([
+      sessions.createSession(raceSession),
+      sessions.revokeSubjectSessions({
+        ...raceSubject, expectedEpoch: 0, revokedAt: updatedAt, reasonCode: 'race_test',
+      }),
+    ]);
+    assert.equal(epochRace[1].status, 'fulfilled');
+    assert.equal(epochRace[1].value.epoch, 1);
+    assert.equal(await sessions.findSession({
+      ...raceSubject, sessionId: raceSession.sessionId,
+    }), null);
+
+    
     const refreshSubject = { tenantId: 'tenant-local', subjectRef: 'subject-refresh-local' };
     const refreshEpoch = await sessions.initializeSubjectEpoch({ ...refreshSubject, updatedAt: at });
     const refreshSession = {
