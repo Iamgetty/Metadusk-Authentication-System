@@ -84,6 +84,16 @@ export class DynamoDbRefreshTokenRepository {
     const record = family(input?.familyRecord);
     const initial = digest(input?.initialDigestRecord, record);
     const { tenantId, subjectRef, sessionId } = record;
+    const [epochState, sessionState] = await Promise.all([
+      this.documentClient.send(new GetCommand({ TableName: this.tableName, Key: epochKey(tenantId, subjectRef), ConsistentRead: true })),
+      this.documentClient.send(new GetCommand({ TableName: this.tableName, Key: sessionKey(tenantId, subjectRef, sessionId), ConsistentRead: true })),
+    ]);
+    if (epochState.Item?.entityType !== 'subject_revocation_epoch' || epochState.Item.epoch !== record.subjectEpoch ||
+        sessionState.Item?.entityType !== 'session' || sessionState.Item.status !== 'active' ||
+        sessionState.Item.subjectEpoch !== record.subjectEpoch ||
+        Date.parse(sessionState.Item.expiresAt ?? 0) <= Date.parse(record.createdAt)) {
+      throw new Error('MAS refresh-family creation rejected: session or subject epoch is not active.');
+    }
     try {
       await this.documentClient.send(new TransactWriteCommand({ TransactItems: [
         {
@@ -157,16 +167,20 @@ export class DynamoDbRefreshTokenRepository {
     }
     const familyResponse = await this.documentClient.send(new GetCommand({ TableName: this.tableName, Key: fKey, ConsistentRead: true }));
     const familyRecord = familyResponse.Item?.entityType === 'refresh_family' ? clean(familyResponse.Item) : null;
-    if (!familyRecord || familyRecord.status !== 'active' || familyRecord.version !== expectedVersion ||
-        Date.parse(familyRecord.expiresAt) <= Date.parse(rotatedAt)) {
-      return Object.freeze({ outcome: 'version_conflict', familyId });
-    }
-    const sessionResponse = await this.documentClient.send(new GetCommand({
-      TableName: this.tableName, Key: sessionKey(tenantId, subjectRef, familyRecord.sessionId), ConsistentRead: true,
-    }));
+    if (!familyRecord) return Object.freeze({ outcome: 'version_conflict', familyId });
+    if (familyRecord.status !== 'active') return Object.freeze({ outcome: 'revoked', familyId });
+    if (familyRecord.version !== expectedVersion) return Object.freeze({ outcome: 'version_conflict', familyId });
+    if (Date.parse(familyRecord.expiresAt) <= Date.parse(rotatedAt)) return Object.freeze({ outcome: 'expired', familyId });
+    const [epochState, sessionResponse] = await Promise.all([
+      this.documentClient.send(new GetCommand({ TableName: this.tableName, Key: epochKey(tenantId, subjectRef), ConsistentRead: true })),
+      this.documentClient.send(new GetCommand({
+        TableName: this.tableName, Key: sessionKey(tenantId, subjectRef, familyRecord.sessionId), ConsistentRead: true,
+      })),
+    ]);
     const session = sessionResponse.Item?.entityType === 'session' ? sessionResponse.Item : null;
-    if (!session || session.status !== 'active' || session.subjectEpoch !== familyRecord.subjectEpoch ||
-        Date.parse(session.expiresAt) <= Date.parse(rotatedAt)) return Object.freeze({ outcome: 'revoked', familyId });
+    if (epochState.Item?.epoch !== familyRecord.subjectEpoch || !session || session.status !== 'active' ||
+        session.subjectEpoch !== familyRecord.subjectEpoch) return Object.freeze({ outcome: 'revoked', familyId });
+    if (Date.parse(session.expiresAt ?? 0) <= Date.parse(rotatedAt)) return Object.freeze({ outcome: 'expired', familyId });
     try {
       await this.documentClient.send(new TransactWriteCommand({ TransactItems: [
         {
