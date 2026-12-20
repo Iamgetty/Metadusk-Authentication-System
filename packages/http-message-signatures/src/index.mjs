@@ -483,6 +483,7 @@ export async function createMasDiiAuthorizationHttpClient({
         rejectUnauthorized: true,
         servername: endpoint.hostname,
       });
+      request.url = endpoint.toString();
       request.setTimeout(5000, () => request.destroy(new Error('MAS–DII authorization request timed out.')));
       const send = async () => new Promise((resolve, reject) => {
         request.once('error', reject);
