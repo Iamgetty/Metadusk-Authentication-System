@@ -125,6 +125,19 @@ export class DynamoDbRefreshTokenRepository {
     const currentKey = digestKey(tenantId, subjectRef, familyId, currentTokenDigest);
     const successorKey = digestKey(tenantId, subjectRef, familyId, successorTokenDigest);
     const opKey = operationKey(tenantId, subjectRef, familyId, idempotencyRef);
+    const priorOperation = await this.documentClient.send(new GetCommand({ TableName: this.tableName, Key: opKey, ConsistentRead: true }));
+    if (priorOperation.Item?.entityType === 'refresh_rotation' &&
+        priorOperation.Item.idempotencyRef === idempotencyRef &&
+        priorOperation.Item.predecessorDigestRef === currentTokenDigest &&
+        priorOperation.Item.successorDigestRef === successorTokenDigest &&
+        priorOperation.Item.expectedVersion === expectedVersion &&
+        priorOperation.Item.committedVersion === expectedVersion + 1) {
+      return Object.freeze({ outcome: 'rotated', familyId, version: expectedVersion + 1, successorTokenDigest, reconciled: true });
+    }
+    const priorDigest = await this.documentClient.send(new GetCommand({ TableName: this.tableName, Key: currentKey, ConsistentRead: true }));
+    if (priorDigest.Item?.entityType === 'refresh_digest' && priorDigest.Item.status === 'consumed') {
+      return Object.freeze({ outcome: 'replay_detected', tenantId, subjectRef, familyId, detectedAt: rotatedAt });
+    }
     const familyResponse = await this.documentClient.send(new GetCommand({ TableName: this.tableName, Key: fKey, ConsistentRead: true }));
     const familyRecord = familyResponse.Item?.entityType === 'refresh_family' ? clean(familyResponse.Item) : null;
     if (!familyRecord || familyRecord.status !== 'active' || familyRecord.version !== expectedVersion ||
