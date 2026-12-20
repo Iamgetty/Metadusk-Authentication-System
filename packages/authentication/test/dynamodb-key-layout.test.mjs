@@ -6,7 +6,7 @@ const base = { tenantId: 'tenant-a', subjectRef: 'subject-a' };
 
 test('returns bounded-first and byte-for-byte legacy key candidates for every record family', () => {
   const cases = [
-    ['subject-epoch', {} , 'REVOCATION_EPOCH'],
+    ['subject-epoch', {}, 'REVOCATION_EPOCH'],
     ['session', { sessionId: 'session-a' }, 'SESSION#c2Vzc2lvbi1h'],
     ['refresh-family', { familyId: 'family-a' }, 'FAMILY#ZmFtaWx5LWE'],
     ['refresh-digest', { familyId: 'family-a', tokenDigest: 'hmac-sha256:v1:ABCDEFGHIJKLMNOPQRSTUVWXYZabcdef' }, null],
@@ -35,6 +35,20 @@ test('candidate identity binds tenant and subject and supports maximum accepted 
   assert.ok(Buffer.byteLength(candidates[0].key.sk, 'utf8') <= 1024);
   assert.ok(Buffer.byteLength(candidates[1].key.pk, 'utf8') > 2048);
   assert.ok(Buffer.byteLength(candidates[1].key.sk, 'utf8') > 1024);
+});
+
+test('rejects missing, malformed and overlong record-specific identifiers', () => {
+  assert.throws(() => masDynamoDbRecordKeyCandidates('session', { ...base }), /sessionId/);
+  assert.throws(() => masDynamoDbRecordKeyCandidates('refresh-family', { ...base }), /familyId/);
+  assert.throws(() => masDynamoDbRecordKeyCandidates('refresh-digest', {
+    ...base, familyId: 'family-a', tokenDigest: 'plain-token',
+  }), /versioned keyed digest/);
+  assert.throws(() => masDynamoDbRecordKeyCandidates('refresh-rotation', {
+    ...base, familyId: 'family-a', idempotencyRef: ' ',
+  }), /idempotencyRef/);
+  assert.throws(() => masDynamoDbRecordKeyCandidates('session', {
+    ...base, sessionId: 'x'.repeat(257),
+  }), /256 characters/);
 });
 
 test('rejects malformed identity and unsupported record types', () => {
