@@ -21,7 +21,7 @@ test('subject epoch records are tenant-scoped and monotonic non-negative integer
 });
 
 test('session creation binds the epoch and enforces a positive expiry window', () => {
-  const value = { tenantId: 'tenant-a', subjectRef: 'subject-a', sessionId: 'session-a', subjectEpoch: 4, createdAt: at, expiresAt: later };
+  const value = { tenantId: 'tenant-a', subjectRef: 'subject-a', sessionId: 'session-a', clientId: 'client-a', status: 'active', version: 1, subjectEpoch: 4, createdAt: at, expiresAt: later };
   assert.deepEqual(validateSessionEpochBinding(value), value);
   assert.throws(() => validateSessionEpochBinding({ ...value, subjectEpoch: -1 }));
   assert.throws(() => validateSessionEpochBinding({ ...value, expiresAt: at }));
