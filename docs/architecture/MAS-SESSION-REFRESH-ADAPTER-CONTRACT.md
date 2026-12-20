@@ -87,14 +87,22 @@ The first source-level review identified and corrected two refresh-lifecycle def
 - Refresh-family expiry is now required to be no later than its parent session expiry, both during preflight and in the transactional session condition.
 - Ambiguous retry reconciliation now requires the family to remain at the exact committed version/generation and the exact successor digest to remain active and bound to that family/session. A stale idempotency receipt cannot return an already-superseded successor as a successful rotation.
 
-Regression tests were added for both cases. These are author-side review fixes, not an independent review. No independent reviewer approval has been recorded.
+Regression tests cover both cases. A collaborator approval exists at commit `62d5ee765827806d27dd482f4dfa0d2913c903a9`. The current PR head is `889be546c824b9f7b54243522bead51ee3661978`, which contains subsequent source/test changes after that approval. Therefore the independent approval does **not** yet qualify the current head; re-review of the current head is required. Both current-head CI runs passed and completed workspace tests plus ephemeral DynamoDB Local integration.
 
-### Capacity result: not qualified
+### Capacity result: not yet qualified
 
-A static upper-bound estimate using the currently accepted 256-character identifier limits and the accepted versioned-HMAC digest shape produces approximate DynamoDB item sizes of 1.6 KiB for the subject-epoch condition item, 2.3 KiB for the session condition item, 2.3 KiB for the family item, 2.8 KiB for each digest item, and 3.1 KiB for the idempotency item. A six-action refresh rotation therefore has an estimated transactional write demand of approximately 34 WCUs (2 × (2 + 3 + 3 + 3 + 3 + 3)), before retries or concurrent enrollment/credential writes. This exceeds the shared 25 WCU ceiling.
+The six-action refresh transaction consists of:
+- Two `ConditionCheck` actions (epoch and session), which consume transactional **read** capacity, not write capacity.
+- Four write actions (family update, predecessor-digest update, successor-digest put, idempotency-record put), which consume transactional **write** capacity.
 
-This is a conservative static estimate from the maximum lengths the adapter currently accepts, not a measured production workload. It is sufficient to show that the current input contract cannot guarantee the 25 WCU ceiling for every accepted input. Qualification requires a deliberate resolution: tighten the persisted identifier/digest bounds with compatibility evidence, or revise the approved key/item design without adding a table, index, or capacity. Do not change provisioned capacity or billing mode. Runtime ReturnConsumedCapacity and CloudWatch evidence will still be required for an approved workload profile.
+The earlier 34-WCU estimate incorrectly counted the two condition checks as writes and must not be used. A correct WCU qualification must calculate each of the four actual written item sizes using the DynamoDB item-size rules, apply the transactional write multiplier and per-item KB rounding, and then include the shared table's other writes. The two condition checks similarly require a separate transactional RCU calculation, including the normal five strongly consistent preflight reads and concurrent enrollment/credential reads.
 
-The same rotation path performs five strongly consistent preflight reads in the normal path (idempotency record, predecessor digest, family, epoch and session), in addition to transaction capacity. The shared 25 RCU ceiling must be budgeted against all other MAS reads; it is not available exclusively to refresh.
+The accepted adapter identifier bound is 256 characters; the existing DII–MAS and MAS session-refresh schemas allow some opaque references up to 512 characters, so the adapter is already narrower than those draft message schemas. The digest validator accepts versioned HMAC-SHA-256 encodings up to the adapter identifier limit. Do not tighten these bounds or change key composition without a compatibility decision against the canonical DII/MAS schemas and existing issued references.
 
-**Gate status:** source-level fixes committed; CI pending on the current head; independent review outstanding; capacity qualification failed for the current maximum-length input envelope; no production runtime integration or deployment authorized.
+No representative maximum-bound item-size fixture or reproducible capacity report has yet been committed. DynamoDB Local correctness tests alone do not establish production provisioned-capacity consumption or contention against the shared 25 RCU / 25 WCU ceiling. Capacity qualification therefore remains **open**. Next evidence required:
+1. A deterministic item-size calculator/test using the exact adapter records at accepted maximum field lengths, with outputs for the four write items and both condition-check items.
+2. A documented transaction WCU/RCU calculation using per-item rounding and transactional multipliers, plus normal-path preflight reads.
+3. A shared-capacity budget for enrollment, credential verification/mutation, session creation/revocation and refresh at an explicitly approved workload profile.
+4. A load/concurrency qualification with throttling and consumed-capacity evidence in an authorized environment. No capacity/billing-mode changes are permitted.
+
+**Gate status:** current-head CI passed; source-level fixes committed; independent review approval is stale relative to the current head and must be refreshed; capacity qualification remains open; no production runtime integration or deployment authorized.
