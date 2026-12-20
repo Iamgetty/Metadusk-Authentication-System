@@ -4,9 +4,8 @@
   "private": true,
   "type": "module",
   "exports": {
-    "./repositories": "./src/repositories.mjs"
+    "./repositories": "./src/repositories.mjs",
+    "./session-epoch-policy": "./src/session-epoch-policy.mjs"
   },
-  "scripts": {
-    "test": "node --test"
-  }
+  "scripts": { "test": "node --test" }
 }
