@@ -179,7 +179,7 @@ test('ambiguous write returns success only when exact idempotency and successor 
           const tokenDigest = key.endsWith(Buffer.from(digestB, 'utf8').toString('base64url')) ? digestB : digestA;
           return { Item: {
             entityType: 'refresh_digest', tenantId: 'tenant-a', subjectRef: 'subject-a', familyId: 'family-a', tokenDigest,
-            status: tokenDigest === digestB ? 'active' : 'consumed',
+            status: 'active',
             generation: tokenDigest === digestB ? 1 : 0,
             subjectEpoch: 4, sessionId: 'session-a',
           } };
