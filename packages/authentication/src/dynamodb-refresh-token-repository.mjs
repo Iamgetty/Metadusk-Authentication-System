@@ -318,7 +318,7 @@ export class DynamoDbRefreshTokenRepository {
         ExpressionAttributeValues: { ':family': 'refresh_family', ':active': 'active', ':revoked': 'revoked', ':one': 1, ':expectedVersion': input.expectedVersion, ':revokedAt': input.revokedAt, ':reasonCode': input.reasonCode },
         ReturnValues: 'ALL_NEW',
       }));
-      const result = clean(response.Attributes);
+      const result = hydrateMasRecordAttributes(clean(response.Attributes), { tenantId: input.tenantId, subjectRef: input.subjectRef, familyId: input.familyId });
       delete result.revokedAt; delete result.revocationReasonCode;
       return Object.freeze(result);
     } catch (error) {
@@ -333,7 +333,7 @@ export class DynamoDbRefreshTokenRepository {
       TableName: this.tableName, Key: familyKey(tenantId, subjectRef, familyId), ConsistentRead: true,
     }));
     if (response.Item?.entityType !== 'refresh_family') return null;
-    const result = clean(response.Item);
+    const result = hydrateMasRecordAttributes(clean(response.Item), { tenantId, subjectRef, familyId });
     if (!familyMatches(result, { tenantId, subjectRef, familyId })) return null;
     if (result.status !== 'active' || Date.parse(result.expiresAt) <= Date.now()) return null;
     const [epochResponse, sessionResponse] = await Promise.all([
