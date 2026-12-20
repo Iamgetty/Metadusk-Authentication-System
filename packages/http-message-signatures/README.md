@@ -83,3 +83,35 @@ The script checks the stable RFC 9421 key ID and algorithm, validates the PEM
 as Ed25519, rejects symlinked target paths, and atomically installs a
 root-owned public-key file. It does not install MAS client certificates or
 activate an outbound authorization connection.
+
+
+## MAS outbound authorization client
+
+`createMasDiiAuthorizationHttpClient({ env })` composes the KMS request
+signer, a dedicated HTTPS/mTLS connection, DII server certificate pinning,
+tenant/peer binding, RFC 9421 response verification and RFC 9530 raw-body
+digest verification. Call `client.authorize(request)` only with a request
+whose `tenantId` matches the configured MAS tenant; the function returns only
+after the signed DII response is verified.
+
+Required environment:
+
+- `MAS_DII_AUTHORIZATION_URL`: exact HTTPS URL ending in `/v1/mas/authorization/decision`
+- `MAS_DII_TENANT_ID`, `MAS_DII_PEER_ID`, `MAS_DII_CLIENT_URI_SAN`
+- `MAS_DII_SERVER_PEER_ID`, `MAS_DII_SERVER_URI_SAN`, `MAS_DII_SERVER_CERT_SHA256`
+- `MAS_DII_RESPONSE_KEY_ID`
+- `MAS_DII_CLIENT_TLS_CERT_FILE`, `MAS_DII_CLIENT_TLS_KEY_FILE`, `MAS_DII_SERVER_CA_FILE`
+- `MAS_DII_RESPONSE_PUBLIC_KEY_FILE`
+- `MAS_DII_REQUEST_SIGNING_KEY_ID`, `MAS_DII_REQUEST_SIGNING_KMS_KEY_ID`, `AWS_REGION`
+
+The client private-key file must be canonical, absolute and inaccessible to
+group/other users. The client certificate must contain the configured MAS
+SPIFFE URI SAN and be currently valid. DII's TLS connection must pass CA and
+hostname validation, then match the configured DII certificate fingerprint
+and SPIFFE URI SAN. Only TLS 1.2 or later is accepted. The response body is
+bounded at 16 KiB and the request timeout is five seconds.
+
+The client is code-only until the MAS workload role, MAS client certificate,
+DII server certificate/CA, DII authority, DII peer identity and tenant
+registration have been provisioned. Do not enable outbound calls with example
+or guessed identities.
