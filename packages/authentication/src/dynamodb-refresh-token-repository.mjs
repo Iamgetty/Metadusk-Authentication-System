@@ -150,6 +150,18 @@ export class DynamoDbRefreshTokenRepository {
       if (!storedFamily || storedFamily.status !== 'active' || Date.parse(storedFamily.expiresAt) <= Date.parse(rotatedAt)) {
         return Object.freeze({ outcome: 'revoked', familyId });
       }
+      if (storedFamily.version !== expectedVersion + 1 || storedFamily.generation !== expectedVersion) {
+        return Object.freeze({ outcome: 'version_conflict', familyId });
+      }
+      const successorState = await this.documentClient.send(new GetCommand({
+        TableName: this.tableName, Key: successorKey, ConsistentRead: true,
+      }));
+      if (successorState.Item?.entityType !== 'refresh_digest' || successorState.Item.status !== 'active' ||
+          successorState.Item.generation !== expectedVersion ||
+          successorState.Item.subjectEpoch !== storedFamily.subjectEpoch ||
+          successorState.Item.sessionId !== storedFamily.sessionId) {
+        return Object.freeze({ outcome: 'version_conflict', familyId });
+      }
       const [epochNow, sessionNow] = await Promise.all([
         this.documentClient.send(new GetCommand({ TableName: this.tableName, Key: epochKey(tenantId, subjectRef), ConsistentRead: true })),
         this.documentClient.send(new GetCommand({ TableName: this.tableName, Key: sessionKey(tenantId, subjectRef, storedFamily.sessionId), ConsistentRead: true })),
@@ -246,6 +258,18 @@ export class DynamoDbRefreshTokenRepository {
         const storedFamily = committedFamily.Item?.entityType === 'refresh_family' ? clean(committedFamily.Item) : null;
         if (!storedFamily || storedFamily.status !== 'active' || Date.parse(storedFamily.expiresAt) <= Date.parse(rotatedAt)) {
           return Object.freeze({ outcome: 'revoked', familyId });
+        }
+        if (storedFamily.version !== expectedVersion + 1 || storedFamily.generation !== expectedVersion) {
+          return Object.freeze({ outcome: 'version_conflict', familyId });
+        }
+        const successorState = await this.documentClient.send(new GetCommand({
+          TableName: this.tableName, Key: successorKey, ConsistentRead: true,
+        }));
+        if (successorState.Item?.entityType !== 'refresh_digest' || successorState.Item.status !== 'active' ||
+            successorState.Item.generation !== expectedVersion ||
+            successorState.Item.subjectEpoch !== storedFamily.subjectEpoch ||
+            successorState.Item.sessionId !== storedFamily.sessionId) {
+          return Object.freeze({ outcome: 'version_conflict', familyId });
         }
         const [epochNow, sessionNow] = await Promise.all([
           this.documentClient.send(new GetCommand({ TableName: this.tableName, Key: epochKey(tenantId, subjectRef), ConsistentRead: true })),
