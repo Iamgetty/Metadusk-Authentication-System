@@ -15,6 +15,30 @@ function familyRecord() {
   };
 }
 
+test('family creation rejects a refresh expiry later than its parent session', async () => {
+  const repository = new DynamoDbRefreshTokenRepository({
+    tableName: 'mas-test',
+    documentClient: { send: async command => {
+      if (command.constructor.name === 'GetCommand') {
+        if (command.input.Key.sk === 'REVOCATION_EPOCH') return { Item: { entityType: 'subject_revocation_epoch', epoch: 4 } };
+        return { Item: { entityType: 'session', status: 'active', subjectEpoch: 4, expiresAt: '2027-01-01T00:00:00.000Z' } };
+      }
+      throw new Error('A refresh family with an excessive expiry must not be written.');
+    } },
+  });
+  const record = familyRecord();
+  record.expiresAt = '2027-01-02T00:00:00.000Z';
+  const initialDigestRecord = {
+    tenantId: record.tenantId, subjectRef: record.subjectRef, familyId: record.familyId,
+    sessionId: record.sessionId, subjectEpoch: record.subjectEpoch, tokenDigest: digestA,
+    generation: 0, status: 'active', createdAt: at, expiresAt: record.expiresAt,
+  };
+  await assert.rejects(
+    repository.createTokenFamily({ familyRecord: record, initialDigestRecord }),
+    /session or subject epoch is not active/,
+  );
+});
+
 test('family creation atomically checks epoch and session and creates family plus initial digest', async () => {
   let captured;
   let preflightReads = 0;
