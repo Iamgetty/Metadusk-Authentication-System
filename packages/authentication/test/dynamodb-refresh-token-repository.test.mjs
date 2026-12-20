@@ -19,7 +19,13 @@ test('family creation atomically checks epoch and session and creates family plu
   let captured;
   const repository = new DynamoDbRefreshTokenRepository({
     tableName: 'mas-test',
-    documentClient: { send: async command => { captured = command; return {}; } },
+    documentClient: { send: async command => {
+      if (command.constructor.name === 'GetCommand') {
+        if (command.input.Key.sk === 'REVOCATION_EPOCH') return { Item: { entityType: 'subject_revocation_epoch', epoch: 4 } };
+        return { Item: { entityType: 'session', status: 'active', subjectEpoch: 4, expiresAt: later } };
+      }
+      captured = command; return {};
+    } },
   });
   const record = familyRecord();
   const initialDigestRecord = {
@@ -45,6 +51,7 @@ test('rotation atomically consumes predecessor, creates one successor and record
         const key = command.input.Key.sk;
         if (key.startsWith('FAMILY#')) return { Item: { entityType: 'refresh_family', ...familyRecord() } };
         if (key.startsWith('SESSION#')) return { Item: { entityType: 'session', status: 'active', subjectEpoch: 4, expiresAt: later } };
+        if (key === 'REVOCATION_EPOCH') return { Item: { entityType: 'subject_revocation_epoch', epoch: 4 } };
         return {};
       }
       return {};
