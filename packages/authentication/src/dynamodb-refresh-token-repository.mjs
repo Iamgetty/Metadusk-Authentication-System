@@ -241,8 +241,8 @@ export class DynamoDbRefreshTokenRepository {
       this.documentClient.send(new GetCommand({ TableName: this.tableName, Key: epochKey(tenantId, subjectRef), ConsistentRead: true })),
       this.documentClient.send(new GetCommand({ TableName: this.tableName, Key: sessionKey(tenantId, subjectRef, result.sessionId), ConsistentRead: true })),
     ]);
-    if (epochResponse.Item?.epoch !== 0 || sessionResponse.Item?.status !== 'active' ||
-        sessionResponse.Item?.subjectEpoch !== 0 || Date.parse(sessionResponse.Item?.expiresAt ?? 0) <= Date.now()) return null;
+    if (epochResponse.Item?.epoch !== result.subjectEpoch || sessionResponse.Item?.status !== 'active' ||
+        sessionResponse.Item?.subjectEpoch !== result.subjectEpoch || Date.parse(sessionResponse.Item?.expiresAt ?? 0) <= Date.now()) return null;
     return Object.freeze(result);
   }
 }
