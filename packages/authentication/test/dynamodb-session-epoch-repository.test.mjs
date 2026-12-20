@@ -18,8 +18,9 @@ test('session creation transaction is conditional on the exact current subject e
   assert.deepEqual(await repository.createSession(session), session);
   assert.equal(captured.constructor.name, 'TransactWriteCommand');
   assert.equal(captured.input.TransactItems.length, 2);
-  assert.match(captured.input.TransactItems[0].ConditionCheck.ConditionExpression, /#epoch = :expectedEpoch/);
-  assert.equal(captured.input.TransactItems[0].ExpressionAttributeValues[':expectedEpoch'], 7);
+  const epochCheck = captured.input.TransactItems[0].ConditionCheck;
+  assert.match(epochCheck.ConditionExpression, /#epoch = :expectedEpoch/);
+  assert.equal(epochCheck.ExpressionAttributeValues[':expectedEpoch'], 7);
   assert.match(captured.input.TransactItems[1].Put.ConditionExpression, /attribute_not_exists/);
 });
 
