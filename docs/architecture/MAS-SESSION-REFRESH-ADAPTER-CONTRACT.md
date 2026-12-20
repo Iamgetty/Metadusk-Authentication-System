@@ -66,8 +66,8 @@ Extend the existing DynamoDB Local harness and test: duplicate session/family cr
 
 The current PR branch now contains:
 - Subject epoch initialization, CAS increment, transactional session creation, strongly consistent session lookup and conditional session revocation.
-- Refresh family plus generation-zero digest creation in one transaction, bound to the session and subject epoch.
-- Atomic refresh rotation that consumes one predecessor, increments family version/generation, creates one successor, and stores an exact idempotency record.
+- Refresh family plus generation-zero digest creation in one transaction; both family and every digest bind tenant, subject, session, subject epoch and expiry.
+- Atomic refresh rotation that consumes one predecessor, increments family version/generation, creates one successor bound to the same session/subject epoch/expiry, and stores an exact idempotency record.
 - Strongly consistent preflight checks and transactional epoch/session/family/digest conditions.
 - Typed `replay_detected`, `version_conflict` and `revoked` outcomes; replay does not automatically revoke a family or subject.
 - Retry reconciliation that requires matching idempotency reference, predecessor digest, successor digest, expected version and committed version.
