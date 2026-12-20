@@ -324,3 +324,5 @@ export async function sendSignedDiiRequest({
     verification,
   });
 }
+
+export { createMasDiiKmsRequestSigner, createMasDiiKmsRestClient } from './aws-kms-request-signer.mjs';
