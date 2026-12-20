@@ -1,103 +1,67 @@
 # MAS session and refresh adapter contract — implementation gate
 
-**Status:** Branch-only engineering specification; not an approved token or public API contract.
-**Parent architecture:** PR #17 — approved direction to extend the existing MAS DynamoDB single-table authority.
-**Scope:** Repository/adapter semantics required before a durable implementation can be correct.
-**Non-actions:** No AWS resources, table migration, IAM, secrets, key creation, runtime endpoints, customer data, deployment, merge, or production token issuance.
+**Status:** Approved repository/adapter policy; not a public token or API contract.
+**Parent architecture:** PR #17 — extend the existing MAS DynamoDB single-table authority.
+**Scope:** Durable session/refresh persistence policy and adapter semantics.
+**Non-actions:** No AWS resources, table migration, IAM, secrets, keys, runtime endpoints, customer data, deployment, merge, or production token issuance.
 
 ## 1. Existing implementation facts
 
-The repository already has `SessionRepository`, `RefreshTokenRepository`, tenant-bound validators, and a DynamoDB enrollment/credential adapter. The session and refresh repository methods currently fail closed.
+MAS already has session and refresh repository ports, tenant-bound validators, and a DynamoDB enrollment/credential adapter. Session and refresh methods still fail closed. The existing DynamoDB Local integration harness must be extended rather than duplicated.
 
-The existing ports are not yet sufficient for a complete adapter:
+## 2. Approved subject-wide revocation policy: subject epoch
 
-- `createTokenFamily(record)` has no explicit initial digest argument or atomic family-plus-first-token contract.
-- `revokeSubjectSessions(input)` has no defined bounded access pattern, cardinality limit, or consistency mechanism.
-- The rotation input binds tenant, subject, family, current digest, successor digest and expected version, but it does not define the replay response or whether replay revokes the family/session.
-- No session lookup key validator or complete session/family lifecycle result vocabulary exists.
-- The draft lifecycle message contract leaves digest-key custody, retry/idempotency, replay response, retention and recovery unresolved.
+Use one tenant+subject epoch record; do not enumerate or fan out across every session.
 
-Implementing an adapter before resolving these points would require inventing security behavior or would leave required operations incomplete.
+- Every active session stores the epoch observed at creation.
+- Session creation must transactionally condition-check the epoch record and create the session with that exact epoch.
+- Subject-wide revocation atomically increments the epoch using compare-and-set against the expected previous value.
+- Every session validation and every refresh rotation must strongly read the current epoch and require an exact match with the session's stored epoch.
+- Missing epoch records are initialized with a conditional create at epoch zero. Concurrent initialization, session creation and revocation must be proven race-safe.
+- A session created concurrently with revocation must either commit before the epoch increment and become invalid immediately after it, or observe the new epoch. It must never be created against a stale epoch after revocation has committed.
+- This is a logical revocation mechanism; old session records may remain for audit/retention and do not need an unbounded delete transaction.
 
-## 2. Required repository contract changes
+No scan, unbounded query, GSI/LSI, extra table, or subject-session cardinality cap is required. Strongly consistent epoch reads are mandatory; cache-based validation is not conformant.
 
-The following are candidate repository-level signatures, not a public API:
+## 3. Approved refresh replay and retry policy
+
+- A reused/consumed predecessor digest returns a typed `replay_detected` result to MAS and never authorizes refresh.
+- The adapter does not automatically revoke the family, session, or account on replay. MAS may emit a security event and apply separately approved response policy.
+- Rotation must atomically consume the current digest, advance family generation/version, and create exactly one successor digest.
+- A timeout, transaction cancellation, or unknown write result is not success. Retry handling must reconcile the exact same opaque idempotency reference and successor digest against strongly consistent state. Only proof that the identical operation committed can return success.
+- No grace window or blind retry-success behavior is permitted.
+- The adapter accepts versioned keyed digests only. It does not derive digests, possess digest keys, mint tokens, sign access tokens, or choose cryptographic parameters.
+
+## 4. Required repository operations
 
 ### Session repository
 
-- `createSession(record)`: validate and conditionally create one active, tenant/client/subject-bound session. Duplicate IDs must not overwrite.
-- `findSession({ tenantId, subjectRef, sessionId })`: strongly consistent, fully scoped lookup; return `null` for unknown or mismatched records.
-- `revokeSession({ tenantId, subjectRef, sessionId, expectedVersion, revokedAt, reasonCode })`: conditional, idempotent transition. A concurrent refresh must not restore an active session.
-- `revokeSubjectSessions({ tenantId, subjectRef, revokedAt, reasonCode })`: remains blocked until the subject-wide revocation design in section 4 is selected and tested.
+- `createSession(record)`: conditional create, bound to tenant, client, subject and current subject epoch.
+- `findSession({ tenantId, subjectRef, sessionId })`: strongly consistent scoped lookup.
+- `revokeSession({ tenantId, subjectRef, sessionId, expectedVersion, revokedAt, reasonCode })`: conditional idempotent transition.
+- `revokeSubjectSessions({ tenantId, subjectRef, expectedEpoch, revokedAt, reasonCode })`: atomically increment the subject epoch; do not enumerate sessions.
 
 ### Refresh-token repository
 
-- `createTokenFamily({ familyRecord, initialDigestRecord })`: atomically create the family and its generation-zero digest. Validate identical tenant, subject, session and expiry bindings before writing either record.
-- `rotateToken({ tenantId, subjectRef, familyId, currentTokenDigest, successorTokenDigest, expectedVersion, rotatedAt, idempotencyRef })`: atomically consume the current digest, advance family generation/version, and insert exactly one successor digest. The idempotency reference is an opaque, non-secret operation reference; its uniqueness and retention window require a separate contract decision.
-- `revokeTokenFamily({ tenantId, subjectRef, familyId, expectedVersion, revokedAt, reasonCode })`: conditional, idempotent family transition that prevents all generations from refreshing.
-- `findTokenFamily({ tenantId, subjectRef, familyId })`: strongly consistent scoped lookup.
+- `createTokenFamily({ familyRecord, initialDigestRecord })`: atomically create family and generation-zero digest with identical tenant, subject, session and expiry bindings.
+- `rotateToken({ tenantId, subjectRef, familyId, currentTokenDigest, successorTokenDigest, expectedVersion, rotatedAt, idempotencyRef })`: atomic rotation plus session/subject-epoch validity checks.
+- `revokeTokenFamily(...)`: conditional idempotent family transition.
+- `findTokenFamily(...)`: strongly consistent scoped lookup.
 
-No method accepts or returns raw bearer-token values. The caller supplies only the already-derived, versioned keyed digest. This adapter must not derive digests, hold digest keys, mint tokens, sign access tokens, or select cryptographic parameters.
+All primary keys include tenant scope. Records reject unknown fields, timestamps are canonical UTC ISO 8601, and raw bearer tokens, digest keys, signing keys, passwords and factor secrets are forbidden.
 
-## 3. Rotation transaction invariants
+## 5. DynamoDB constraints and zero-cost guardrail
 
-A successful rotation must be one DynamoDB transaction. It must:
+- Reuse the existing UTF-8 base64url key encoding and existing single-table authority.
+- No GSI/LSI, scan, on-demand mode, autoscaling, second table, or new state authority.
+- The 25 RCU / 25 WCU ceiling remains shared with enrollment and password credentials. It is a hard ceiling, not a throughput guarantee or a promise of a zero AWS bill.
+- Measure transaction item counts, item sizes, transactional capacity multipliers and hot-partition behavior locally.
+- Capacity/throttling failures fail closed. The adapter must never change billing mode or capacity.
 
-1. Condition-check the family is active, unexpired, and at the expected version/generation.
-2. Condition-check the linked session is active and unexpired.
-3. Condition-check the current digest is active and belongs to the same tenant, subject, family and session.
-4. Mark the current digest as consumed/rotated.
-5. Advance the family generation and version exactly once.
-6. Insert the successor digest with a conditional non-existence check.
-7. Commit all mutations atomically.
+## 6. Local qualification
 
-A conditional conflict, transaction cancellation, timeout, or unknown result must never be reported as a successful rotation without a strongly consistent reconciliation proving the exact same operation committed. A second concurrent rotation must not create another successor.
+Extend the existing DynamoDB Local harness and test: duplicate session/family creation; cross-tenant isolation; epoch initialization races; session-create/revocation races; strong epoch mismatch rejection; concurrent rotation; replay; exact idempotent retry after ambiguous outcomes; session/family revocation races; expiry without TTL cleanup; process restart; and capacity errors. Run the full MAS workspace suite and record exact commit/workflow results.
 
-A replayed predecessor must fail closed and must never authorize refresh. The adapter should return a typed `replay_detected` outcome to MAS rather than silently treating it as a generic infrastructure error. Whether that outcome automatically revokes the family, revokes the session, raises a security event, or applies a grace/idempotency policy remains a token-lifecycle decision and must be approved before production use.
+## 7. Approval boundary
 
-## 4. Subject-wide revocation — unresolved architecture gate
-
-A subject may have multiple sessions and refresh families. The current table has no approved subject-session index. A scan, unbounded query, unbounded transaction, or silently added GSI is unacceptable.
-
-Two candidate designs require comparison:
-
-- **Bounded subject partition:** store session/family records under a tenant+subject partition and define an explicit maximum active session/family cardinality. Revocation queries all records and uses bounded transactions. This needs an owner-approved maximum, pagination/race behavior, and a strategy for concurrent session creation.
-- **Subject revocation epoch:** maintain one tenant+subject epoch record. New sessions bind the current epoch; subject revocation increments it atomically; every session/refresh validity check strongly reads and compares the current epoch. Session creation and epoch initialization/increment races must be proven safe.
-
-Neither design is selected by this document. Until one is approved and tested, `revokeSubjectSessions` must remain fail-closed and the adapter cannot claim complete conformance.
-
-## 5. DynamoDB key and transaction constraints
-
-- Reuse the existing UTF-8 base64url key encoding convention in the enrollment adapter; do not create a second encoding scheme.
-- Every primary key must include tenant scope.
-- No GSI/LSI, scan, on-demand mode, autoscaling, second table, or new state authority is introduced by this specification.
-- Transaction item counts, item sizes, transactional capacity multipliers, and hot-partition behavior must be measured.
-- The 25 RCU / 25 WCU table ceiling remains shared with enrollment and password credentials. It is not a throughput guarantee or a promise of a zero AWS bill.
-- A capacity or throttling failure must fail closed. The adapter must never change billing mode or capacity.
-
-## 6. Validation and data model additions
-
-Before adapter code is written, validators must cover:
-
-- scoped session lookup and revocation inputs;
-- session record fields needed for epoch or bounded-subject semantics;
-- family plus initial digest binding;
-- digest generation uniqueness and status transitions;
-- idempotency reference validation and exact retry reconciliation;
-- explicit typed outcomes for not-found, version-conflict, replay-detected, revoked, expired and unavailable states.
-
-All records reject unknown fields. Timestamps remain canonical UTC ISO 8601. Raw access/refresh bearer values, digest keys, signing keys, passwords and factor secrets are forbidden.
-
-## 7. Local qualification sequence
-
-1. Approve the missing repository contract semantics without selecting token claims, issuer, signing algorithm, lifetimes or digest-key custody by implication.
-2. Implement the validators and repository-port changes.
-3. Implement the adapter using the existing AWS SDK dependencies and existing single-table key convention.
-4. Extend the existing DynamoDB Local integration setup; do not create a second local harness.
-5. Test duplicate creation, cross-tenant isolation, concurrent rotation, replay, idempotent retry after ambiguous outcomes, session/family revocation races, subject-wide revocation, expiry without TTL cleanup, process restart, and capacity errors.
-6. Run the full MAS workspace test suite and record exact commit/workflow results.
-7. Keep production implementation disabled until the separate key custody, token contract, recovery, capacity and DII integration gates are approved.
-
-## 8. Approval boundary
-
-This specification is not permission to provision AWS, change the existing table template, access customer databases, create or rotate secrets/keys, publish an image, deploy a runtime, expose endpoints, merge a PR, or change production traffic. Those actions remain separately gated.
+The subject-epoch, typed replay and exact-reconciliation policies are approved for repository implementation. This does not authorize AWS provisioning, table changes, IAM, customer database access, secret/key creation, image publishing, deployment, endpoint exposure, PR merge, or production traffic changes. Those remain separately gated.
