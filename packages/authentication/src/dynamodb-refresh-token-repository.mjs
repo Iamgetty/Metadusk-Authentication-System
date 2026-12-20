@@ -159,18 +159,18 @@ export class DynamoDbRefreshTokenRepository {
           Update: {
             TableName: this.tableName, Key: fKey,
             UpdateExpression: 'SET #version = #version + :one, #generation = #generation + :one, #updatedAt = :rotatedAt',
-            ConditionExpression: '#entityType = :family AND #status = :active AND #version = :expectedVersion AND #expiresAt > :now',
+            ConditionExpression: '#entityType = :family AND #status = :active AND #version = :expectedVersion AND #generation = :expectedGeneration AND #expiresAt > :now',
             ExpressionAttributeNames: { '#entityType': 'entityType', '#status': 'status', '#version': 'version', '#generation': 'generation', '#updatedAt': 'updatedAt', '#expiresAt': 'expiresAt' },
-            ExpressionAttributeValues: { ':family': 'refresh_family', ':active': 'active', ':one': 1, ':expectedVersion': expectedVersion, ':rotatedAt': rotatedAt, ':now': rotatedAt },
+            ExpressionAttributeValues: { ':family': 'refresh_family', ':active': 'active', ':one': 1, ':expectedVersion': expectedVersion, ':expectedGeneration': expectedVersion - 1, ':rotatedAt': rotatedAt, ':now': rotatedAt },
           },
         },
         {
           Update: {
             TableName: this.tableName, Key: currentKey,
             UpdateExpression: 'SET #status = :consumed, #consumedAt = :rotatedAt',
-            ConditionExpression: '#entityType = :digest AND #status = :active',
-            ExpressionAttributeNames: { '#entityType': 'entityType', '#status': 'status', '#consumedAt': 'consumedAt' },
-            ExpressionAttributeValues: { ':digest': 'refresh_digest', ':active': 'active', ':consumed': 'consumed', ':rotatedAt': rotatedAt },
+            ConditionExpression: '#entityType = :digest AND #status = :active AND #generation = :expectedGeneration',
+            ExpressionAttributeNames: { '#entityType': 'entityType', '#status': 'status', '#generation': 'generation', '#consumedAt': 'consumedAt' },
+            ExpressionAttributeValues: { ':digest': 'refresh_digest', ':active': 'active', ':consumed': 'consumed', ':expectedGeneration': expectedVersion - 1, ':rotatedAt': rotatedAt },
           },
         },
         {
