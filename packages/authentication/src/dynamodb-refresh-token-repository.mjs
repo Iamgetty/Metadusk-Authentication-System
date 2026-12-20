@@ -275,6 +275,7 @@ export class DynamoDbRefreshTokenRepository {
         const successorState = await this.documentClient.send(new GetCommand({
           TableName: this.tableName, Key: successorKey, ConsistentRead: true,
         }));
+        if (successorState.Item?.entityType === 'refresh_digest') successorState.Item = hydrateMasRecordAttributes(clean(successorState.Item), { tenantId, subjectRef, familyId, sessionId: storedFamily.sessionId, tokenDigest: successorTokenDigest });
         if (successorState.Item?.entityType !== 'refresh_digest' || successorState.Item.status !== 'active' ||
             successorState.Item.generation !== expectedVersion ||
             successorState.Item.subjectEpoch !== storedFamily.subjectEpoch ||
