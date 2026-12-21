@@ -40,7 +40,7 @@ The helper masDynamoDbRecordKeyCandidates returns both candidates for a record i
 
 ## Current implementation boundary
 
-This branch contains bounded key encoders, candidate generation for both layouts and unit tests. It does not alter the existing session or refresh repositories, perform dual reads, change write keys, migrate data, or authorize deployment. The current adapter's legacy layout remains authoritative until all gates above are satisfied.
+This branch contains bounded key encoders, candidate generation for both layouts and unit tests. The follow-on compact-attribute adapter branch also changes session/refresh repository attribute projection and hydration, but it still preserves the legacy PK/SK layout: it does not perform dual-layout key reads, change write keys, migrate data, or authorize deployment. The current adapter's legacy key layout remains authoritative until all gates above are satisfied.
 
 ## 9. Deployment and zero-cost inventory (2026-12-20)
 
