@@ -37,7 +37,7 @@ test('candidate identity binds tenant and subject and supports maximum accepted 
   assert.ok(Buffer.byteLength(candidates[1].key.sk, 'utf8') > 1024);
 
   // Four-byte UTF-8 identifiers are the strictest accepted character case.
-  const fourByte = '\\u{1f600}'.repeat(256);
+  const fourByte = '\u{1f600}'.repeat(256);
   const fourByteCandidates = masDynamoDbRecordKeyCandidates('session', {
     tenantId: fourByte, subjectRef: fourByte, sessionId: fourByte,
   });
