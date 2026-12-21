@@ -17,6 +17,10 @@ function domain(field) {
 
 /**
  * Compact persisted references while retaining non-secret operational fields.
+ * These deterministic SHA-256 references are size reductions, not encryption
+ * or a confidentiality boundary; low-entropy source identifiers may be guessed.
+ * Never use a reference digest as authorization evidence. Hydration must use
+ * independently trusted operation context and reject mismatches.
  * This is an attribute codec only: it never selects or changes a DynamoDB key.
  */
 export function compactMasRecordAttributes(record, fields) {
