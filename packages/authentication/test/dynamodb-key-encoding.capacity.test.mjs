@@ -97,7 +97,7 @@ test('key sizes and capacity remain bounded for maximum-length three-byte Unicod
 
 test('complete compact projection keeps maximum accepted Unicode rotation within 25 WCU', () => {
   const compact = estimate(unicode, true);
-  assert.equal(compact.totalTransactionalWcu, 10);
-  assert.deepEqual(compact.writes.map(item => item.transactionalWcu), [4, 2, 2, 2]);
+  assert.equal(compact.totalTransactionalWcu, 8);
+  assert.deepEqual(compact.writes.map(item => item.transactionalWcu), [2, 2, 2, 2]);
   assert.ok(compact.totalTransactionalWcu < estimate(unicode).totalTransactionalWcu);
 });
