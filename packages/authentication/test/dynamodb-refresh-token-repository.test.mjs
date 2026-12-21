@@ -66,8 +66,9 @@ test('family creation atomically checks epoch and session and creates family plu
   assert.equal(captured.input.TransactItems[0].ConditionCheck.ExpressionAttributeValues[':zero'], 4);
   assert.equal(captured.input.TransactItems[1].ConditionCheck.ExpressionAttributeValues[':zero'], 4);
   const storedFamily = captured.input.TransactItems[2].Put.Item;
-  assert.equal(storedFamily.sessionHash, encodeDynamoDbKeyPart(record.sessionId, 'session-id'));
-  assert.equal(Object.hasOwn(storedFamily, 'sessionId'), false);
+  // The adapter must recover sessionId from family reads to locate and validate the parent session.
+  assert.equal(storedFamily.sessionId, record.sessionId);
+  assert.equal(Object.hasOwn(storedFamily, 'sessionHash'), false);
 });
 
 test('rotation atomically consumes predecessor, creates one successor and records exact idempotency', async () => {
