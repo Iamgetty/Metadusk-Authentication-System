@@ -35,6 +35,16 @@ test('candidate identity binds tenant and subject and supports maximum accepted 
   assert.ok(Buffer.byteLength(candidates[0].key.sk, 'utf8') <= 1024);
   assert.ok(Buffer.byteLength(candidates[1].key.pk, 'utf8') > 2048);
   assert.ok(Buffer.byteLength(candidates[1].key.sk, 'utf8') > 1024);
+
+  // Four-byte UTF-8 identifiers are the strictest accepted character case.
+  const fourByte = '\\u{1f600}'.repeat(256);
+  const fourByteCandidates = masDynamoDbRecordKeyCandidates('session', {
+    tenantId: fourByte, subjectRef: fourByte, sessionId: fourByte,
+  });
+  assert.ok(Buffer.byteLength(fourByteCandidates[0].key.pk, 'utf8') <= 2048);
+  assert.ok(Buffer.byteLength(fourByteCandidates[0].key.sk, 'utf8') <= 1024);
+  assert.ok(Buffer.byteLength(fourByteCandidates[1].key.pk, 'utf8') > 2048);
+  assert.ok(Buffer.byteLength(fourByteCandidates[1].key.sk, 'utf8') > 1024);
 });
 
 test('rejects missing, malformed and overlong record-specific identifiers', () => {
