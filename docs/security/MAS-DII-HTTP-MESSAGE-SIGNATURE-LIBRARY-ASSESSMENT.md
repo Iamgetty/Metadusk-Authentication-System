@@ -71,3 +71,22 @@ The MAS and DII adapters must enforce the following outside the generic library:
 ## Explicit non-actions
 
 No runtime dependency was added. No API path, endpoint, freshness value, nonce store, key provider, certificate, service identity, KMS/HSM, database, secret, IAM policy, Cloudflare/AWS resource, production route or deployment was selected or changed. DII's zero-DII-database rule, six-profile launch gate, MIS storage-only boundary, MTS isolation and TradeMate post-launch boundary remain unchanged.
+
+## 2026-12-17 — isolated prototype implementation
+
+A test-only prototype now exercises the selected library in both repositories. MAS has a private workspace package under `packages/http-message-signatures` with an outbound request signer and DII response verifier. DII has an Identity Core test-only verifier for MAS requests and a response signer with RFC 9421 `;req` binding.
+
+The dependency is declared as development-only. MAS pins the library and all three runtime dependencies with exact package versions and root npm overrides. DII pins the library in `apps/identity-core/package-lock.json`; the package is a development dependency used by the conformance test only. Neither production runtime imports the prototype module.
+
+The first test suite covers Ed25519 request signing/verification, exact raw-body SHA-256 digest verification, algorithm downgrade and missing-algorithm rejection, freshness-policy rejection, duplicate header rejection, injected mTLS/key/trust providers and DII response request binding. These are prototype tests, not an independent security audit or production qualification.
+
+The prototype deliberately does not select production freshness numbers, mTLS PKI/certificate algorithms, key custody/KMS/HSM, service identity names, proxy topology, endpoint paths or replay-state authority. It adds no replay cache or durable state.
+
+
+## 2026-12-17 — transport-neutral orchestration follow-up
+
+The isolated MAS workspace now includes `sendSignedDiiRequest`. It validates that DII response-verification trust providers are configured before any outbound request is sent, signs the exact request bytes, calls an injected transport callback, requires exact response bytes plus an authenticated peer identity, and verifies the DII response before returning. The transport callback is responsible for the approved mTLS connection and deriving peer identity from the verified TLS peer.
+
+The DII side now has a matching transport-neutral `processVerifiedMasRequest` pipeline. It verifies the request before invoking an explicit DII application callback, preflights response-signing configuration before that callback, and signs the resulting response with `;req` binding. The callback must enforce DII authorization and atomic replay/idempotency through the selected identity authority. Neither helper registers a route, chooses an endpoint path, creates a concrete network client, implements retry/replay storage, or changes production runtime dependencies.
+
+Latest code/test heads: MAS PR #11 `98e3165e18d2386696fa9a9d59762e4233746251`; DII PR #277 `d6244123fdd8b5cdb73cb50001235eaf1e6ba047`. MAS workspace signature tests: 13 passed; DII Identity Core: 831 passed. Exact-head workflows and remaining release boundaries are recorded in the DII consolidation ledger. This remains an isolated prototype and not a production approval.

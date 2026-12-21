@@ -40,3 +40,20 @@ Unit tests cover credential-free DII payloads, successful enrollment, idempotent
 - No public endpoint, SDK, deployment or production qualification.
 
 This module is a foundation for integration testing only. Do not enable it for production registration until service authentication, message integrity, DII idempotency durability, MAS credential persistence and end-to-end failure recovery are independently qualified.
+
+
+## 2026-12-17 — signed transport prototype and current integration blockers
+
+The MAS–DII HTTP-signature work in PR #11 now includes a test-only, transport-neutral `sendSignedDiiRequest` helper. It preflights DII response trust, signs the request, calls an injected transport callback and verifies the exact DII response bytes and request binding. The callback must provide an authenticated peer identity derived from the approved mTLS transport. This is not a concrete network client, route, endpoint path or production transport.
+
+DII PR #277 now contains a matching test-only `processVerifiedMasRequest` pipeline. It verifies the MAS request before invoking an injected DII application handler and signs the response. The handler must implement DII authorization and atomic `registrationRequestRef` idempotency through the selected identity authority. It is not wired into the Identity Core HTTP server.
+
+### Current blockers confirmed by source audit
+
+- DII's HTTP server is dependency-injected and its `POST /v1/identities` route forwards the body to the supplied `identityService.register`. The built-in `IdentityService.register` requires a password and hashes it locally; the source audit does not establish which implementation is injected in a deployed instance. The route does not invoke the new MAS signed-request pipeline or the v0.1 credential-free schema validator.
+- DII's current in-memory identity repository is development/test-only and cannot provide durable cross-instance request-reference idempotency.
+- The DII six-profile gate still lacks a first-party `identity.registration` runner mapping.
+- MAS `CredentialRepository` remains an interface; no production persistence authority or adapter is selected/qualified.
+- Therefore the new signed transport helper must not be connected to the existing DII route, and no registration endpoint should be added until DII and MAS persistence/idempotency gates are closed.
+
+The source-level readiness audit is documented in DII PR #277 under `docs/architecture/DII-MAS-REGISTRATION-READINESS-AUDIT.md`. This remains a foundation for integration testing, not a production registration flow.
