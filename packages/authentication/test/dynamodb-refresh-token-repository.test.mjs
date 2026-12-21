@@ -114,7 +114,7 @@ test('reused predecessor digest returns typed replay_detected and does not autho
         if (command.input.Key.sk.startsWith('SESSION#')) return { Item: { entityType: 'session', status: 'active', subjectEpoch: 4, expiresAt: later } };
         if (command.input.Key.sk === 'REVOCATION_EPOCH') return { Item: { entityType: 'subject_revocation_epoch', epoch: 4 } };
         if (command.input.Key.sk.startsWith('ROTATION#')) return {};
-        if (command.input.Key.sk.startsWith('TOKEN#')) return { Item: { entityType: 'refresh_digest', tenantId: 'tenant-a', subjectRef: 'subject-a', familyId: 'family-a', tokenDigest: digestA, status: 'consumed' } };
+        if (command.input.Key.sk.startsWith('TOKEN#')) return { Item: { entityType: 'refresh_digest', ...compactMasRecordAttributes({ tenantId: 'tenant-a', subjectRef: 'subject-a', familyId: 'family-a', tokenDigest: digestA, status: 'consumed' }, ['tenantId', 'subjectRef', 'familyId', 'tokenDigest']) } };
       }
       if (command.constructor.name === 'TransactWriteCommand') {
         transactionCalls += 1;
@@ -167,24 +167,30 @@ test('ambiguous write returns success only when exact idempotency and successor 
         if (key.startsWith('FAMILY#')) {
           const stored = familyRecord();
           if (transactionCommitted) { stored.version = 2; stored.generation = 1; }
-          return { Item: { entityType: 'refresh_family', ...stored } };
+          return { Item: { entityType: 'refresh_family', ...compactMasRecordAttributes(stored, ['tenantId', 'subjectRef', 'familyId']) } };
         }
         if (key.startsWith('SESSION#')) return { Item: { entityType: 'session', status: 'active', subjectEpoch: 4, expiresAt: later } };
         if (key === 'REVOCATION_EPOCH') return { Item: { entityType: 'subject_revocation_epoch', epoch: 4 } };
         if (key.startsWith('ROTATION#')) {
           if (!transactionCommitted) return {};
           return { Item: {
-            entityType: 'refresh_rotation', tenantId: 'tenant-a', subjectRef: 'subject-a', familyId: 'family-a', idempotencyRef: 'request-rotate-002',
-            predecessorDigestRef: digestA, successorDigestRef: digestB,
-            expectedVersion: 1, committedVersion: 2,
+            entityType: 'refresh_rotation',
+            ...compactMasRecordAttributes({
+              tenantId: 'tenant-a', subjectRef: 'subject-a', familyId: 'family-a', idempotencyRef: 'request-rotate-002',
+              predecessorDigestRef: digestA, successorDigestRef: digestB,
+              expectedVersion: 1, committedVersion: 2,
+            }, ['tenantId', 'subjectRef', 'familyId', 'idempotencyRef', 'predecessorDigestRef', 'successorDigestRef']),
           } };
         }
         if (key.startsWith('TOKEN#')) {
           const tokenDigest = key.endsWith(Buffer.from(digestB, 'utf8').toString('base64url')) ? digestB : digestA;
           return { Item: {
-            entityType: 'refresh_digest', tenantId: 'tenant-a', subjectRef: 'subject-a', familyId: 'family-a', tokenDigest,
-            status: 'active', generation: tokenDigest === digestB ? 1 : 0,
-            subjectEpoch: 4, sessionId: 'session-a',
+            entityType: 'refresh_digest',
+            ...compactMasRecordAttributes({
+              tenantId: 'tenant-a', subjectRef: 'subject-a', familyId: 'family-a', tokenDigest,
+              status: 'active', generation: tokenDigest === digestB ? 1 : 0,
+              subjectEpoch: 4, sessionId: 'session-a',
+            }, ['tenantId', 'subjectRef', 'familyId', 'sessionId', 'tokenDigest']),
           } };
         }
       }
