@@ -20,25 +20,47 @@ function exact(value,keys,label) {
  * the injected issuer; this service only persists keyed refresh digests.
  */
 export class AuthenticationSessionService {
- constructor({passwordAuthenticationService,sessionRepository,refreshTokenRepository,tokenIssuer,sessionPolicy,clock=()=>new Date(),idFactory=()=>globalThis.crypto.randomUUID()}={}) {
-  for(const [name,value] of Object.entries({passwordAuthenticationService,sessionRepository,refreshTokenRepository,tokenIssuer,sessionPolicy,clock,idFactory}))
+ constructor({passwordAuthenticationService,authorizationDecisionService,sessionRepository,refreshTokenRepository,tokenIssuer,sessionPolicy,clock=()=>new Date(),idFactory=()=>globalThis.crypto.randomUUID()}={}) {
+  for(const [name,value] of Object.entries({passwordAuthenticationService,authorizationDecisionService,sessionRepository,refreshTokenRepository,tokenIssuer,sessionPolicy,clock,idFactory}))
    if(!value) throw new TypeError(name+' dependency is required.');
-  if(typeof passwordAuthenticationService.authenticate!=='function'||
+  if(typeof passwordAuthenticationService.authenticate!=='function'||typeof authorizationDecisionService.authorize!=='function'||
      typeof sessionRepository.findSubjectEpoch!=='function'||typeof sessionRepository.initializeSubjectEpoch!=='function'||
      typeof sessionRepository.createSession!=='function'||typeof sessionRepository.revokeSession!=='function'||
      typeof refreshTokenRepository.createTokenFamily!=='function'||
      typeof tokenIssuer.issueSessionTokens!=='function'||
      typeof sessionPolicy.createWindow!=='function'||typeof clock!=='function'||typeof idFactory!=='function')
    throw new TypeError('Authentication session dependencies do not implement the required ports.');
-  Object.assign(this,{passwordAuthenticationService,sessionRepository,refreshTokenRepository,tokenIssuer,sessionPolicy,clock,idFactory});
+  Object.assign(this,{passwordAuthenticationService,authorizationDecisionService,sessionRepository,refreshTokenRepository,tokenIssuer,sessionPolicy,clock,idFactory});
  }
 
  async authenticate({context,password}) {
   const factor=await this.passwordAuthenticationService.authenticate({context,password});
   if(factor?.outcome!=='password_verified') return factor;
-  const {tenantId,subjectRef,clientId,authenticationRequestRef}=factor;
+  const {tenantId,subjectRef,clientId,authenticationRequestRef,audience,resource,requestedScopes}=factor;
   required(tenantId,'tenantId'); required(subjectRef,'subjectRef'); required(clientId,'clientId'); required(authenticationRequestRef,'authenticationRequestRef');
+  required(audience,'audience'); required(resource,'resource');
+  if(!Array.isArray(requestedScopes)||requestedScopes.some(s=>typeof s!=='string'||!s||s.trim()!==s)||new Set(requestedScopes).size!==requestedScopes.length)
+   throw new TypeError('DII authorization requestedScopes are invalid.');
   const issuedAt=this.clock().toISOString();
+  const decision=await this.authorizationDecisionService.authorize(Object.freeze({
+   contractVersion:'0.1',tenantId,subjectRef,clientId,audience,resource,requestedScopes:Object.freeze([...requestedScopes]),
+  }));
+  exact(decision,['contractVersion','decision','tenantId','subjectRef','clientId','audience','resource','grantedScopes','policyVersion','evaluatedAt','expiresAt'],'DII authorization decision');
+  if(decision.contractVersion!=='0.1'||!['allow','deny'].includes(decision.decision)||
+     decision.tenantId!==tenantId||decision.subjectRef!==subjectRef||decision.clientId!==clientId||
+     decision.audience!==audience||decision.resource!==resource)
+   throw new Error('DII authorization decision context does not match the authentication request.');
+  required(decision.policyVersion,'policyVersion');
+  if(!Array.isArray(decision.grantedScopes)||decision.grantedScopes.some(s=>typeof s!=='string'||!s||s.trim()!==s)||
+     new Set(decision.grantedScopes).size!==decision.grantedScopes.length||
+     decision.grantedScopes.some(s=>!requestedScopes.includes(s))||
+     (decision.decision==='deny'&&decision.grantedScopes.length!==0))
+   throw new Error('DII authorization decision scopes are invalid.');
+  const evaluatedAt=Date.parse(decision.evaluatedAt),decisionExpiresAt=Date.parse(decision.expiresAt),issuedAtMs=Date.parse(issuedAt);
+  if(!Number.isFinite(evaluatedAt)||!Number.isFinite(decisionExpiresAt)||evaluatedAt>issuedAtMs||decisionExpiresAt<=issuedAtMs)
+   throw new Error('DII authorization decision is expired or has invalid timestamps.');
+  if(decision.decision!=='allow') return Object.freeze({outcome:'authorization_denied'});
+
   const window=this.sessionPolicy.createWindow(Object.freeze({tenantId,subjectRef,clientId,issuedAt}));
   exact(window,['sessionExpiresAt','refreshFamilyExpiresAt'],'session policy result');
   utc(window.sessionExpiresAt,'sessionExpiresAt'); utc(window.refreshFamilyExpiresAt,'refreshFamilyExpiresAt');
@@ -58,7 +80,7 @@ export class AuthenticationSessionService {
   await this.sessionRepository.createSession(session);
   try {
    const tokens=await this.tokenIssuer.issueSessionTokens(Object.freeze({
-    tenantId,subjectRef,clientId,sessionId,familyId,subjectEpoch:epoch.epoch,
+    tenantId,subjectRef,clientId,audience,resource,grantedScopes:decision.grantedScopes,policyVersion:decision.policyVersion,sessionId,familyId,subjectEpoch:epoch.epoch,
     issuedAt,sessionExpiresAt:window.sessionExpiresAt,refreshFamilyExpiresAt:window.refreshFamilyExpiresAt,
    }));
    exact(tokens,['accessToken','refreshToken','refreshTokenDigest'],'token issuer result');
