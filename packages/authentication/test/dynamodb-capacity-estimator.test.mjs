@@ -75,7 +75,7 @@ test('item sizes use UTF-8 byte lengths, not JavaScript character counts', () =>
 
 test('compact projection brings the maximum-bound rotation below the 25-WCU ceiling', () => {
   const f = fixtures();
-  const family = compactMasRecordAttributes(f.family, ['tenantId', 'subjectRef', 'familyId', 'sessionId']);
+  const family = compactMasRecordAttributes(f.family, ['tenantId', 'subjectRef', 'familyId']);
   const predecessor = compactMasRecordAttributes(f.predecessor, ['tenantId', 'subjectRef', 'familyId', 'sessionId', 'tokenDigest']);
   const successor = compactMasRecordAttributes(f.successor, ['tenantId', 'subjectRef', 'familyId', 'sessionId', 'tokenDigest']);
   const operation = compactMasRecordAttributes(f.operation, [
@@ -87,7 +87,7 @@ test('compact projection brings the maximum-bound rotation below the 25-WCU ceil
     conditionCheckItems: [f.epochItem, f.sessionItem],
     strongReadItems: [f.operation, f.predecessor, f.family, f.epochItem, f.sessionItem],
   });
-  assert.deepEqual(result.writes.map(x => x.bytes), [1456, 1843, 1807, 1850]);
+  assert.deepEqual(result.writes.map(x => x.bytes), [1667, 1843, 1807, 1850]);
   assert.deepEqual(result.writes.map(x => x.transactionalWcu), [4, 4, 4, 4]);
   assert.equal(result.totalTransactionalWcu, 16);
   assert.equal(result.totalTransactionalRcu, 4);
