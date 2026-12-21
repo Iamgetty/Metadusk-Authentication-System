@@ -9,6 +9,8 @@ import {
   storeRefreshDigestAttributes, storeRefreshRotationAttributes,
 } from '../src/dynamodb-reference-attribute-storage.mjs';
 
+const unicode = String.fromCharCode(0x0800).repeat(256);
+
 function rotationFixture(identifier) {
   const tenantId = identifier;
   const subjectRef = identifier;
@@ -87,15 +89,15 @@ test('hashed key layout brings maximum ASCII rotation below the 25 WCU ceiling',
 });
 
 test('key sizes and capacity remain bounded for maximum-length three-byte Unicode identifiers', () => {
-  const result = estimate('\\u0800'.repeat(256));
+  const result = estimate(unicode);
   assert.equal(result.totalTransactionalWcu, 32);
   assert.deepEqual(result.writes.map(item => item.transactionalWcu), [8, 8, 8, 8]);
-  assert.ok(Buffer.byteLength(subjectPartitionKey('\\u0800'.repeat(256), '\\u0800'.repeat(256)), 'utf8') <= 2048);
+  assert.ok(Buffer.byteLength(subjectPartitionKey(unicode, unicode), 'utf8') <= 2048);
 });
 
 test('complete compact projection keeps maximum accepted Unicode rotation within 25 WCU', () => {
-  const compact = estimate('\\u0800'.repeat(256), true);
+  const compact = estimate(unicode, true);
   assert.equal(compact.totalTransactionalWcu, 10);
   assert.deepEqual(compact.writes.map(item => item.transactionalWcu), [4, 2, 2, 2]);
-  assert.ok(compact.totalTransactionalWcu < estimate('\\u0800'.repeat(256)).totalTransactionalWcu);
+  assert.ok(compact.totalTransactionalWcu < estimate(unicode).totalTransactionalWcu);
 });

@@ -5,7 +5,7 @@ import {
   storeRefreshDigestAttributes, storeRefreshRotationAttributes, hydrateReferenceAttributes,
 } from '../src/dynamodb-reference-attribute-storage.mjs';
 
-const id = '\\u0800'.repeat(256);
+const id = String.fromCharCode(0x0800).repeat(256);
 const common = { tenantId: id, subjectRef: id };
 
 test('subject and session records compact all identity references and hydrate only with matching context', () => {
