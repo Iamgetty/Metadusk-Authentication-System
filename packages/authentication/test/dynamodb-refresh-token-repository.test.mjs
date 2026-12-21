@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DynamoDbRefreshTokenRepository } from '../src/dynamodb-refresh-token-repository.mjs';
 import { encodeDynamoDbKeyPart } from '../src/dynamodb-key-encoding.mjs';
+import { compactMasRecordAttributes } from '../src/dynamodb-record-attributes.mjs';
 
 const at = '2026-12-20T10:00:00.000Z';
 const later = '2027-01-01T00:00:00.000Z';
@@ -219,4 +220,33 @@ test('family lookup fails closed when stored tenant, subject or family bindings 
   assert.equal(await repository.findTokenFamily({
     tenantId: 'tenant-a', subjectRef: 'subject-a', familyId: 'family-a',
   }), null);
+});
+
+
+test('refresh-family lookup hydrates compact identity references before parent-session validation', async () => {
+  const record = familyRecord();
+  const storedFamily = compactMasRecordAttributes(record, ['tenantId', 'subjectRef', 'familyId']);
+  const repository = new DynamoDbRefreshTokenRepository({
+    tableName: 'mas-test',
+    documentClient: { send: async command => {
+      const key = command.input.Key.sk;
+      if (key.startsWith('FAMILY#')) {
+        return { Item: { pk: command.input.Key.pk, sk: key, entityType: 'refresh_family', ...storedFamily } };
+      }
+      if (key === 'REVOCATION_EPOCH') {
+        return { Item: { entityType: 'subject_revocation_epoch', epoch: record.subjectEpoch } };
+      }
+      if (key.startsWith('SESSION#')) {
+        return { Item: { entityType: 'session', status: 'active', subjectEpoch: record.subjectEpoch, expiresAt: later } };
+      }
+      throw new Error('Unexpected lookup key: ' + key);
+    } },
+  });
+  const result = await repository.findTokenFamily({
+    tenantId: record.tenantId, subjectRef: record.subjectRef, familyId: record.familyId,
+  });
+  assert.equal(result.tenantId, record.tenantId);
+  assert.equal(result.subjectRef, record.subjectRef);
+  assert.equal(result.familyId, record.familyId);
+  assert.equal(result.sessionId, record.sessionId);
 });
