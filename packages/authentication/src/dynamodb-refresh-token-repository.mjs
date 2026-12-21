@@ -119,7 +119,7 @@ export class DynamoDbRefreshTokenRepository {
             ExpressionAttributeValues: { ':session': 'session', ':active': 'active', ':zero': record.subjectEpoch, ':createdAt': record.createdAt, ':familyExpiresAt': record.expiresAt },
           },
         },
-        { Put: { TableName: this.tableName, Item: { ...familyKey(tenantId, subjectRef, record.familyId), entityType: 'refresh_family', ...compactMasRecordAttributes(record, ['tenantId', 'subjectRef', 'familyId']) }, ConditionExpression: 'attribute_not_exists(pk) AND attribute_not_exists(sk)' } },
+        { Put: { TableName: this.tableName, Item: { ...familyKey(tenantId, subjectRef, record.familyId), entityType: 'refresh_family', ...compactMasRecordAttributes(record, ['tenantId', 'subjectRef', 'familyId', 'sessionId']) }, ConditionExpression: 'attribute_not_exists(pk) AND attribute_not_exists(sk)' } },
         { Put: { TableName: this.tableName, Item: { ...digestKey(tenantId, subjectRef, record.familyId, initial.tokenDigest), entityType: 'refresh_digest', ...compactMasRecordAttributes(initial, ['tenantId', 'subjectRef', 'familyId', 'sessionId', 'tokenDigest']) }, ConditionExpression: 'attribute_not_exists(pk) AND attribute_not_exists(sk)' } },
       ] }));
       return Object.freeze({ familyRecord: record, initialDigestRecord: initial });
