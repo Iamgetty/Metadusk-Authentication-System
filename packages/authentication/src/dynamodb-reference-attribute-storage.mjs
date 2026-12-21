@@ -5,6 +5,7 @@ const FIELDS = Object.freeze({
   subjectRef: 'subjectHash',
   familyId: 'familyRef',
   sessionId: 'sessionHash',
+  clientId: 'clientHash',
   tokenDigest: 'tokenDigestHash',
   idempotencyRef: 'idempotencyHash',
   predecessorDigestRef: 'predecessorDigestHash',
@@ -28,11 +29,11 @@ export function storeSubjectEpochAttributes(record) {
 }
 
 export function storeSessionAttributes(record) {
-  return project(record, ['tenantId', 'subjectRef']);
+  return project(record, ['tenantId', 'subjectRef', 'sessionId', 'clientId']);
 }
 
 export function storeRefreshFamilyAttributes(record) {
-  return project(record, ['tenantId', 'subjectRef', 'familyId']);
+  return project(record, ['tenantId', 'subjectRef', 'familyId', 'sessionId']);
 }
 
 export function storeRefreshDigestAttributes(record) {
