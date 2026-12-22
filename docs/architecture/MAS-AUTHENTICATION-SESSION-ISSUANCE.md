@@ -22,3 +22,10 @@ For retry safety, `issueRefreshSuccessor` must be deterministic for the same ver
 The session service now checks the exact v0.1 password-factor context against the trusted authentication request before asking DII for authorization. Audience, resource and requested scopes are supplied as a separate exact trusted authorization object, not inferred from the password-factor response. Refresh checks active family/session state, expiry and the current durable subject epoch before rotation.
 
 This is a repository-level composition step only. D1 remote database creation, migrations, Worker bindings, public login endpoints, token profile/key custody and deployment remain separately gated.
+
+
+## Verified DII authorization adapter
+
+`createMasDiiAuthorizationDecisionService` adapts the existing MAS outbound mTLS/RFC 9421 client to the session service. It accepts a decision only when the transport reports verified response integrity and peer identity, and then checks the exact tenant, subject, client, audience, resource, scope subset, policy version and decision validity window against the signed request. Unknown response fields, context substitution, expired decisions or unverified responses fail closed.
+
+The D1 runtime factory can receive either an already-qualified authorization-decision port or the signed DII authorization client; ambiguous dual configuration is rejected. The endpoint, peer identity, TLS files, message-signing key and tenant remain explicit client configuration and are not inferred by this factory.
