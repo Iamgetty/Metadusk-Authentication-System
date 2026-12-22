@@ -69,6 +69,8 @@ export class AuthenticationSessionService {
      decision.audience!==audience||decision.resource!==resource)
    throw new Error('DII authorization decision context does not match the authentication request.');
   required(decision.policyVersion,'policyVersion');
+  utc(decision.evaluatedAt,'authorizationDecision.evaluatedAt');
+  utc(decision.expiresAt,'authorizationDecision.expiresAt');
   if(!Array.isArray(decision.grantedScopes)||decision.grantedScopes.some(s=>typeof s!=='string'||!s||s.trim()!==s)||
      new Set(decision.grantedScopes).size!==decision.grantedScopes.length||
      decision.grantedScopes.some(s=>!requestedScopes.includes(s))||
@@ -95,7 +97,31 @@ export class AuthenticationSessionService {
    tenantId,subjectRef,sessionId,clientId,status:'active',version:1,
    subjectEpoch:epoch.epoch,createdAt:issuedAt,expiresAt:window.sessionExpiresAt,
   };
-  await this.sessionRepository.createSession(session);
+  try {
+   const created=await this.sessionRepository.createSession(session);
+   if(!created||created.tenantId!==tenantId||created.subjectRef!==subjectRef||created.sessionId!==sessionId||
+      created.clientId!==clientId||created.status!=='active'||created.version!==1||
+      created.subjectEpoch!==epoch.epoch||created.createdAt!==issuedAt||created.expiresAt!==window.sessionExpiresAt)
+    throw new Error('MAS session repository returned a mismatched session record.');
+  } catch(error) {
+   let persisted;
+   try {
+    persisted=await this.sessionRepository.findSession({tenantId,subjectRef,sessionId});
+   } catch {
+    throw new Error('MAS session creation failed and its persistence state could not be reconciled.');
+   }
+   if(persisted) {
+    try {
+     await this.sessionRepository.revokeSession({
+      tenantId,subjectRef,sessionId,expectedVersion:persisted.version,
+      revokedAt:this.clock().toISOString(),reasonCode:'session_creation_ambiguous',
+     });
+    } catch {
+     throw new Error('MAS session creation was ambiguous and the provisional session could not be revoked.');
+    }
+   }
+   throw new Error('MAS session creation failed; no credentials were issued.');
+  }
   try {
    const tokens=await this.tokenIssuer.issueSessionTokens(Object.freeze({
     tenantId,subjectRef,clientId,audience,resource,grantedScopes:decision.grantedScopes,policyVersion:decision.policyVersion,sessionId,familyId,subjectEpoch:epoch.epoch,
