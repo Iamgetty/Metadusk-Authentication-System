@@ -33,14 +33,32 @@ export class AuthenticationSessionService {
   Object.assign(this,{passwordAuthenticationService,authorizationDecisionService,sessionRepository,refreshTokenRepository,tokenIssuer,sessionPolicy,clock,idFactory});
  }
 
- async authenticate({context,password}) {
+ async authenticate({context,password,authorization}) {
   const factor=await this.passwordAuthenticationService.authenticate({context,password});
-  if(factor?.outcome!=='password_verified') return factor;
-  const {tenantId,subjectRef,clientId,authenticationRequestRef,audience,resource,requestedScopes}=factor;
-  required(tenantId,'tenantId'); required(subjectRef,'subjectRef'); required(clientId,'clientId'); required(authenticationRequestRef,'authenticationRequestRef');
+  if(!factor||typeof factor!=='object'||Array.isArray(factor)) throw new Error('MAS password factor returned an invalid result.');
+  exact(factor,['contractVersion','authenticationRequestRef','tenantId','clientId','outcome','occurredAt',
+    ...(factor.outcome==='password_verified'||factor.outcome==='step_up_required'?['subjectRef']:[]),
+    ...(factor.outcome==='step_up_required'?['challengeRef']:[])],'MAS password factor result');
+  if(factor.contractVersion!=='0.1'||factor.authenticationRequestRef!==context?.authenticationRequestRef||
+     factor.tenantId!==context?.tenantId||factor.clientId!==context?.clientId)
+   throw new Error('MAS password factor context does not match the trusted authentication request.');
+  utc(factor.occurredAt,'passwordFactor.occurredAt');
+  if(Date.parse(factor.occurredAt)>this.clock().getTime()) throw new Error('MAS password factor timestamp is in the future.');
+  if(factor.outcome==='denied') return Object.freeze({outcome:'denied'});
+  if(factor.outcome==='step_up_required') {
+   required(factor.subjectRef,'passwordFactor.subjectRef');
+   required(factor.challengeRef,'passwordFactor.challengeRef');
+   return Object.freeze({outcome:'step_up_required',challengeRef:factor.challengeRef});
+  }
+  if(factor.outcome!=='password_verified') throw new Error('MAS password factor outcome is unsupported.');
+  const {subjectRef}=factor;
+  required(subjectRef,'subjectRef');
+  exact(authorization,['audience','resource','requestedScopes'],'trusted authorization request');
+  const {audience,resource,requestedScopes}=authorization;
   required(audience,'audience'); required(resource,'resource');
-  if(!Array.isArray(requestedScopes)||requestedScopes.some(s=>typeof s!=='string'||!s||s.trim()!==s)||new Set(requestedScopes).size!==requestedScopes.length)
+  if(!Array.isArray(requestedScopes)||requestedScopes.length===0||requestedScopes.some(s=>typeof s!=='string'||!s||s.trim()!==s)||new Set(requestedScopes).size!==requestedScopes.length)
    throw new TypeError('DII authorization requestedScopes are invalid.');
+  const {tenantId,clientId,authenticationRequestRef}=factor;
   const issuedAt=this.clock().toISOString();
   const decision=await this.authorizationDecisionService.authorize(Object.freeze({
    contractVersion:'0.1',tenantId,subjectRef,clientId,audience,resource,requestedScopes:Object.freeze([...requestedScopes]),
@@ -135,15 +153,23 @@ export class AuthenticationSessionService {
   const family=await this.refreshTokenRepository.findTokenFamily({
    tenantId:claims.tenantId,subjectRef:claims.subjectRef,familyId:claims.familyId,
   });
+  const now=this.clock();
   if(!family||family.sessionId!==claims.sessionId||family.subjectEpoch!==claims.subjectEpoch||
      family.tenantId!==claims.tenantId||family.subjectRef!==claims.subjectRef||
+     family.status!=='active'||!Number.isSafeInteger(family.generation)||family.generation<0||
      claims.generation>family.generation) return Object.freeze({outcome:'revoked'});
+  utc(family.expiresAt,'refreshFamily.expiresAt');
+  if(Date.parse(family.expiresAt)<=now.getTime()) return Object.freeze({outcome:'revoked'});
   const session=await this.sessionRepository.findSession({
    tenantId:claims.tenantId,subjectRef:claims.subjectRef,sessionId:claims.sessionId,
   });
-  if(!session||session.clientId!==claims.clientId||session.subjectEpoch!==claims.subjectEpoch)
+  if(!session||session.clientId!==claims.clientId||session.subjectEpoch!==claims.subjectEpoch||session.status!=='active')
    return Object.freeze({outcome:'revoked'});
-  const rotatedAt=this.clock().toISOString(),expectedVersion=claims.generation+1;
+  utc(session.expiresAt,'session.expiresAt');
+  if(Date.parse(session.expiresAt)<=now.getTime()) return Object.freeze({outcome:'revoked'});
+  const currentEpoch=await this.sessionRepository.findSubjectEpoch({tenantId:claims.tenantId,subjectRef:claims.subjectRef});
+  if(!currentEpoch||currentEpoch.epoch!==claims.subjectEpoch) return Object.freeze({outcome:'revoked'});
+  const rotatedAt=now.toISOString(),expectedVersion=claims.generation+1;
   const successor=await this.tokenIssuer.issueRefreshSuccessor(Object.freeze({
    tenantId:claims.tenantId,subjectRef:claims.subjectRef,clientId:claims.clientId,
    sessionId:claims.sessionId,familyId:claims.familyId,subjectEpoch:claims.subjectEpoch,
