@@ -136,6 +136,7 @@ export function createDiiMasSubjectTrustProvider({
         type: 'mas.tenant-organisation-binding',
         tenantId, authorityId, organisationId, actorIdentityId, evidenceRef,
         issuedAt: record?.payload?.issuedAt,
+        ...(record?.payload?.expiresAt === undefined ? {} : { expiresAt: record.payload.expiresAt }),
       };
       const verified = await verifySignedEvidence(record, expected, TENANT_BINDING_PURPOSE);
       return verified ? Object.freeze({
@@ -170,6 +171,7 @@ export function createDiiMasSubjectTrustProvider({
         ...(serviceIdentityId === undefined ? {} : { serviceIdentityId }),
         actorIdentityId, evidenceRef, organisationId,
         issuedAt: record?.payload?.issuedAt,
+        ...(record?.payload?.expiresAt === undefined ? {} : { expiresAt: record.payload.expiresAt }),
       };
       const verified = await verifySignedEvidence(record, expected, SUBJECT_LINK_PURPOSE);
       return verified ? Object.freeze({
