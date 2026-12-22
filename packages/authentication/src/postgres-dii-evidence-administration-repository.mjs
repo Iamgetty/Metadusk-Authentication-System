@@ -78,7 +78,7 @@ export class PostgresDiiEvidenceAdministrationRepository {
         ? 'dii_tenant_organisation_bindings' : 'dii_subject_link_evidence';
       const identityPredicate = input.evidenceType === 'tenant-binding'
         ? '' : ' AND subject_ref=$5';
-      const values = [input.tenantId,input.authorityId,input.evidenceRef,input.revokedAt];
+      const values = [input.tenantId,input.authorityId,input.evidenceRef,input.revokedAt,required(input.organisationId,'organisationId',256)];
       if (input.evidenceType === 'subject-link') values.push(required(input.subjectRef,'subjectRef'));
       const updated = await client.query(
         `UPDATE mas_auth.${table}
