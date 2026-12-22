@@ -55,9 +55,13 @@ test('MAS evidence key registry enforces scope, rotation, retirement trust and r
 
       const signer = createDiiEvidenceSigner({
         registry,
-        signWithKms: async ({ keyId, algorithm, signingInput }) => {
+        signWithKms: async ({ keyId, algorithm, signingInput, publicKeySpkiPem, tenantId: signedTenantId, authorityId: signedAuthorityId, purpose: signedPurpose }) => {
           assert.equal(keyId, secondKeyId);
           assert.equal(algorithm, 'EDDSA');
+          assert.equal(publicKeySpkiPem, second.publicKey.export({ type: 'spki', format: 'pem' }).toString());
+          assert.equal(signedTenantId, tenantId);
+          assert.equal(signedAuthorityId, authorityId);
+          assert.equal(signedPurpose, purpose);
           assert.ok(Buffer.isBuffer(signingInput));
           return Buffer.alloc(64, 7);
         },
