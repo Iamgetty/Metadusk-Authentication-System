@@ -36,3 +36,21 @@ test('composes authentication, refresh and revocation without accessing D1 or ch
   assert.equal(runtime.authenticationSessionService.tokenIssuer, dependencies.tokenIssuer);
   assert.equal(runtime.authenticationSessionService.sessionPolicy, dependencies.sessionPolicy);
 });
+
+
+test('composes the authenticated DII authorization HTTP client through its verified response adapter',async()=>{
+ const diiAuthorizationClient={authorize:async()=>({response:{},verification:{verified:true}}),healthCheck:async()=>true,close:async()=>{}};
+ const runtime=createMasD1AuthenticationSessionRuntime({
+  database:database(),passwordAuthenticationService:dependencies.passwordAuthenticationService,
+  diiAuthorizationClient,tokenIssuer:dependencies.tokenIssuer,sessionPolicy:dependencies.sessionPolicy,
+ });
+ assert.equal(await runtime.authenticationSessionService.authorizationDecisionService.healthCheck(),true);
+ await runtime.authenticationSessionService.authorizationDecisionService.close();
+});
+
+test('rejects ambiguous dual configuration of DII authorization ports',()=>{
+ assert.throws(()=>createMasD1AuthenticationSessionRuntime({
+  database:database(),...dependencies,
+  diiAuthorizationClient:{authorize:async()=>({}),healthCheck:async()=>true,close:async()=>{}},
+ }),/either authorizationDecisionService or diiAuthorizationClient/);
+});
