@@ -43,7 +43,8 @@ function exactPayload(actual, expected) {
 
 function publicEd25519Key(value) {
   try {
-    const key = createPublicKey(value);
+    const key = value?.type === 'public' && value?.asymmetricKeyType === 'ed25519'
+      ? value : createPublicKey(value);
     return key.type === 'public' && key.asymmetricKeyType === 'ed25519' ? key : null;
   } catch {
     return null;
