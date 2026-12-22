@@ -137,7 +137,7 @@ export class PostgresDiiEvidenceKmsKeyBindingRepository {
     return this.#transaction(async client => {
       const updated = await client.query(
         `UPDATE mas_auth.dii_evidence_kms_key_bindings
-         SET status='revoked',revoked_at=$5
+         SET status='revoked',activated_at=NULL,revoked_at=$5
          WHERE key_id=$1 AND tenant_id=$2 AND authority_id=$3 AND purpose=$4
            AND status IN ('pending','active') AND revoked_at IS NULL
          RETURNING key_id`,
