@@ -38,6 +38,7 @@ test('durable enrollment runtime composes the concrete signed DII registrar when
     tlsOptionsProvider: async () => ({ cert: 'client-cert', key: 'client-key', ca: 'trusted-ca', rejectUnauthorized: true }),
     resolveDiiResponseKey: async () => ({ active: true, serviceIdentity: 'dii', publicKey: { asymmetricKeyType: 'ed25519' } }),
     freshness: { maxAgeSeconds: 60, maxFutureSkewSeconds: 5 },
+    replayLedger: { async consume() { return true; } },
     enrollmentIntentRepository,
     createIdentityRequestBinding,
   });
