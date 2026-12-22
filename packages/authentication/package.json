@@ -19,7 +19,8 @@
     "./dii-subject-trust-provider": "./src/dii-subject-trust-provider.mjs",
     "./postgres-dii-evidence-repository": "./src/postgres-dii-evidence-repository.mjs",
     "./dii-evidence-administration-service": "./src/dii-evidence-administration-service.mjs",
-    "./postgres-dii-evidence-administration-repository": "./src/postgres-dii-evidence-administration-repository.mjs"
+    "./postgres-dii-evidence-administration-repository": "./src/postgres-dii-evidence-administration-repository.mjs",
+    "./postgres-dii-evidence-key-registry": "./src/postgres-dii-evidence-key-registry.mjs"
   },
   "scripts": {
     "test": "node --test"

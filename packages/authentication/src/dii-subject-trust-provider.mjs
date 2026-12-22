@@ -108,7 +108,7 @@ export function createDiiMasSubjectTrustProvider({
     } catch {
       return false;
     }
-    if (!trusted || trusted.status !== 'active' || trusted.keyId !== keyId ||
+    if (!trusted || !['active', 'retired'].includes(trusted.status) || trusted.keyId !== keyId ||
         trusted.algorithm !== 'Ed25519' || trusted.serviceIdentity !== 'mas' ||
         trusted.tenantId !== expected.tenantId || trusted.authorityId !== expected.authorityId ||
         trusted.purpose !== purpose) return false;
