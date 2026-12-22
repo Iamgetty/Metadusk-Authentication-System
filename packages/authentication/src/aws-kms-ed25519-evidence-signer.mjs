@@ -42,6 +42,11 @@ export function createAwsKmsEd25519EvidenceSigner({
     async sign({ keyId, signingInput, algorithm, serviceIdentity, tenantId, authorityId, purpose, publicKeySpkiPem }) {
       assert(algorithm === 'EDDSA', 'MAS evidence signing requires EdDSA.');
       assert(serviceIdentity === 'mas', 'MAS evidence signing service identity is invalid.');
+      for (const [field, value, maximum] of [
+        ['keyId', keyId, 256], ['tenantId', tenantId, 256],
+        ['authorityId', authorityId, 128], ['purpose', purpose, 128],
+      ]) assert(typeof value === 'string' && value.length > 0 && value.length <= maximum && value.trim() === value,
+        'MAS evidence signing ' + field + ' is invalid.');
       assert(typeof signingInput === 'string' || Buffer.isBuffer(signingInput) ||
         signingInput instanceof Uint8Array, 'MAS evidence signing input must be bytes.');
       const message = Buffer.isBuffer(signingInput) ? signingInput
@@ -65,7 +70,7 @@ export function createAwsKmsEd25519EvidenceSigner({
         publicResult.KeyUsage === 'SIGN_VERIFY' &&
         Array.isArray(publicResult.SigningAlgorithms) &&
         publicResult.SigningAlgorithms.includes('EDDSA') &&
-        Buffer.isBuffer(publicResult.PublicKey),
+        publicResult.PublicKey instanceof Uint8Array,
       'AWS KMS public key metadata is not an Ed25519 signing key.');
       assert(Buffer.from(publicResult.PublicKey).equals(expectedPublicKey),
         'AWS KMS public key does not match the active MAS evidence registry key.');
@@ -76,9 +81,9 @@ export function createAwsKmsEd25519EvidenceSigner({
         SigningAlgorithm: 'EDDSA',
       }));
       const signature = signed?.Signature;
-      assert(Buffer.isBuffer(signature) && signature.length === 64,
+      assert(signature instanceof Uint8Array && signature.length === 64,
         'AWS KMS returned an invalid Ed25519 signature.');
-      return signature;
+      return Buffer.from(signature);
     },
   });
 }
