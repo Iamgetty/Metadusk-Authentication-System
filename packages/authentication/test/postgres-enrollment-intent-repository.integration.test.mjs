@@ -1,0 +1,170 @@
+import test, { before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import pg from 'pg';
+import { PostgresEnrollmentIntentRepository } from '../src/postgres-enrollment-intent-repository.mjs';
+
+const { Pool } = pg;
+const databaseUrl = process.env.MAS_POSTGRES_TEST_URL;
+let pool;
+let repository;
+
+function assertDisposableLoopbackUrl(value) {
+  let url;
+  try { url = new URL(value); } catch { throw new Error('MAS_POSTGRES_TEST_URL must be a valid PostgreSQL URL.'); }
+  if (!['postgres:', 'postgresql:'].includes(url.protocol) ||
+      !['localhost', '127.0.0.1', '::1'].includes(url.hostname.replace(/^\[|\]$/g, '').toLowerCase()) ||
+      !/(^|[_-])(test|testing|ci)([_-]|$)/i.test(decodeURIComponent(url.pathname.slice(1))) ||
+      url.search || url.hash) {
+    throw new Error('MAS PostgreSQL integration is restricted to a loopback test database without URL overrides.');
+  }
+}
+
+before(async () => {
+  if (!databaseUrl) return;
+  assertDisposableLoopbackUrl(databaseUrl);
+  pool = new Pool({ connectionString: databaseUrl, max: 4 });
+  const ready = await pool.query("SELECT to_regclass('mas_auth.enrollment_intents') AS intents");
+  if (!ready.rows[0].intents) throw new Error('MAS PostgreSQL migration 0001 must be applied before integration tests.');
+  repository = new PostgresEnrollmentIntentRepository({ pool });
+});
+
+after(async () => {
+  await pool?.end();
+});
+
+const enabled = Boolean(databaseUrl);
+const verifier = '$argon2id$v=19$m=19456,t=2,p=1$' +
+  Buffer.alloc(16, 7).toString('base64').replace(/=+$/, '') + '$' +
+  Buffer.alloc(32, 8).toString('base64').replace(/=+$/, '');
+const now = () => new Date().toISOString();
+
+function fixture() {
+  const suffix = randomUUID();
+  const at = now();
+  const key = {
+    tenantId: 'tenant-' + suffix,
+    clientId: 'client-' + suffix,
+    enrollmentRequestRef: 'request-' + suffix,
+  };
+  const intent = {
+    intentId: randomUUID(),
+    ...key,
+    identityRequestBinding: { keyVersion: 'mas-binding-v1', mac: 'a'.repeat(64) },
+    verifier,
+    status: 'reserved',
+    version: 1,
+    subjectRef: null,
+    credentialId: null,
+    createdAt: at,
+    updatedAt: at,
+  };
+  const subjectRef = 'mdi_sub_' + suffix;
+  const credentialRecord = {
+    credentialId: 'cred_' + suffix,
+    tenantId: key.tenantId,
+    subjectRef,
+    enrollmentRequestRef: key.enrollmentRequestRef,
+    verifier,
+    status: 'active',
+    version: 1,
+    createdAt: at,
+    updatedAt: at,
+  };
+  const outboxEvent = {
+    eventType: 'identity_registration_completed',
+    tenantId: key.tenantId,
+    clientId: key.clientId,
+    subjectRef,
+    enrollmentRequestRef: key.enrollmentRequestRef,
+    credentialId: credentialRecord.credentialId,
+    occurredAt: at,
+  };
+  return {
+    key, intent, subjectRef, credentialRecord, outboxEvent,
+    completion: {
+      key, expectedVersion: 1, subjectRef, credentialRecord,
+      outboxEvent, completedAt: at,
+    },
+  };
+}
+
+test('PostgreSQL enrollment reservation is durable, tenant/client scoped and retry-stable', { skip: !enabled }, async () => {
+  const f = fixture();
+  const [first, retry] = await Promise.all([
+    repository.reserveEnrollmentIntent(f.intent),
+    repository.reserveEnrollmentIntent({ ...f.intent, intentId: randomUUID(), verifier: verifier.replace(/8/g, '9') }),
+  ]);
+  assert.equal(first.intentId, retry.intentId);
+  assert.deepEqual(await repository.findEnrollmentIntent(f.key), first);
+  assert.equal(await repository.findEnrollmentIntent({
+    ...f.key, tenantId: f.key.tenantId + '-other',
+  }), null);
+});
+
+test('completion atomically writes credential, scoped lookup, completed intent and outbox', { skip: !enabled }, async () => {
+  const f = fixture();
+  await repository.reserveEnrollmentIntent(f.intent);
+  const completed = await repository.completeEnrollmentIntent(f.completion);
+  assert.equal(completed.status, 'completed');
+  assert.equal(completed.version, 2);
+  assert.equal(completed.subjectRef, f.subjectRef);
+  assert.equal(completed.credentialId, f.credentialRecord.credentialId);
+  assert.equal((await repository.findPasswordCredential({ tenantId: f.key.tenantId, subjectRef: f.subjectRef })).credentialId,
+    f.credentialRecord.credentialId);
+  assert.equal((await repository.findPasswordCredentialByEnrollmentRequest(f.key)).subjectRef, f.subjectRef);
+  const outbox = await pool.query(
+    `SELECT count(*)::int AS count FROM mas_auth.registration_outbox
+     WHERE tenant_id=$1 AND client_id=$2 AND enrollment_request_ref=$3`,
+    [f.key.tenantId, f.key.clientId, f.key.enrollmentRequestRef],
+  );
+  assert.equal(outbox.rows[0].count, 1);
+  const retry = await repository.completeEnrollmentIntent(f.completion);
+  assert.equal(retry.intentId, completed.intentId);
+  assert.equal(retry.version, 2);
+});
+
+test('credential mutations enforce compare-and-swap versions', { skip: !enabled }, async () => {
+  const f = fixture();
+  await repository.reserveEnrollmentIntent(f.intent);
+  await repository.completeEnrollmentIntent(f.completion);
+  const replacement = '$argon2id$v=19$m=19456,t=2,p=1$' +
+    Buffer.alloc(16, 9).toString('base64').replace(/=+$/, '') + '$' +
+    Buffer.alloc(32, 10).toString('base64').replace(/=+$/, '');
+  const changed = await repository.replacePasswordVerifier({
+    tenantId: f.key.tenantId, subjectRef: f.subjectRef,
+    expectedVersion: 1, verifier: replacement, updatedAt: now(),
+  });
+  assert.equal(changed.version, 2);
+  await assert.rejects(repository.setPasswordCredentialStatus({
+    tenantId: f.key.tenantId, subjectRef: f.subjectRef,
+    expectedVersion: 1, status: 'disabled', updatedAt: now(),
+  }), /version conflict/);
+  const disabled = await repository.setPasswordCredentialStatus({
+    tenantId: f.key.tenantId, subjectRef: f.subjectRef,
+    expectedVersion: 2, status: 'disabled', updatedAt: now(),
+  });
+  assert.equal(disabled.status, 'disabled');
+  assert.equal(disabled.version, 3);
+});
+
+test('failed completion rolls back credential, outbox and intent transition together', { skip: !enabled }, async () => {
+  const f = fixture();
+  await repository.reserveEnrollmentIntent(f.intent);
+  const collision = { ...f.credentialRecord, credentialId: 'cred_conflict_' + randomUUID() };
+  await repository.createPasswordCredential(collision);
+  await assert.rejects(repository.completeEnrollmentIntent(f.completion), /credential uniqueness conflict/);
+  const current = await repository.findEnrollmentIntent(f.key);
+  assert.equal(current.status, 'reserved');
+  assert.equal(current.version, 1);
+  const outbox = await pool.query(
+    `SELECT count(*)::int AS count FROM mas_auth.registration_outbox
+     WHERE tenant_id=$1 AND client_id=$2 AND enrollment_request_ref=$3`,
+    [f.key.tenantId, f.key.clientId, f.key.enrollmentRequestRef],
+  );
+  assert.equal(outbox.rows[0].count, 0);
+});
+
+test('repository health check requires a live database query', { skip: !enabled }, async () => {
+  assert.equal(await repository.healthCheck(), true);
+});

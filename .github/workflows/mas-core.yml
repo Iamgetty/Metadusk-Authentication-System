@@ -33,10 +33,25 @@ jobs:
           done
           docker logs mas-dynamodb-local
           exit 1
+      - name: Start ephemeral PostgreSQL
+        run: |
+          docker run --detach --name mas-postgres-test -e POSTGRES_PASSWORD=mas_test -e POSTGRES_DB=mas_test -p 5432:5432 postgres:16
+          for attempt in {1..30}; do
+            if docker exec mas-postgres-test pg_isready -U postgres -d mas_test; then
+              exit 0
+            fi
+            sleep 1
+          done
+          docker logs mas-postgres-test
+          exit 1
+      - name: Apply MAS PostgreSQL test schema
+        run: |
+          docker exec -i mas-postgres-test psql -U postgres -d mas_test -v ON_ERROR_STOP=1 < packages/authentication/migrations/postgres/0001_mas_durable_enrollment.sql
       - name: Run workspace tests
         env:
           DYNAMODB_LOCAL_ENDPOINT: http://127.0.0.1:8000
+          MAS_POSTGRES_TEST_URL: postgres://postgres:mas_test@127.0.0.1:5432/mas_test
         run: npm test
-      - name: Stop ephemeral DynamoDB Local
+      - name: Stop ephemeral databases
         if: always()
-        run: docker rm -f mas-dynamodb-local || true
+        run: docker rm -f mas-dynamodb-local mas-postgres-test || true
