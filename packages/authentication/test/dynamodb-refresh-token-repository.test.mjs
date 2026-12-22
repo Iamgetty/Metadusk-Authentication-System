@@ -52,7 +52,7 @@ test('family creation rejects a compact epoch or session identity mismatch', asy
       sessionId: record.sessionId, subjectEpoch: record.subjectEpoch, tokenDigest: digestA,
       generation: 0, status: 'active', createdAt: at, expiresAt: later,
     };
-    await assert.rejects(repository.createTokenFamily({ familyRecord: record, initialDigestRecord }), /session or subject epoch is not active/);
+    await assert.rejects(repository.createTokenFamily({ familyRecord: record, initialDigestRecord }), /Compact identity binding mismatch/);
   }
 });
 
@@ -73,12 +73,11 @@ test('rotation rejects compact epoch and session identity mismatches before tran
         return {};
       } },
     });
-    const result = await repository.rotateToken({
+    await assert.rejects(repository.rotateToken({
       tenantId: 'tenant-a', subjectRef: 'subject-a', familyId: 'family-a',
       currentTokenDigest: digestA, successorTokenDigest: digestB,
       expectedVersion: 1, rotatedAt: at, idempotencyRef: 'request-identity-check',
-    });
-    assert.equal(result.outcome, 'revoked');
+    }), /Compact identity binding mismatch/);
     assert.equal(transactionCalls, 0);
   }
 });
