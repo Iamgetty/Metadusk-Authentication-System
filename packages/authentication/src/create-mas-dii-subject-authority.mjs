@@ -45,7 +45,11 @@ export function createMasDiiSubjectAuthority({ client } = {}) {
         throw new Error('DII subject-resolution response did not pass trusted transport verification.');
       }
       const response = exchange.response;
-      exact(response, RESPONSE_KEYS, 'DII subject-resolution response');
+      if (!response || typeof response !== 'object' || Array.isArray(response) ||
+          Object.keys(response).some(key => !RESPONSE_KEYS.includes(key)) ||
+          ['contractVersion', 'tenantId', 'status'].some(key => !Object.hasOwn(response, key))) {
+        throw new TypeError('DII subject-resolution response has an invalid shape.');
+      }
       if (response.contractVersion !== '0.1' || response.tenantId !== input.tenantId ||
           !['active', 'disabled', 'not_found', 'ambiguous'].includes(response.status)) {
         throw new Error('DII subject-resolution response does not match the request contract.');
