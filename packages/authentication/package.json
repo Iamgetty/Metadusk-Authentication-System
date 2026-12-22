@@ -23,7 +23,8 @@
     "./postgres-dii-evidence-key-registry": "./src/postgres-dii-evidence-key-registry.mjs",
     "./create-mas-dii-evidence-runtime": "./src/create-mas-dii-evidence-runtime.mjs",
     "./aws-kms-ed25519-evidence-signer": "./src/aws-kms-ed25519-evidence-signer.mjs",
-    "./postgres-dii-evidence-kms-key-binding-repository": "./src/postgres-dii-evidence-kms-key-binding-repository.mjs"
+    "./postgres-dii-evidence-kms-key-binding-repository": "./src/postgres-dii-evidence-kms-key-binding-repository.mjs",
+    "./postgres-dii-response-replay-ledger": "./src/postgres-dii-response-replay-ledger.mjs"
   },
   "scripts": {
     "test": "node --test"
