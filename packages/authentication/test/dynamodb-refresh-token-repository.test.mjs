@@ -52,14 +52,14 @@ test('family creation rejects a compact epoch or session identity mismatch', asy
       sessionId: record.sessionId, subjectEpoch: record.subjectEpoch, tokenDigest: digestA,
       generation: 0, status: 'active', createdAt: at, expiresAt: later,
     };
-    await assert.rejects(repository.createTokenFamily({ familyRecord: record, initialDigestRecord }), /session or subject epoch is not active/);
+    await assert.rejects(repository.createTokenFamily({ familyRecord: record, initialDigestRecord }), /Compact identity binding mismatch/);
   }
 });
 
 test('rotation rejects compact epoch and session identity mismatches before transaction', async () => {
   for (const [badKey, badItem] of [
     ['REVOCATION_EPOCH', epochItem(4, { tenantRef: 'wrong-tenant-ref' })],
-    ['SESSION#session-a', sessionItem(4, later, { subjectHash: 'wrong-subject-ref' })],
+    ['SESSION#c2Vzc2lvbi1h', sessionItem(4, later, { subjectHash: 'wrong-subject-ref' })],
   ]) {
     let transactionCalls = 0;
     const repository = new DynamoDbRefreshTokenRepository({
