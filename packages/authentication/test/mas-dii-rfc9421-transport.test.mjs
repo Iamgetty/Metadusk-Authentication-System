@@ -68,6 +68,17 @@ const responseComponents=['@status','content-type','content-digest','x-dii-mas-c
 function digest(body){return 'sha-256=:'+createHash('sha256').update(body).digest('base64')+':'}
 function flat(headers){return Object.entries(headers).flatMap(([key,value])=>[key,value])}
 
+test('signed transport refuses to start without a durable replay ledger',()=>{
+ const mas=generateKeyPairSync('ed25519'),dii=generateKeyPairSync('ed25519');
+ assert.throws(()=>createMasDiiSignedTransport({
+  endpoint:'https://dii.internal/v1/mas/identities',
+  signingKeyProvider:async()=>({active:true,keyId:'mas-key',privateKey:mas.privateKey}),
+  tlsOptionsProvider:async()=>({cert:'client-cert',key:'client-key',ca:'trusted-ca',rejectUnauthorized:true}),
+  resolveDiiResponseKey:async()=>({active:true,serviceIdentity:'dii',publicKey:dii.publicKey}),
+  freshness:{maxAgeSeconds:60,maxFutureSkewSeconds:5},
+ }),/durable DII response replay ledger is required/);
+});
+
 test('MAS signs the exact request and verifies the DII response bound to that request over mTLS',async()=>{
  const mas=generateKeyPairSync('ed25519'),dii=generateKeyPairSync('ed25519');
  const responseBody=Buffer.from('{"registration":{"status":"created"}}');
