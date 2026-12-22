@@ -114,3 +114,92 @@ test('MAS signs the exact request and verifies the DII response bound to that re
  assert.equal(typeof observedRequest.headers['signature-input'],'string');
  assert.equal(typeof observedRequest.headers.signature,'string');
 });
+
+import { createMasDiiSubjectResolutionTransport } from '../src/mas-dii-rfc9421-transport.mjs';
+
+function subjectResolutionRequestImpl({ mas, dii, status, subjectRef }) {
+ return (target,options,callback)=>{
+  const req=new EventEmitter();
+  req.end=body=>{
+   const observedRequest={method:options.method,url:target.href,headers:{...options.headers},body};
+   (async()=>{
+    const parsed=parseRFC9421RequestOrResponse(observedRequest,{requiredComponents:{rfc9421:requestComponents}});
+    assert.equal(await verifyRFC9530DigestHeader(observedRequest,body,{algorithms:['sha-256'],verifyAll:true}),true);
+    assert.equal(await verifyRFC9421Signature(parsed.value,{algorithms:['ed25519'],verifyAll:true,
+     verifier:async({signingString,signature})=>cryptoVerify(null,Buffer.from(signingString,'utf8'),mas.publicKey,signature)}),true);
+    const resolution=status==='active'
+      ? {contractVersion:'0.1',tenantId:'tenant-a',status,subjectRef}
+      : {contractVersion:'0.1',tenantId:'tenant-a',status};
+    const responseBody=Buffer.from(JSON.stringify({resolution}));
+    const responseHeaders={'content-type':'application/json; charset=utf-8',
+     'content-digest':digest(responseBody),
+     'x-dii-mas-correlation-id':options.headers['x-dii-mas-correlation-id']};
+    const response={req:observedRequest,statusCode:status==='active'?200:status==='disabled'?403:status==='not_found'?404:409,
+     headers:responseHeaders,body:responseBody};
+    await signAsRFC9421ToRequestOrResponse(response,{dii:{
+     key:{keyId:'dii-key',algorithm:{name:'Ed25519'},signatureAlgorithm:'ed25519',
+      signer:async({signingString})=>cryptoSign(null,Buffer.from(signingString,'utf8'),dii.privateKey)},
+     identifiers:responseComponents,created:Math.floor(Date.now()/1000),expiresAfter:60,
+     nonce:'diiresolveabcdefghijklmnopqrstuvwx',
+    }},{scheme:'https',request:observedRequest});
+    const normalized={};for(const [k,v] of Object.entries(responseHeaders))normalized[k.toLowerCase()]=v;
+    normalized['signature-input']=responseHeaders['Signature-Input']??responseHeaders['signature-input'];
+    normalized.signature=responseHeaders.Signature??responseHeaders.signature;
+    const res=new EventEmitter();res.statusCode=response.statusCode;res.headers=normalized;res.rawHeaders=flat(normalized);
+    queueMicrotask(()=>{callback(res);res.emit('data',responseBody);res.emit('end')});
+   })().catch(error=>req.emit('error',error));
+  };
+  return req;
+ };
+}
+
+test('MAS resolves a DII subject over signed mTLS and validates the exact active result',async()=>{
+ const mas=generateKeyPairSync('ed25519'),dii=generateKeyPairSync('ed25519');
+ const transport=createMasDiiSubjectResolutionTransport({
+  endpoint:'https://dii.internal/v1/mas/subjects/resolve',
+  signingKeyProvider:async()=>({active:true,keyId:'mas-key',privateKey:mas.privateKey}),
+  tlsOptionsProvider:async()=>({cert:'client-cert',key:'client-key',ca:'trusted-ca',rejectUnauthorized:true}),
+  resolveDiiResponseKey:async()=>({active:true,serviceIdentity:'dii',publicKey:dii.publicKey}),
+  freshness:{maxAgeSeconds:60,maxFutureSkewSeconds:5},
+  requestImpl:subjectResolutionRequestImpl({mas,dii,status:'active',subjectRef:'mas-subject-a'}),
+ });
+ const result=await transport.resolveSubject({
+  tenantId:'tenant-a',principalType:'person',principalRef:'dii_prn_abcdefghijklmnopqrstuvwx12345678',clientId:'client-a',
+ });
+ assert.deepEqual(result,{contractVersion:'0.1',tenantId:'tenant-a',status:'active',subjectRef:'mas-subject-a'});
+});
+
+test('MAS accepts signed privacy-safe inactive outcomes without a subject reference',async()=>{
+ const mas=generateKeyPairSync('ed25519'),dii=generateKeyPairSync('ed25519');
+ for(const status of ['disabled','not_found','ambiguous']){
+  const transport=createMasDiiSubjectResolutionTransport({
+   endpoint:'https://dii.internal/v1/mas/subjects/resolve',
+   signingKeyProvider:async()=>({active:true,keyId:'mas-key',privateKey:mas.privateKey}),
+   tlsOptionsProvider:async()=>({cert:'client-cert',key:'client-key',ca:'trusted-ca',rejectUnauthorized:true}),
+   resolveDiiResponseKey:async()=>({active:true,serviceIdentity:'dii',publicKey:dii.publicKey}),
+   freshness:{maxAgeSeconds:60,maxFutureSkewSeconds:5},
+   requestImpl:subjectResolutionRequestImpl({mas,dii,status}),
+  });
+  const result=await transport.resolveSubject({
+   tenantId:'tenant-a',principalType:'person',principalRef:'dii_prn_abcdefghijklmnopqrstuvwx12345678',clientId:'client-a',
+  });
+  assert.deepEqual(result,{contractVersion:'0.1',tenantId:'tenant-a',status});
+  assert.equal(Object.hasOwn(result,'subjectRef'),false);
+ }
+});
+
+test('MAS subject-resolution client rejects invalid endpoint and extra request fields',async()=>{
+ const mas=generateKeyPairSync('ed25519'),dii=generateKeyPairSync('ed25519');
+ const options={
+  signingKeyProvider:async()=>({active:true,keyId:'mas-key',privateKey:mas.privateKey}),
+  tlsOptionsProvider:async()=>({cert:'client-cert',key:'client-key',ca:'trusted-ca',rejectUnauthorized:true}),
+  resolveDiiResponseKey:async()=>({active:true,serviceIdentity:'dii',publicKey:dii.publicKey}),
+  freshness:{maxAgeSeconds:60,maxFutureSkewSeconds:5},
+ };
+ assert.throws(()=>createMasDiiSubjectResolutionTransport({...options,endpoint:'https://dii.internal/v1/mas/identities'}),/exact HTTPS route/);
+ const transport=createMasDiiSubjectResolutionTransport({...options,endpoint:'https://dii.internal/v1/mas/subjects/resolve'});
+ await assert.rejects(transport.resolveSubject({
+  tenantId:'tenant-a',principalType:'person',principalRef:'dii_prn_abcdefghijklmnopqrstuvwx12345678',
+  clientId:'client-a',email:'not-allowed@example.com',
+ }),/invalid shape/);
+});
