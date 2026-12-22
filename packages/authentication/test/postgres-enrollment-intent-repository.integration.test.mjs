@@ -168,3 +168,70 @@ test('failed completion rolls back credential, outbox and intent transition toge
 test('repository health check requires a live database query', { skip: !enabled }, async () => {
   assert.equal(await repository.healthCheck(), true);
 });
+
+
+test('MAS registration recovers after DII outage without changing reserved password or identity', { skip: !enabled }, async () => {
+  const f = fixture();
+  let registrarCalls = 0;
+  const service = new (await import('../src/identity-registration-service.mjs')).IdentityRegistrationService({
+    enrollmentIntentRepository: repository,
+    createIdentityRequestBinding: async ({ identity }) => ({
+      keyVersion: 'mas-binding-v1',
+      mac: identity.displayName === 'Original User' ? 'a'.repeat(64) : 'b'.repeat(64),
+    }),
+    createPasswordVerifier: async () => verifier,
+    verifyPassword: async (password, stored) => password === 'correct-password' && stored === verifier,
+    clock: () => new Date('2026-12-22T00:00:00.000Z'),
+    identityRegistrar: {
+      async registerIdentity(request) {
+        registrarCalls += 1;
+        assert.deepEqual(Object.keys(request).sort(), [
+          'clientId', 'contractVersion', 'identity', 'principalType',
+          'registrationRequestRef', 'tenantId',
+        ]);
+        assert.deepEqual(Object.keys(request.identity).sort(), ['displayName', 'email']);
+        assert.equal(Object.hasOwn(request, 'password'), false);
+        if (registrarCalls === 1) throw new Error('synthetic DII timeout');
+        return {
+          contractVersion: '0.1',
+          tenantId: f.key.tenantId,
+          clientId: f.key.clientId,
+          registrationRequestRef: f.key.enrollmentRequestRef,
+          status: registrarCalls === 2 ? 'created' : 'already_processed',
+          principalRef: 'mdi_principal_' + f.key.enrollmentRequestRef,
+          subjectRef: f.subjectRef,
+        };
+      },
+    },
+  });
+  const input = {
+    context: { tenantId: f.key.tenantId, clientId: f.key.clientId },
+    registrationRequestRef: f.key.enrollmentRequestRef,
+    identity: { email: 'synthetic@example.invalid', displayName: 'Original User' },
+    password: 'correct-password',
+  };
+
+  const first = await service.register(input);
+  assert.equal(first.outcome, 'pending');
+  assert.equal((await repository.findEnrollmentIntent(f.key)).status, 'reserved');
+
+  const recovered = await service.register(input);
+  assert.equal(recovered.outcome, 'completed');
+  assert.equal(recovered.subjectRef, f.subjectRef);
+
+  const retry = await service.register(input);
+  assert.equal(retry.outcome, 'completed');
+  assert.equal(retry.credentialRef, recovered.credentialRef);
+
+  const changedPassword = await service.register({ ...input, password: 'changed-password' });
+  assert.equal(changedPassword.outcome, 'pending');
+
+  const changedIdentity = await service.register({
+    ...input, identity: { email: 'synthetic@example.invalid', displayName: 'Changed User' },
+  });
+  assert.equal(changedIdentity.outcome, 'pending');
+  assert.equal(registrarCalls, 3);
+  assert.equal((await repository.findEnrollmentIntent(f.key)).status, 'completed');
+  assert.equal((await repository.findPasswordCredential({ tenantId: f.key.tenantId, subjectRef: f.subjectRef })).credentialId,
+    recovered.credentialRef);
+});
