@@ -17,7 +17,9 @@
     "./postgres-enrollment-intent-repository": "./src/postgres-enrollment-intent-repository.mjs",
     "./create-mas-postgres-identity-registration-runtime": "./src/create-mas-postgres-identity-registration-runtime.mjs",
     "./dii-subject-trust-provider": "./src/dii-subject-trust-provider.mjs",
-    "./postgres-dii-evidence-repository": "./src/postgres-dii-evidence-repository.mjs"
+    "./postgres-dii-evidence-repository": "./src/postgres-dii-evidence-repository.mjs",
+    "./dii-evidence-administration-service": "./src/dii-evidence-administration-service.mjs",
+    "./postgres-dii-evidence-administration-repository": "./src/postgres-dii-evidence-administration-repository.mjs"
   },
   "scripts": {
     "test": "node --test"
@@ -30,4 +32,4 @@
     "@misskey-dev/node-http-message-signatures": "1.1.3",
     "pg": "^8.23.1"
   }
-}
+}\n
