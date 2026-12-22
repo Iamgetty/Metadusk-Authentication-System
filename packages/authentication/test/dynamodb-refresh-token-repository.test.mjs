@@ -43,7 +43,7 @@ test('family creation rejects a compact epoch or session identity mismatch', asy
       tableName: 'mas-test',
       documentClient: { send: async command => {
         if (command.constructor.name !== 'GetCommand') throw new Error('Identity mismatch must block writes.');
-        return { Item: item };
+        return { Item: command.input.Key.sk === key ? item : (key === 'REVOCATION_EPOCH' ? sessionItem() : epochItem()) };
       } },
     });
     const record = familyRecord();
