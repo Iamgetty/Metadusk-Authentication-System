@@ -1,8 +1,10 @@
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { randomUUID, generateKeyPairSync, sign } from 'node:crypto';
 import pg from 'pg';
 import { PostgresEnrollmentIntentRepository } from '../src/postgres-enrollment-intent-repository.mjs';
+import { PostgresDiiEvidenceRepository } from '../src/postgres-dii-evidence-repository.mjs';
+import { createDiiMasSubjectTrustProvider } from '../src/dii-subject-trust-provider.mjs';
 
 const { Pool } = pg;
 const databaseUrl = process.env.MAS_POSTGRES_TEST_URL;
@@ -235,4 +237,91 @@ test('MAS registration recovers after DII outage without changing reserved passw
   assert.equal((await repository.findEnrollmentIntent(f.key)).status, 'completed');
   assert.equal((await repository.findPasswordCredential({ tenantId: f.key.tenantId, subjectRef: f.subjectRef })).credentialId,
     recovered.credentialRef);
+});
+
+
+test('MAS PostgreSQL evidence repository verifies signed tenant and subject records and honors revocation', { skip: !enabled }, async () => {
+  const { publicKey, privateKey } = generateKeyPairSync('ed25519');
+  const evidenceRepository = new PostgresDiiEvidenceRepository({ pool });
+  const keyId = 'mas-postgres-evidence-' + randomUUID();
+  const tenantId = 'tenant-' + randomUUID();
+  const authorityId = 'mas-authority-test';
+  const organisationId = 'organisation-' + randomUUID();
+  const actorIdentityId = 'identity-owner-' + randomUUID();
+  const subjectRef = 'mas-subject-' + randomUUID();
+  const evidenceRef = 'evidence-' + randomUUID();
+  const issuedAt = now();
+  const tenantPayload = {
+    contractVersion: '1',
+    type: 'mas.tenant-organisation-binding',
+    tenantId, authorityId, organisationId, actorIdentityId,
+    evidenceRef: evidenceRef + '-tenant', issuedAt,
+  };
+  const subjectPayload = {
+    contractVersion: '1',
+    type: 'mas.subject-link',
+    tenantId, authorityId, subjectRef,
+    identityId: 'dii-principal-' + randomUUID(),
+    actorIdentityId, evidenceRef: evidenceRef + '-subject', organisationId, issuedAt,
+  };
+  const signed = payload => sign(
+    null,
+    Buffer.from(JSON.stringify(Object.fromEntries(Object.entries(payload).sort(([a], [b]) => a.localeCompare(b))))),
+    privateKey,
+  ).toString('base64url');
+
+  await pool.query(
+    `INSERT INTO mas_auth.dii_tenant_organisation_bindings
+      (tenant_id, authority_id, evidence_ref, organisation_id, actor_identity_id,
+       key_id, payload, signature, status, revoked_at, created_at)
+     VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb,$8,'active',NULL,$9)`,
+    [tenantId, authorityId, tenantPayload.evidenceRef, organisationId, actorIdentityId,
+      keyId, JSON.stringify(tenantPayload), signed(tenantPayload), issuedAt],
+  );
+  await pool.query(
+    `INSERT INTO mas_auth.dii_subject_link_evidence
+      (tenant_id, authority_id, subject_ref, evidence_ref, organisation_id,
+       actor_identity_id, key_id, payload, signature, status, revoked_at, created_at)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9,'active',NULL,$10)`,
+    [tenantId, authorityId, subjectRef, subjectPayload.evidenceRef, organisationId,
+      actorIdentityId, keyId, JSON.stringify(subjectPayload), signed(subjectPayload), issuedAt],
+  );
+
+  const provider = createDiiMasSubjectTrustProvider({
+    evidenceRepository,
+    keyResolver: {
+      async resolvePublicKey({ keyId: requestedKeyId, tenantId: requestedTenantId,
+        authorityId: requestedAuthorityId, purpose }) {
+        if (requestedKeyId !== keyId || requestedTenantId !== tenantId ||
+            requestedAuthorityId !== authorityId ||
+            !['mas-tenant-organisation-binding', 'mas-subject-link'].includes(purpose)) return null;
+        return {
+          keyId, status: 'active', algorithm: 'Ed25519', serviceIdentity: 'mas',
+          tenantId, authorityId, purpose, publicKey,
+        };
+      },
+      async healthCheck() { return true; },
+    },
+  });
+
+  assert.equal(await evidenceRepository.healthCheck(), true);
+  assert.equal((await provider.verifyTenantBindingEvidence({
+    tenantId, authorityId, organisationId, actorIdentityId,
+    evidenceRef: tenantPayload.evidenceRef, operation: 'resolve',
+  })).verified, true);
+  assert.equal((await provider.evidenceVerifier.verifyMasSubjectLink({
+    tenantId, authorityId, subjectRef, identityId: subjectPayload.identityId,
+    actorIdentityId, evidenceRef: subjectPayload.evidenceRef, organisationId,
+  })).verified, true);
+
+  await pool.query(
+    `UPDATE mas_auth.dii_subject_link_evidence
+     SET status='revoked', revoked_at=now()
+     WHERE tenant_id=$1 AND authority_id=$2 AND subject_ref=$3 AND evidence_ref=$4`,
+    [tenantId, authorityId, subjectRef, subjectPayload.evidenceRef],
+  );
+  assert.equal((await provider.evidenceVerifier.verifyMasSubjectLink({
+    tenantId, authorityId, subjectRef, identityId: subjectPayload.identityId,
+    actorIdentityId, evidenceRef: subjectPayload.evidenceRef, organisationId,
+  })).verified, false);
 });
