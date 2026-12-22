@@ -67,3 +67,21 @@ Read-only AWS inspection in account region `eu-north-1` found no MAS-specific La
 7. Any future runtime proposal must include a resource-by-resource cost delta of exactly $0 incremental monthly spend, and must be rejected if that cannot be demonstrated.
 
 **Gate outcome:** The writer-fence and migration sequence is not applicable to a live MAS data store until a real MAS runtime and table are identified. The current safe state is no MAS production deployment and no migration. Continue code-level work only; do not provision infrastructure to manufacture deployment evidence.
+
+## 2026-12-22 read-only AWS inventory update
+
+A read-only inventory was performed in `eu-north-1` for DynamoDB tables, Lambda functions, ECS clusters and EC2 instances.
+
+Observed resources:
+- DynamoDB tables: `metadusk-dii-audit-witness` and `metadusk-dii-audit-witness-v2` (both tagged for DII audit witness), and `mis-identity-records` (tagged Product=MIS, Environment=Development, Project=Metadusk Identity Storage). None is identified as the MAS session/refresh authority. The MIS table is a separate product resource and must not be repurposed for MAS.
+- Lambda functions: `metadusk-dii-audit-witness-v3` and `metadusk-dii-kms-signer`, both DII-related; no MAS-specific function was identified.
+- ECS: no clusters returned in this region.
+- EC2: running TradeMate, DII and MTS instances were returned; the DII and MTS instances are separate workloads. No MAS-specific EC2 instance was identified by the returned names/tags.
+
+Scope and limitations:
+- This is a name/tag-based resource inventory, not proof that no MAS code is hosted inside another shared workload or that no writer exists.
+- AWS Organizations service control policy explicit denies blocked DynamoDB, Lambda, ECS and EC2 inventory calls in other enabled regions. Those regions remain uninspected.
+- No table contents were scanned, no instance was connected to, and no IAM policy or application configuration was changed.
+- The production MAS table, all deployed MAS writers, scheduled jobs, administrative writers and rollback images therefore remain unverified.
+
+**Gate consequence:** do not enable dual-layout production reads or bounded-key writes. First establish the MAS runtime/table authority and obtain an authorized inventory of all writer paths, including shared-host deployments and rollback artifacts. This inventory does not authorize use of DII or MIS storage for MAS.
