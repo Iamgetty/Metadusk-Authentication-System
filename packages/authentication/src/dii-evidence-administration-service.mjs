@@ -140,7 +140,7 @@ export class DiiEvidenceAdministrationService {
     const evidenceType = input.evidenceType;
     if (evidenceType !== 'tenant-binding' && evidenceType !== 'subject-link') throw new TypeError('evidenceType is invalid.');
     const subjectRef = evidenceType === 'subject-link' ? required(input.subjectRef, 'subjectRef', 512) : undefined;
-    const scope = { tenantId, authorityId, organisationId: input.organisationId };
+    const organisationId = required(input.organisationId, 'organisationId', 256);\n    const scope = { tenantId, authorityId, organisationId };
     await this.#authorize('dii.evidence.' + evidenceType + '.revoke', actorIdentityId, scope);
     const revokedAt = this.clock();
     if (!(revokedAt instanceof Date) || !Number.isFinite(revokedAt.getTime())) throw new TypeError('Clock returned an invalid date.');
