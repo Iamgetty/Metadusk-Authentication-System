@@ -61,13 +61,13 @@ export function createMasDiiEvidenceRuntime({
 
   const healthCheck = async () => {
     try {
-      const [keysReady, evidenceReady, trustReady] = await Promise.all([
+      const [keysReady, kmsBindingsReady, evidenceReady, trustReady] = await Promise.all([
         keyRegistry.healthCheck(),
         kmsKeyBindingRepository.healthCheck(),
         evidenceRepository.healthCheck(),
         subjectTrustProvider.healthCheck(),
       ]);
-      return keysReady === true && evidenceReady === true && trustReady === true;
+      return keysReady === true && kmsBindingsReady === true && evidenceReady === true && trustReady === true;
     } catch {
       return false;
     }
