@@ -17,6 +17,7 @@ function setup({issue=async()=>({accessToken:'access-opaque',refreshToken:'refre
    createSession:async s=>{calls.push({type:'session',value:s});return s;},
    findSession:async()=>({tenantId:'t',subjectRef:'s',sessionId:'session-a',clientId:'c',status:'active',version:1,subjectEpoch:3,createdAt:now,expiresAt:sessionExpiry}),
    revokeSession:async s=>{calls.push({type:'revoke',value:s});return revoke(s);},
+   revokeSubjectSessions:async()=>({epoch:4}),
   },
   refreshTokenRepository:{createTokenFamily:async v=>{calls.push({type:'family',value:v});return family(v);}},
   tokenIssuer:{issueSessionTokens:issue},
@@ -183,4 +184,28 @@ test('refresh refuses credentials after the current subject revocation epoch cha
  x.service.sessionRepository.findSubjectEpoch=async()=>({tenantId:'t',subjectRef:'s',epoch:4,updatedAt:now});
  assert.deepEqual(await x.service.refresh({refreshToken:'old',idempotencyRef:'revoked-subject'}),{outcome:'revoked'});
  assert.equal(x.rotationInput,undefined);
+});
+
+
+test('reconciles and revokes a session when the create-session response is ambiguous',async()=>{
+ let tokenIssueCalls=0;
+ const {service,calls}=setup({issue:async()=>{tokenIssueCalls++;return{accessToken:'a',refreshToken:'r',refreshTokenDigest:digest};}});
+ service.sessionRepository.createSession=async session=>{
+  calls.push({type:'session',value:session});
+  throw new Error('connection lost after commit');
+ };
+ await assert.rejects(service.authenticate({context:authContext,password:'valid',authorization:authz}),/session creation failed; no credentials were issued/);
+ assert.equal(calls.some(c=>c.type==='revoke'&&c.value.reasonCode==='session_creation_ambiguous'),true);
+ assert.equal(tokenIssueCalls,0);
+});
+
+test('rejects non-canonical DII authorization decision timestamps',async()=>{
+ const {service,calls}=setup();
+ service.authorizationDecisionService.authorize=async request=>({
+  contractVersion:'0.1',decision:'allow',tenantId:request.tenantId,subjectRef:request.subjectRef,
+  clientId:request.clientId,audience:request.audience,resource:request.resource,grantedScopes:['identity:read'],
+  policyVersion:'policy-v1',evaluatedAt:'2026-12-20 10:00:00',expiresAt:'2026-12-20T10:00:30.000Z',
+ });
+ await assert.rejects(service.authenticate({context:authContext,password:'valid',authorization:authz}),/canonical UTC ISO 8601/);
+ assert.equal(calls.length,0);
 });
