@@ -85,3 +85,16 @@ Scope and limitations:
 - The production MAS table, all deployed MAS writers, scheduled jobs, administrative writers and rollback images therefore remain unverified.
 
 **Gate consequence:** do not enable dual-layout production reads or bounded-key writes. First establish the MAS runtime/table authority and obtain an authorized inventory of all writer paths, including shared-host deployments and rollback artifacts. This inventory does not authorize use of DII or MIS storage for MAS.
+
+## 2026-12-22 runtime-surface cross-check
+
+A second read-only inventory in `eu-north-1` checked CloudFormation stacks, ECR repositories, SSM managed instances, EventBridge rules and API Gateway REST APIs.
+
+- CloudFormation returned only the DII audit-witness stack, DII KMS-signer stack and MTS production-artifacts stack. No MAS-named stack was identified.
+- ECR returned only `trademate/api`, `metadusk/dii-production` and `trademate/exchange-feed`. No MAS image repository was identified.
+- SSM returned the TradeMate, DII and MTS EC2 instances. TradeMate reported `ConnectionLost`; DII and MTS reported `Online`. No separate MAS managed instance was identified.
+- EventBridge returned no rules; API Gateway returned no REST APIs in this region.
+
+This does not exclude a MAS process hosted within a shared EC2 workload, a container/image stored outside the inspected ECR repositories, non-EventBridge scheduling, another AWS region/account, or an external runtime. The TradeMate SSM connection was not used to inspect its host. No remote commands, image pulls, table scans, or configuration changes were performed.
+
+**Updated conclusion:** no separately identifiable MAS runtime, image repository, CloudFormation stack, API Gateway API, EventBridge rule or MAS session/refresh table was found in the accessible `eu-north-1` inventory. The repository README independently states MAS has no deployable authentication HTTP service or production session/token issuer. Production writer absence is still not established because shared-host and external-runtime paths and denied regions remain unverified. Continue local/code-only qualification; do not cut over keys or repurpose DII/MIS resources.
