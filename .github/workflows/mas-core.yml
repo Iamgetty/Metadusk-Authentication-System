@@ -46,7 +46,14 @@ jobs:
           exit 1
       - name: Create disposable MAS test database
         run: |
-          docker exec mas-postgres-test psql -U postgres -d postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE mas_test"
+          for attempt in {1..10}; do
+            if docker exec mas-postgres-test psql -U postgres -d postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE mas_test"; then
+              exit 0
+            fi
+            sleep 1
+          done
+          docker logs mas-postgres-test
+          exit 1
       - name: Apply MAS PostgreSQL test schema
         run: |
           docker exec -i mas-postgres-test psql -U postgres -d mas_test -v ON_ERROR_STOP=1 < packages/authentication/migrations/postgres/0001_mas_durable_enrollment.sql
