@@ -65,7 +65,8 @@ export class PostgresDiiEvidenceKeyRegistry {
     const now = this.clock();
     if (!(now instanceof Date) || !Number.isFinite(now.getTime())) throw new TypeError('Clock returned an invalid date.');
     const result = await this.pool.query(
-      `SELECT key_id, status, algorithm, service_identity, tenant_id, authority_id, purpose
+      `SELECT key_id, status, algorithm, service_identity, tenant_id, authority_id, purpose,
+              public_key_spki_pem
        FROM mas_auth.dii_evidence_signing_keys
        WHERE service_identity=$1 AND tenant_id=$2 AND authority_id=$3 AND purpose=$4
          AND status='active' AND revoked_at IS NULL
@@ -81,6 +82,7 @@ export class PostgresDiiEvidenceKeyRegistry {
       tenantId: result.rows[0].tenant_id,
       authorityId: result.rows[0].authority_id,
       purpose: result.rows[0].purpose,
+      publicKeySpkiPem: result.rows[0].public_key_spki_pem,
     }) : null;
   }
 
@@ -245,7 +247,12 @@ export function createDiiEvidenceSigner({ registry, signWithKms } = {}) {
       if (!active || active.keyId !== keyId || active.status !== 'active') {
         throw new Error('Evidence signing key is no longer active.');
       }
-      const signature = await signWithKms({ keyId, signingInput, algorithm: 'EDDSA' });
+      const signature = await signWithKms({
+        keyId, signingInput, algorithm: 'EDDSA',
+        serviceIdentity: active.serviceIdentity, tenantId: active.tenantId,
+        authorityId: active.authorityId, purpose: active.purpose,
+        publicKeySpkiPem: active.publicKeySpkiPem,
+      });
       const bytes = Buffer.isBuffer(signature) ? signature
         : signature instanceof Uint8Array ? Buffer.from(signature) : null;
       if (!bytes || bytes.length !== 64) throw new Error('External KMS signer returned an invalid Ed25519 signature.');
