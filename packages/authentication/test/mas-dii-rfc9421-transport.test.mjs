@@ -60,7 +60,9 @@ import { createHash, generateKeyPairSync, sign as cryptoSign, verify as cryptoVe
 import { signAsRFC9421ToRequestOrResponse, parseRFC9421RequestOrResponse, verifyRFC9421Signature, verifyRFC9530DigestHeader } from '@misskey-dev/node-http-message-signatures';
 import { createMasDiiSignedTransport } from '../src/mas-dii-rfc9421-transport.mjs';
 
-function createReplayLedger(){const consumed=new Set();return {async consume({scope,keyId,nonce}){const value=[scope,keyId,nonce].join('|');if(consumed.has(value))return false;consumed.add(value);return true;}}}\n\nconst requestComponents=['@method','@authority','@path','content-type','content-digest','x-dii-mas-correlation-id'];
+function createReplayLedger(){const consumed=new Set();return {async consume({scope,keyId,nonce}){const value=[scope,keyId,nonce].join('|');if(consumed.has(value))return false;consumed.add(value);return true;}}}
+
+const requestComponents=['@method','@authority','@path','content-type','content-digest','x-dii-mas-correlation-id'];
 const responseComponents=['@status','content-type','content-digest','x-dii-mas-correlation-id',
  ['@method',new Map([['req',true]])],['@authority',new Map([['req',true]])],
  ['@path',new Map([['req',true]])],['content-digest',new Map([['req',true]])],
