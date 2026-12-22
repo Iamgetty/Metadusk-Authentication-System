@@ -42,7 +42,7 @@ test('does not create a session when password factor is denied or step-up is req
  const service=new AuthenticationSessionService({
   passwordAuthenticationService:{authenticate:async({context})=>({contractVersion:'0.1',authenticationRequestRef:context.authenticationRequestRef,tenantId:context.tenantId,clientId:context.clientId,outcome:'denied',occurredAt:now})},
   authorizationDecisionService:{authorize:async()=>{throw new Error('must not authorize denied factor')}},
-  sessionRepository:{findSubjectEpoch:async()=>null,initializeSubjectEpoch:async()=>({epoch:0}),createSession:async()=>{},revokeSession:async()=>{},revokeSubjectSessions:async()=>{}},refreshTokenRepository:{createTokenFamily:async()=>{}},tokenIssuer:{issueSessionTokens:async()=>({})},sessionPolicy:{createWindow:()=>({sessionExpiresAt,refreshFamilyExpiresAt:refreshExpiry})},
+  sessionRepository:{findSubjectEpoch:async()=>null,initializeSubjectEpoch:async()=>({epoch:0}),createSession:async()=>{},findSession:async()=>null,revokeSession:async()=>{},revokeSubjectSessions:async()=>{}},refreshTokenRepository:{createTokenFamily:async()=>{}},tokenIssuer:{issueSessionTokens:async()=>({})},sessionPolicy:{createWindow:()=>({sessionExpiresAt,refreshFamilyExpiresAt:refreshExpiry})},
  });
  assert.deepEqual(await service.authenticate({context:authContext,password:'bad',authorization:authz}),{outcome:'denied'});
 });
