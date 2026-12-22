@@ -14,6 +14,7 @@ export function createMasDurableEnrollmentRuntime({
   tlsOptionsProvider,
   resolveDiiResponseKey,
   freshness,
+  replayLedger,
   requestImpl,
   enrollmentIntentRepository,
   createIdentityRequestBinding,
@@ -31,6 +32,7 @@ export function createMasDurableEnrollmentRuntime({
       tlsOptionsProvider,
       resolveDiiResponseKey,
       freshness,
+      replayLedger,
       ...(requestImpl ? { requestImpl } : {}),
     });
     identityRegistrar = new DiiMasIdentityRegistrar({ endpoint: diiEndpoint, signedTransport });
