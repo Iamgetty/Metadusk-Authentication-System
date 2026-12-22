@@ -153,6 +153,7 @@ export function createMasDiiSignedTransport({
   assert(typeof signingKeyProvider === 'function', 'An active MAS Ed25519 signing-key provider is required.');
   assert(typeof tlsOptionsProvider === 'function', 'An mTLS credential provider is required.');
   assert(typeof resolveDiiResponseKey === 'function', 'A trusted DII response-key resolver is required.');
+  assert(replayLedger && typeof replayLedger.consume === 'function', 'A durable DII response replay ledger is required.');
   assert(freshness && Number.isSafeInteger(freshness.maxAgeSeconds) &&
     freshness.maxAgeSeconds > 0 && Number.isSafeInteger(freshness.maxFutureSkewSeconds) &&
     freshness.maxFutureSkewSeconds >= 0, 'An explicit freshness policy is required.');
@@ -237,7 +238,8 @@ export function createMasDiiSignedTransport({
         resolvePublicKey: async context => resolveDiiResponseKey(context),
         now,
         ...freshness,
-        replayLedger: null,
+        replayLedger,
+        replayScope: 'dii-response:' + target.origin + target.pathname,
         requiredComponents: REQUIRED_RESPONSE_COMPONENTS,
         requireRequestBinding: true,
       });
@@ -275,6 +277,7 @@ export function createMasDiiSubjectResolutionTransport({
   tlsOptionsProvider,
   resolveDiiResponseKey,
   freshness,
+  replayLedger,
   now = Date.now,
   requestImpl = https.request,
 } = {}) {
@@ -285,6 +288,7 @@ export function createMasDiiSubjectResolutionTransport({
   assert(typeof signingKeyProvider === 'function', 'An active MAS Ed25519 signing-key provider is required.');
   assert(typeof tlsOptionsProvider === 'function', 'An mTLS credential provider is required.');
   assert(typeof resolveDiiResponseKey === 'function', 'A trusted DII response-key resolver is required.');
+  assert(replayLedger && typeof replayLedger.consume === 'function', 'A durable DII response replay ledger is required.');
   assert(freshness && Number.isSafeInteger(freshness.maxAgeSeconds) &&
     freshness.maxAgeSeconds > 0 && Number.isSafeInteger(freshness.maxFutureSkewSeconds) &&
     freshness.maxFutureSkewSeconds >= 0, 'An explicit freshness policy is required.');
@@ -356,7 +360,8 @@ export function createMasDiiSubjectResolutionTransport({
       expectedKeyId: undefined,
       resolvePublicKey: async context => resolveDiiResponseKey(context),
       now, ...freshness,
-      replayLedger: null,
+      replayLedger,
+      replayScope: 'dii-response:' + target.origin + target.pathname,
       requiredComponents: REQUIRED_RESPONSE_COMPONENTS,
       requireRequestBinding: true,
     });
