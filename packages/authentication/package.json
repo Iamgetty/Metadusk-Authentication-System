@@ -20,7 +20,8 @@
     "./cloudflare-d1-session-refresh-repository": "./src/cloudflare-d1-session-refresh-repository.mjs",
     "./authentication-session-service": "./src/authentication-session-service.mjs",
     "./create-mas-d1-authentication-session-runtime": "./src/create-mas-d1-authentication-session-runtime.mjs",
-    "./create-mas-dii-authorization-decision-service": "./src/create-mas-dii-authorization-decision-service.mjs"
+    "./create-mas-dii-authorization-decision-service": "./src/create-mas-dii-authorization-decision-service.mjs",
+    "./create-mas-dii-subject-authority": "./src/create-mas-dii-subject-authority.mjs"
   },
   "scripts": {
     "test": "node --test"
