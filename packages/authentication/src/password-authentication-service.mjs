@@ -209,3 +209,33 @@ export class PasswordAuthenticationService {
     return genericDenied(context, occurredAt);
   }
 }
+
+/**
+ * Production composition helper: the supplied subject-resolution transport
+ * must be the authenticated MAS→DII RFC 9421/mTLS client. No in-memory or
+ * caller-asserted subject fallback is created.
+ */
+export function createMasPasswordAuthenticationService({
+  subjectResolutionTransport,
+  credentialRepository,
+  abuseGuard,
+  riskPolicy,
+  challengeService,
+  auditSink,
+  verifyPassword = defaultVerifyPassword,
+  clock = () => new Date(),
+} = {}) {
+  if (!subjectResolutionTransport || typeof subjectResolutionTransport.resolveSubject !== 'function') {
+    throw new TypeError('An authenticated MAS-to-DII subject-resolution transport is required.');
+  }
+  return new PasswordAuthenticationService({
+    subjectAuthority: subjectResolutionTransport,
+    credentialRepository,
+    abuseGuard,
+    riskPolicy,
+    challengeService,
+    auditSink,
+    verifyPassword,
+    clock,
+  });
+}

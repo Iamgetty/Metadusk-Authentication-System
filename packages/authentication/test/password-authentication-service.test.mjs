@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { PasswordAuthenticationService } from '../src/password-authentication-service.mjs';
+import { PasswordAuthenticationService, createMasPasswordAuthenticationService } from '../src/password-authentication-service.mjs';
 
 const context = Object.freeze({
   authenticationRequestRef: 'auth-req-1',
@@ -218,4 +218,42 @@ test('step-up challenge with mismatched factor or expired context fails closed',
     assert.equal(result.outcome, 'denied');
     assert.equal(Object.hasOwn(result, 'challengeRef'), false);
   }
+});
+
+test('production composition routes password authentication through the MAS-to-DII subject transport', async () => {
+  const resolutionCalls = [];
+  const service = createMasPasswordAuthenticationService({
+    subjectResolutionTransport: {
+      async resolveSubject(input) {
+        resolutionCalls.push(input);
+        return activeResolution;
+      },
+    },
+    credentialRepository: { async findPasswordCredential() { return activeCredential; } },
+    abuseGuard: { async check() { return true; } },
+    riskPolicy: { async evaluate() { return { outcome: 'allow' }; } },
+    challengeService: { async createChallenge() { throw new Error('not expected'); } },
+    auditSink: { async append() {} },
+    verifyPassword: async () => true,
+    clock: () => new Date('2026-12-17T12:00:00.000Z'),
+  });
+  const result = await service.authenticate({ context, password: 'correct-password' });
+  assert.equal(result.outcome, 'password_verified');
+  assert.deepEqual(resolutionCalls, [{
+    contractVersion: '0.1',
+    tenantId: context.tenantId,
+    principalType: context.principalType,
+    principalRef: context.principalRef,
+    clientId: context.clientId,
+  }]);
+});
+
+test('production password-authentication composition refuses a missing DII transport', () => {
+  assert.throws(() => createMasPasswordAuthenticationService({
+    credentialRepository: { async findPasswordCredential() {} },
+    abuseGuard: { async check() {} },
+    riskPolicy: { async evaluate() {} },
+    challengeService: { async createChallenge() {} },
+    auditSink: { async append() {} },
+  }), /authenticated MAS-to-DII subject-resolution transport/);
 });
