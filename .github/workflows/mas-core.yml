@@ -50,6 +50,7 @@ jobs:
       - name: Apply MAS PostgreSQL test schema
         run: |
           docker exec -i mas-postgres-test psql -U postgres -d mas_test -v ON_ERROR_STOP=1 < packages/authentication/migrations/postgres/0001_mas_durable_enrollment.sql
+          docker exec -i mas-postgres-test psql -U postgres -d mas_test -v ON_ERROR_STOP=1 < packages/authentication/migrations/postgres/0002_mas_dii_signed_evidence.sql
       - name: Run workspace tests
         env:
           DYNAMODB_LOCAL_ENDPOINT: http://127.0.0.1:8000
