@@ -4,10 +4,12 @@ import { AuthenticationSessionService } from '../src/authentication-session-serv
 
 const now='2026-12-20T10:00:00.000Z',sessionExpiry='2026-12-20T11:00:00.000Z',refreshExpiry='2026-12-20T10:45:00.000Z';
 const digest='hmac-sha256:v1:'+'A'.repeat(43);
+const authContext={authenticationRequestRef:'r',tenantId:'t',principalType:'person',principalRef:'principal',clientId:'c'};
+const authz={audience:'dii-api',resource:'identity',requestedScopes:['identity:read']};
 function setup({issue=async()=>({accessToken:'access-opaque',refreshToken:'refresh-opaque',refreshTokenDigest:digest}),family=async()=>({}),revoke=async()=>({})}={}) {
  const calls=[];
  const service=new AuthenticationSessionService({
-  passwordAuthenticationService:{authenticate:async()=>({outcome:'password_verified',tenantId:'t',subjectRef:'s',clientId:'c',authenticationRequestRef:'r',audience:'dii-api',resource:'identity',requestedScopes:['identity:read']})},
+  passwordAuthenticationService:{authenticate:async({context})=>({contractVersion:'0.1',authenticationRequestRef:context.authenticationRequestRef,tenantId:context.tenantId,subjectRef:'s',clientId:context.clientId,outcome:'password_verified',occurredAt:now})},
   authorizationDecisionService:{authorize:async request=>({contractVersion:'0.1',decision:'allow',tenantId:request.tenantId,subjectRef:request.subjectRef,clientId:request.clientId,audience:request.audience,resource:request.resource,grantedScopes:['identity:read'],policyVersion:'policy-v1',evaluatedAt:now,expiresAt:'2026-12-20T10:00:30.000Z'})},
   sessionRepository:{
    findSubjectEpoch:async()=>({tenantId:'t',subjectRef:'s',epoch:3,updatedAt:now}),
@@ -25,7 +27,7 @@ function setup({issue=async()=>({accessToken:'access-opaque',refreshToken:'refre
 }
 test('successful password factor creates an epoch-bound session and stores only refresh digest',async()=>{
  const {service,calls}=setup();
- const r=await service.authenticate({context:{},password:'valid'});
+ const r=await service.authenticate({context:authContext,password:'valid',authorization:authz});
  assert.equal(r.outcome,'authenticated');
  assert.equal(r.accessToken,'access-opaque');
  assert.equal(r.refreshToken,'refresh-opaque');
@@ -37,11 +39,11 @@ test('successful password factor creates an epoch-bound session and stores only 
 });
 test('does not create a session when password factor is denied or step-up is required',async()=>{
  const service=new AuthenticationSessionService({
-  passwordAuthenticationService:{authenticate:async()=>({outcome:'denied'})},
+  passwordAuthenticationService:{authenticate:async({context})=>({contractVersion:'0.1',authenticationRequestRef:context.authenticationRequestRef,tenantId:context.tenantId,clientId:context.clientId,outcome:'denied',occurredAt:now})},
   authorizationDecisionService:{authorize:async()=>{throw new Error('must not authorize denied factor')}},
   sessionRepository:{findSubjectEpoch:async()=>null,initializeSubjectEpoch:async()=>({epoch:0}),createSession:async()=>{},revokeSession:async()=>{},revokeSubjectSessions:async()=>{}},refreshTokenRepository:{createTokenFamily:async()=>{}},tokenIssuer:{issueSessionTokens:async()=>({})},sessionPolicy:{createWindow:()=>({sessionExpiresAt,refreshFamilyExpiresAt:refreshExpiry})},
  });
- assert.deepEqual(await service.authenticate({context:{},password:'bad'}),{outcome:'denied'});
+ assert.deepEqual(await service.authenticate({context:authContext,password:'bad',authorization:authz}),{outcome:'denied'});
 });
 test('invalid issuer digest revokes the provisional session and returns no tokens',async()=>{
  const {service,calls}=setup({issue:async()=>({accessToken:'a',refreshToken:'r',refreshTokenDigest:'raw-token'})});
@@ -145,4 +147,40 @@ test('rejects expired DII authorization decisions before creating a session',asy
  });
  await assert.rejects(service.authenticate({context:{},password:'valid'}),/expired or has invalid timestamps/);
  assert.equal(calls.length,0);
+});
+
+
+test('rejects password factor context substitution before DII authorization or session creation',async()=>{
+ const {service,calls}=setup();
+ service.passwordAuthenticationService.authenticate=async()=>({
+  contractVersion:'0.1',authenticationRequestRef:'other-request',tenantId:'t',subjectRef:'s',
+  clientId:'c',outcome:'password_verified',occurredAt:now,
+ });
+ await assert.rejects(service.authenticate({context:authContext,password:'valid',authorization:authz}),/context does not match/);
+ assert.equal(calls.length,0);
+});
+
+test('rejects caller-supplied authorization scopes unless passed as an exact trusted authorization object',async()=>{
+ const {service,calls}=setup();
+ await assert.rejects(service.authenticate({context:authContext,password:'valid',authorization:{...authz,tenantId:'attacker-tenant'}}),/invalid shape/);
+ assert.equal(calls.length,0);
+});
+
+test('refresh refuses inactive sessions and expired session/family state',async()=>{
+ const inactive=refreshSetup();
+ inactive.service.sessionRepository.findSession=async()=>({tenantId:'t',subjectRef:'s',sessionId:'session-a',clientId:'c',status:'revoked',subjectEpoch:3,expiresAt:sessionExpiry});
+ assert.deepEqual(await inactive.service.refresh({refreshToken:'old',idempotencyRef:'inactive-session'}),{outcome:'revoked'});
+ assert.equal(inactive.rotationInput,undefined);
+
+ const expired=refreshSetup();
+ expired.service.refreshTokenRepository.findTokenFamily=async()=>({familyId:'family-a',tenantId:'t',subjectRef:'s',sessionId:'session-a',subjectEpoch:3,status:'active',generation:0,expiresAt:'2026-12-20T09:59:59.000Z'});
+ assert.deepEqual(await expired.service.refresh({refreshToken:'old',idempotencyRef:'expired-family'}),{outcome:'revoked'});
+ assert.equal(expired.rotationInput,undefined);
+});
+
+test('refresh refuses credentials after the current subject revocation epoch changes',async()=>{
+ const x=refreshSetup();
+ x.service.sessionRepository.findSubjectEpoch=async()=>({tenantId:'t',subjectRef:'s',epoch:4,updatedAt:now});
+ assert.deepEqual(await x.service.refresh({refreshToken:'old',idempotencyRef:'revoked-subject'}),{outcome:'revoked'});
+ assert.equal(x.rotationInput,undefined);
 });
