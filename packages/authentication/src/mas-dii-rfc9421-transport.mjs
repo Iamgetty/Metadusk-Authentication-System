@@ -258,3 +258,154 @@ export async function authenticateDiiMtlsPeer(socket, { resolvePeer }) {
   assert(peer?.active === true && peer?.serviceIdentity === 'mas', 'The mTLS peer is not an active MAS workload.');
   return Object.freeze({ serviceIdentity: peer.serviceIdentity, keyId: peer.keyId });
 }
+
+/**
+ * MAS client for the dedicated DII subject-resolution endpoint. The same
+ * independently supplied mTLS identity, RFC 9421 key trust, response trust and
+ * freshness policy used by registration are required; no fallback is created.
+ */
+export function createMasDiiSubjectResolutionTransport({
+  endpoint,
+  signingKeyProvider,
+  tlsOptionsProvider,
+  resolveDiiResponseKey,
+  freshness,
+  now = Date.now,
+  requestImpl = https.request,
+} = {}) {
+  const target = new URL(endpoint);
+  assert(target.protocol === 'https:' && target.pathname === '/v1/mas/subjects/resolve' &&
+    !target.username && !target.password && !target.search && !target.hash,
+  'DII subject-resolution endpoint must be the exact HTTPS route.');
+  assert(typeof signingKeyProvider === 'function', 'An active MAS Ed25519 signing-key provider is required.');
+  assert(typeof tlsOptionsProvider === 'function', 'An mTLS credential provider is required.');
+  assert(typeof resolveDiiResponseKey === 'function', 'A trusted DII response-key resolver is required.');
+  assert(freshness && Number.isSafeInteger(freshness.maxAgeSeconds) &&
+    freshness.maxAgeSeconds > 0 && Number.isSafeInteger(freshness.maxFutureSkewSeconds) &&
+    freshness.maxFutureSkewSeconds >= 0, 'An explicit freshness policy is required.');
+
+  async function postSigned(body) {
+    bytes(body, 'Subject-resolution body');
+    const key = ed25519Key(await signingKeyProvider({ audience: target.origin }));
+    const correlationId = randomBytes(24).toString('base64url');
+    const headers = {
+      host: target.host,
+      'content-type': 'application/json',
+      'content-digest': digestHeader(body),
+      'x-dii-mas-correlation-id': correlationId,
+      accept: 'application/json',
+    };
+    const request = { method: 'POST', url: target.href, headers, body };
+    const created = Math.floor(now() / 1000);
+    await signAsRFC9421ToRequestOrResponse(request, {
+      mas: {
+        key,
+        identifiers: REQUIRED_REQUEST_COMPONENTS,
+        created,
+        expiresAfter: freshness.maxAgeSeconds,
+        nonce: randomBytes(24).toString('base64url'),
+      },
+    }, { scheme: 'https' });
+    const signatureInput = request.headers['Signature-Input'] ?? request.headers['signature-input'];
+    const signatureHeader = request.headers.Signature ?? request.headers.signature;
+    assert(typeof signatureInput === 'string' && typeof signatureHeader === 'string',
+      'RFC 9421 signing did not produce the required headers.');
+    delete request.headers['Signature-Input'];
+    delete request.headers.Signature;
+    headers['signature-input'] = signatureInput;
+    headers.signature = signatureHeader;
+
+    const tls = await tlsOptionsProvider({ audience: target.origin });
+    assert(tls && tls.cert && tls.key && tls.ca && tls.rejectUnauthorized === true,
+      'Complete mTLS client identity and trusted CA configuration is required.');
+    const response = await new Promise((resolve, reject) => {
+      const req = requestImpl(target, {
+        method: 'POST', headers,
+        cert: tls.cert, key: tls.key, ca: tls.ca, passphrase: tls.passphrase,
+        servername: target.hostname, rejectUnauthorized: true,
+        minVersion: 'TLSv1.2', maxHeaderSize: 16 * 1024,
+      }, res => {
+        const chunks = [];
+        let size = 0;
+        res.on('data', chunk => {
+          size += chunk.length;
+          if (size > MAX_BODY_BYTES) {
+            req.destroy(new Error('DII subject-resolution response is too large.'));
+            return;
+          }
+          chunks.push(Buffer.from(chunk));
+        });
+        res.on('end', () => resolve({
+          status: res.statusCode, statusCode: res.statusCode,
+          headers: res.headers, rawHeaders: res.rawHeaders,
+          body: Buffer.concat(chunks), req: request,
+        }));
+      });
+      req.on('error', reject);
+      req.end(body);
+    });
+    if (![200, 403, 404, 409].includes(response.status)) {
+      throw new Error('DII subject-resolution authority is unavailable.');
+    }
+    await verifySignedMessage(response, response.body, {
+      expectedKeyId: undefined,
+      resolvePublicKey: async context => resolveDiiResponseKey(context),
+      now, ...freshness,
+      replayLedger: null,
+      requiredComponents: REQUIRED_RESPONSE_COMPONENTS,
+      requireRequestBinding: true,
+    });
+    assert(headerValue(response.headers, 'x-dii-mas-correlation-id') === correlationId,
+      'DII subject-resolution response correlation mismatch.');
+    const contentType = headerValue(response.headers, 'content-type').toLowerCase();
+    assert(contentType === 'application/json' || contentType === 'application/json; charset=utf-8',
+      'DII subject-resolution response must be JSON.');
+    let payload;
+    try { payload = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(response.body)); }
+    catch { throw new Error('DII subject-resolution response is invalid JSON.'); }
+    return { status: response.status, payload };
+  }
+
+  return Object.freeze({
+    async resolveSubject(input) {
+      if (!input || typeof input !== 'object' || Array.isArray(input) ||
+          Object.keys(input).some(key => !['tenantId', 'principalType', 'principalRef', 'clientId'].includes(key))) {
+        throw new TypeError('MAS subject-resolution request has an invalid shape.');
+      }
+      for (const [field, maximum] of [['tenantId', 256], ['principalRef', 512], ['clientId', 256]]) {
+        required(input[field], field, maximum);
+      }
+      assert(['person', 'service', 'organisation'].includes(input.principalType),
+        'MAS subject-resolution principalType is invalid.');
+      const body = Buffer.from(JSON.stringify({
+        contractVersion: '0.1',
+        tenantId: input.tenantId,
+        principalType: input.principalType,
+        principalRef: input.principalRef,
+        clientId: input.clientId,
+      }), 'utf8');
+      const { status, payload } = await postSigned(body);
+      assert(payload && typeof payload === 'object' && !Array.isArray(payload) &&
+        Object.keys(payload).length === 1 && Object.hasOwn(payload, 'resolution'),
+      'DII subject-resolution response envelope is invalid.');
+      const result = payload.resolution;
+      assert(result && typeof result === 'object' && !Array.isArray(result),
+        'DII subject-resolution result is invalid.');
+      const expectedHttpStatus = result.status === 'active' ? 200
+        : result.status === 'disabled' ? 403
+          : result.status === 'not_found' ? 404
+            : result.status === 'ambiguous' ? 409 : null;
+      assert(expectedHttpStatus === status, 'DII subject-resolution HTTP status does not match its signed result.');
+      const expectedKeys = result.status === 'active'
+        ? ['contractVersion', 'tenantId', 'status', 'subjectRef']
+        : ['contractVersion', 'tenantId', 'status'];
+      assert(Object.keys(result).length === expectedKeys.length &&
+        expectedKeys.every(key => Object.hasOwn(result, key)),
+      'DII subject-resolution result has an invalid shape.');
+      assert(result.contractVersion === '0.1' && result.tenantId === input.tenantId,
+        'DII subject-resolution result scope mismatch.');
+      if (result.status === 'active') required(result.subjectRef, 'subjectRef', 512);
+      return Object.freeze({ ...result });
+    },
+  });
+}
