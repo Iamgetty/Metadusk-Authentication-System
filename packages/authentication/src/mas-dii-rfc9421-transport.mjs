@@ -24,6 +24,11 @@ function bytes(value, field) {
   assert(value.length > 0 && value.length <= MAX_BODY_BYTES, field + ' size is invalid.');
   return value;
 }
+function requiredText(value, field, maximum = 512) {
+  assert(typeof value === 'string' && value.length > 0 && value.length <= maximum && value.trim() === value,
+    field + ' is invalid.');
+  return value;
+}
 function headerValue(headers, name) {
   const key = Object.keys(headers ?? {}).find(k => k.toLowerCase() === name);
   const value = key ? headers[key] : undefined;
@@ -373,7 +378,7 @@ export function createMasDiiSubjectResolutionTransport({
         throw new TypeError('MAS subject-resolution request has an invalid shape.');
       }
       for (const [field, maximum] of [['tenantId', 256], ['principalRef', 512], ['clientId', 256]]) {
-        required(input[field], field, maximum);
+        requiredText(input[field], field, maximum);
       }
       assert(['person', 'service', 'organisation'].includes(input.principalType),
         'MAS subject-resolution principalType is invalid.');
@@ -404,7 +409,7 @@ export function createMasDiiSubjectResolutionTransport({
       'DII subject-resolution result has an invalid shape.');
       assert(result.contractVersion === '0.1' && result.tenantId === input.tenantId,
         'DII subject-resolution result scope mismatch.');
-      if (result.status === 'active') required(result.subjectRef, 'subjectRef', 512);
+      if (result.status === 'active') requiredText(result.subjectRef, 'subjectRef', 512);
       return Object.freeze({ ...result });
     },
   });
