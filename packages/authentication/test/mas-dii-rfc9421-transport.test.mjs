@@ -60,6 +60,8 @@ import { createHash, generateKeyPairSync, sign as cryptoSign, verify as cryptoVe
 import { signAsRFC9421ToRequestOrResponse, parseRFC9421RequestOrResponse, verifyRFC9421Signature, verifyRFC9530DigestHeader } from '@misskey-dev/node-http-message-signatures';
 import { createMasDiiSignedTransport } from '../src/mas-dii-rfc9421-transport.mjs';
 
+function createReplayLedger(){const consumed=new Set();return {async consume({scope,keyId,nonce}){const value=[scope,keyId,nonce].join('|');if(consumed.has(value))return false;consumed.add(value);return true;}}}
+
 const requestComponents=['@method','@authority','@path','content-type','content-digest','x-dii-mas-correlation-id'];
 const responseComponents=['@status','content-type','content-digest','x-dii-mas-correlation-id',
  ['@method',new Map([['req',true]])],['@authority',new Map([['req',true]])],
@@ -67,6 +69,17 @@ const responseComponents=['@status','content-type','content-digest','x-dii-mas-c
  ['x-dii-mas-correlation-id',new Map([['req',true]])]];
 function digest(body){return 'sha-256=:'+createHash('sha256').update(body).digest('base64')+':'}
 function flat(headers){return Object.entries(headers).flatMap(([key,value])=>[key,value])}
+
+test('signed transport refuses to start without a durable replay ledger',()=>{
+ const mas=generateKeyPairSync('ed25519'),dii=generateKeyPairSync('ed25519');
+ assert.throws(()=>createMasDiiSignedTransport({
+  endpoint:'https://dii.internal/v1/mas/identities',
+  signingKeyProvider:async()=>({active:true,keyId:'mas-key',privateKey:mas.privateKey}),
+  tlsOptionsProvider:async()=>({cert:'client-cert',key:'client-key',ca:'trusted-ca',rejectUnauthorized:true}),
+  resolveDiiResponseKey:async()=>({active:true,serviceIdentity:'dii',publicKey:dii.publicKey}),
+  freshness:{maxAgeSeconds:60,maxFutureSkewSeconds:5},
+ }),/durable DII response replay ledger is required/);
+});
 
 test('MAS signs the exact request and verifies the DII response bound to that request over mTLS',async()=>{
  const mas=generateKeyPairSync('ed25519'),dii=generateKeyPairSync('ed25519');
@@ -105,6 +118,7 @@ test('MAS signs the exact request and verifies the DII response bound to that re
   tlsOptionsProvider:async()=>({cert:'client-cert',key:'client-key',ca:'trusted-ca',rejectUnauthorized:true}),
   resolveDiiResponseKey:async()=>({active:true,serviceIdentity:'dii',publicKey:dii.publicKey}),
   freshness:{maxAgeSeconds:60,maxFutureSkewSeconds:5},
+  replayLedger:createReplayLedger(),
   requestImpl,
  });
  const body=Buffer.from('{"tenantId":"tenant-a","clientId":"client-a"}');
@@ -161,6 +175,7 @@ test('MAS resolves a DII subject over signed mTLS and validates the exact active
   tlsOptionsProvider:async()=>({cert:'client-cert',key:'client-key',ca:'trusted-ca',rejectUnauthorized:true}),
   resolveDiiResponseKey:async()=>({active:true,serviceIdentity:'dii',publicKey:dii.publicKey}),
   freshness:{maxAgeSeconds:60,maxFutureSkewSeconds:5},
+  replayLedger:createReplayLedger(),
   requestImpl:subjectResolutionRequestImpl({mas,dii,status:'active',subjectRef:'mas-subject-a'}),
  });
  const result=await transport.resolveSubject({
@@ -178,6 +193,7 @@ test('MAS accepts signed privacy-safe inactive outcomes without a subject refere
    tlsOptionsProvider:async()=>({cert:'client-cert',key:'client-key',ca:'trusted-ca',rejectUnauthorized:true}),
    resolveDiiResponseKey:async()=>({active:true,serviceIdentity:'dii',publicKey:dii.publicKey}),
    freshness:{maxAgeSeconds:60,maxFutureSkewSeconds:5},
+  replayLedger:createReplayLedger(),
    requestImpl:subjectResolutionRequestImpl({mas,dii,status}),
   });
   const result=await transport.resolveSubject({
@@ -195,6 +211,7 @@ test('MAS subject-resolution client rejects invalid endpoint and extra request f
   tlsOptionsProvider:async()=>({cert:'client-cert',key:'client-key',ca:'trusted-ca',rejectUnauthorized:true}),
   resolveDiiResponseKey:async()=>({active:true,serviceIdentity:'dii',publicKey:dii.publicKey}),
   freshness:{maxAgeSeconds:60,maxFutureSkewSeconds:5},
+  replayLedger:createReplayLedger(),
  };
  assert.throws(()=>createMasDiiSubjectResolutionTransport({...options,endpoint:'https://dii.internal/v1/mas/identities'}),/exact HTTPS route/);
  const transport=createMasDiiSubjectResolutionTransport({...options,endpoint:'https://dii.internal/v1/mas/subjects/resolve'});
