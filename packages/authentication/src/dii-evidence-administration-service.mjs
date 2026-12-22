@@ -145,7 +145,7 @@ export class DiiEvidenceAdministrationService {
     const revokedAt = this.clock();
     if (!(revokedAt instanceof Date) || !Number.isFinite(revokedAt.getTime())) throw new TypeError('Clock returned an invalid date.');
     const result = await this.repository.revokeEvidence({
-      evidenceType, tenantId, authorityId, evidenceRef, subjectRef, actorIdentityId,
+      evidenceType, tenantId, authorityId, evidenceRef, subjectRef, organisationId, actorIdentityId,
       revokedAt: revokedAt.toISOString(),
     });
     if (result !== true) throw new Error('Evidence was not active or could not be revoked.');
