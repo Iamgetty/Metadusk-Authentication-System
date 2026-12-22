@@ -76,15 +76,16 @@ export class PostgresDiiEvidenceAdministrationRepository {
     return this.#transaction(async client => {
       const table = input.evidenceType === 'tenant-binding'
         ? 'dii_tenant_organisation_bindings' : 'dii_subject_link_evidence';
+      if (input.evidenceType !== 'tenant-binding' && input.evidenceType !== 'subject-link') throw new TypeError('evidenceType is invalid.');
       const identityPredicate = input.evidenceType === 'tenant-binding'
-        ? '' : ' AND subject_ref=$5';
+        ? '' : ' AND subject_ref=$6';
       const values = [input.tenantId,input.authorityId,input.evidenceRef,input.revokedAt,required(input.organisationId,'organisationId',256)];
       if (input.evidenceType === 'subject-link') values.push(required(input.subjectRef,'subjectRef'));
       const updated = await client.query(
         `UPDATE mas_auth.${table}
          SET status='revoked', revoked_at=$4
          WHERE tenant_id=$1 AND authority_id=$2 AND evidence_ref=$3
-           AND status='active' AND revoked_at IS NULL${identityPredicate}
+           AND organisation_id=$5 AND status='active' AND revoked_at IS NULL${identityPredicate}
          RETURNING evidence_ref`,
         values,
       );
