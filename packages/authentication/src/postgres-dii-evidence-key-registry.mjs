@@ -94,7 +94,7 @@ export class PostgresDiiEvidenceKeyRegistry {
               purpose, public_key_spki_pem
        FROM mas_auth.dii_evidence_signing_keys
        WHERE key_id=$1 AND service_identity=$2 AND tenant_id=$3 AND authority_id=$4
-         AND purpose=$5 AND status='active' AND revoked_at IS NULL
+         AND purpose=$5 AND status IN ('active','retired') AND revoked_at IS NULL
          AND not_before <= $6 AND (not_after IS NULL OR not_after > $6)`,
       [keyId, scope.serviceIdentity, scope.tenantId, scope.authorityId, scope.purpose, now.toISOString()],
     );
