@@ -15,7 +15,8 @@
     "./dii-mas-identity-registrar": "./src/dii-mas-identity-registrar.mjs",
     "./mas-dii-rfc9421-transport": "./src/mas-dii-rfc9421-transport.mjs",
     "./postgres-enrollment-intent-repository": "./src/postgres-enrollment-intent-repository.mjs",
-    "./create-mas-postgres-identity-registration-runtime": "./src/create-mas-postgres-identity-registration-runtime.mjs"
+    "./create-mas-postgres-identity-registration-runtime": "./src/create-mas-postgres-identity-registration-runtime.mjs",
+    "./dii-subject-trust-provider": "./src/dii-subject-trust-provider.mjs"
   },
   "scripts": {
     "test": "node --test"
