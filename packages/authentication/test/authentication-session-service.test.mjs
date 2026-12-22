@@ -47,18 +47,18 @@ test('does not create a session when password factor is denied or step-up is req
 });
 test('invalid issuer digest revokes the provisional session and returns no tokens',async()=>{
  const {service,calls}=setup({issue:async()=>({accessToken:'a',refreshToken:'r',refreshTokenDigest:'raw-token'})});
- await assert.rejects(service.authenticate({context:{},password:'valid'}),/provisional session revoked/);
+ await assert.rejects(service.authenticate({context:authContext,password:'valid',authorization:authz}),/provisional session revoked/);
  assert.equal(calls.at(-1).type,'revoke');
 });
 test('token-family persistence failure revokes the provisional session',async()=>{
  const {service,calls}=setup({family:async()=>{throw new Error('storage down');}});
- await assert.rejects(service.authenticate({context:{},password:'valid'}),/provisional session revoked/);
+ await assert.rejects(service.authenticate({context:authContext,password:'valid',authorization:authz}),/provisional session revoked/);
  assert.equal(calls.at(-1).type,'revoke');
 });
 test('session policy cannot extend refresh family beyond the session',async()=>{
  const {service,calls}=setup();
  service.sessionPolicy.createWindow=()=>({sessionExpiresAt:refreshExpiry,refreshFamilyExpiresAt:sessionExpiry});
- await assert.rejects(service.authenticate({context:{},password:'valid'}),/invalid or out-of-bounds/);
+ await assert.rejects(service.authenticate({context:authContext,password:'valid',authorization:authz}),/invalid or out-of-bounds/);
  assert.equal(calls.length,0);
 });
 
@@ -122,7 +122,7 @@ test('does not create a session or issue tokens when DII denies authorization',a
   clientId:request.clientId,audience:request.audience,resource:request.resource,grantedScopes:[],
   policyVersion:'policy-v1',evaluatedAt:now,expiresAt:'2026-12-20T10:00:30.000Z',
  });
- const r=await service.authenticate({context:{},password:'valid'});
+ const r=await service.authenticate({context:authContext,password:'valid',authorization:authz});
  assert.deepEqual(r,{outcome:'authorization_denied'});
  assert.equal(calls.length,0);
 });
@@ -134,7 +134,7 @@ test('rejects a DII authorization decision bound to another client before creati
   clientId:'other-client',audience:request.audience,resource:request.resource,grantedScopes:['identity:read'],
   policyVersion:'policy-v1',evaluatedAt:now,expiresAt:'2026-12-20T10:00:30.000Z',
  });
- await assert.rejects(service.authenticate({context:{},password:'valid'}),/context does not match/);
+ await assert.rejects(service.authenticate({context:authContext,password:'valid',authorization:authz}),/context does not match/);
  assert.equal(calls.length,0);
 });
 
@@ -145,7 +145,7 @@ test('rejects expired DII authorization decisions before creating a session',asy
   clientId:request.clientId,audience:request.audience,resource:request.resource,grantedScopes:['identity:read'],
   policyVersion:'policy-v1',evaluatedAt:'2026-12-20T09:59:00.000Z',expiresAt:'2026-12-20T09:59:59.000Z',
  });
- await assert.rejects(service.authenticate({context:{},password:'valid'}),/expired or has invalid timestamps/);
+ await assert.rejects(service.authenticate({context:authContext,password:'valid',authorization:authz}),/expired or has invalid timestamps/);
  assert.equal(calls.length,0);
 });
 
