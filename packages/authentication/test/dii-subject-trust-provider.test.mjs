@@ -205,3 +205,25 @@ test('provider requires both an independent evidence repository and trusted key 
     },
   }), /trusted MAS signing-key resolver/);
 });
+
+test('continues verifying signatures from retired keys but rejects revoked keys', async () => {
+  const retired = fixture({ keyStatus: 'retired' });
+  assert.equal((await retired.verifyTenantBindingEvidence({
+    tenantId: tenantPayload.tenantId,
+    authorityId: tenantPayload.authorityId,
+    organisationId: tenantPayload.organisationId,
+    actorIdentityId: tenantPayload.actorIdentityId,
+    evidenceRef: tenantPayload.evidenceRef,
+    operation: 'resolve',
+  })).verified, true);
+
+  const revoked = fixture({ keyStatus: 'revoked' });
+  assert.equal((await revoked.verifyTenantBindingEvidence({
+    tenantId: tenantPayload.tenantId,
+    authorityId: tenantPayload.authorityId,
+    organisationId: tenantPayload.organisationId,
+    actorIdentityId: tenantPayload.actorIdentityId,
+    evidenceRef: tenantPayload.evidenceRef,
+    operation: 'resolve',
+  })).verified, false);
+});
