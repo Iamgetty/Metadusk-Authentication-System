@@ -1,3 +1,4 @@
+import { createMasDiiAuthorizationDecisionService } from './create-mas-dii-authorization-decision-service.mjs';
 import { CloudflareD1SessionRefreshRepository } from './cloudflare-d1-session-refresh-repository.mjs';
 import { AuthenticationSessionService } from './authentication-session-service.mjs';
 
@@ -10,6 +11,7 @@ export function createMasD1AuthenticationSessionRuntime({
   database,
   passwordAuthenticationService,
   authorizationDecisionService,
+  diiAuthorizationClient,
   tokenIssuer,
   sessionPolicy,
   clock,
@@ -18,9 +20,14 @@ export function createMasD1AuthenticationSessionRuntime({
   if (!database || typeof database.prepare !== 'function' || typeof database.batch !== 'function') {
     throw new TypeError('A MAS-owned Cloudflare D1 database binding is required.');
   }
+  if (authorizationDecisionService && diiAuthorizationClient) {
+    throw new TypeError('Supply either authorizationDecisionService or diiAuthorizationClient, not both.');
+  }
+  const resolvedAuthorizationDecisionService = authorizationDecisionService ??
+    (diiAuthorizationClient ? createMasDiiAuthorizationDecisionService({ client: diiAuthorizationClient }) : null);
   for (const [name, value, method] of [
     ['passwordAuthenticationService', passwordAuthenticationService, 'authenticate'],
-    ['authorizationDecisionService', authorizationDecisionService, 'authorize'],
+    ['authorizationDecisionService or diiAuthorizationClient', resolvedAuthorizationDecisionService, 'authorize'],
     ['tokenIssuer', tokenIssuer, 'issueSessionTokens'],
     ['sessionPolicy', sessionPolicy, 'createWindow'],
   ]) {
@@ -32,7 +39,7 @@ export function createMasD1AuthenticationSessionRuntime({
   const persistence = new CloudflareD1SessionRefreshRepository({ database });
   const authenticationSessionService = new AuthenticationSessionService({
     passwordAuthenticationService,
-    authorizationDecisionService,
+    authorizationDecisionService: resolvedAuthorizationDecisionService,
     sessionRepository: persistence,
     refreshTokenRepository: persistence,
     tokenIssuer,
