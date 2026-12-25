@@ -80,7 +80,7 @@ function refreshSetup({familyGeneration=0,rotation={outcome:'rotated',version:2,
 }
 test('refresh rotates one keyed digest and returns successor credentials only after repository success',async()=>{
  const x=refreshSetup();
- const r=await x.service.refresh({refreshToken:'old-opaque-refresh',idempotencyRef:'refresh-request-1'});
+ const r=await x.service.refresh({refreshToken:'old-opaque-refresh',authorization:authz,idempotencyRef:'refresh-request-1'});
  assert.equal(r.outcome,'rotated');
  assert.equal(r.accessToken,'access-successor');
  assert.equal(r.refreshToken,'refresh-successor');
@@ -90,17 +90,43 @@ test('refresh rotates one keyed digest and returns successor credentials only af
  assert.equal(x.successorContext.generation,1);
  assert.equal(x.successorContext.idempotencyRef,'refresh-request-1');
  assert.equal(x.accessContext.sessionExpiresAt,sessionExpiry);
+ assert.equal(x.accessContext.audience,authz.audience);
+ assert.equal(x.accessContext.resource,authz.resource);
+ assert.deepEqual(x.accessContext.grantedScopes,['identity:read']);
+ assert.equal(x.accessContext.policyVersion,'policy-v1');
+ assert.equal(x.accessContext.authorizationExpiresAt,'2026-12-20T10:00:30.000Z');
 });
 test('refresh replay returns no replacement credentials',async()=>{
  const x=refreshSetup({rotation:{outcome:'replay_detected',familyId:'family-a'}});
- const r=await x.service.refresh({refreshToken:'reused-refresh',idempotencyRef:'replay-request'});
+ const r=await x.service.refresh({refreshToken:'reused-refresh',authorization:authz,idempotencyRef:'replay-request'});
  assert.equal(r.outcome,'replay_detected');
  assert.equal(Object.hasOwn(r,'refreshToken'),false);
  assert.equal(x.accessContext,undefined);
 });
+
+test('refresh re-evaluates DII authorization and does not rotate when policy denies access',async()=>{
+ const x=refreshSetup();
+ x.service.authorizationDecisionService.authorize=async request=>({
+  contractVersion:'0.1',decision:'deny',tenantId:request.tenantId,subjectRef:request.subjectRef,
+  clientId:request.clientId,audience:request.audience,resource:request.resource,grantedScopes:[],
+  policyVersion:'policy-v2',evaluatedAt:now,expiresAt:'2026-12-20T10:00:30.000Z',
+ });
+ const r=await x.service.refresh({refreshToken:'old-opaque-refresh',authorization:authz,idempotencyRef:'denied-refresh'});
+ assert.deepEqual(r,{outcome:'authorization_denied'});
+ assert.equal(x.successorContext,undefined);
+ assert.equal(x.rotationInput,undefined);
+ assert.equal(x.accessContext,undefined);
+});
+
+test('refresh requires an exact trusted authorization context before rotating',async()=>{
+ const x=refreshSetup();
+ await assert.rejects(x.service.refresh({refreshToken:'old-opaque-refresh',idempotencyRef:'missing-authz'}),/invalid shape/);
+ assert.equal(x.successorContext,undefined);
+ assert.equal(x.rotationInput,undefined);
+});
 test('ambiguous retry uses the same generation and idempotency reference to reconcile the prior rotation',async()=>{
  const x=refreshSetup({familyGeneration:1,rotation:{outcome:'rotated',version:2,reconciled:true}});
- const r=await x.service.refresh({refreshToken:'old-opaque-refresh',idempotencyRef:'same-request'});
+ const r=await x.service.refresh({refreshToken:'old-opaque-refresh',authorization:authz,idempotencyRef:'same-request'});
  assert.equal(r.outcome,'rotated');
  assert.equal(r.reconciled,true);
  assert.equal(x.rotationInput.expectedVersion,1);
@@ -110,7 +136,7 @@ test('ambiguous retry uses the same generation and idempotency reference to reco
 test('refresh rejects a token whose tenant binding does not match the family',async()=>{
  const x=refreshSetup();
  x.service.refreshTokenRepository.findTokenFamily=async()=>({familyId:'family-a',tenantId:'other-tenant',subjectRef:'s',sessionId:'session-a',subjectEpoch:3,status:'active',version:1,generation:0,expiresAt:refreshExpiry});
- const r=await x.service.refresh({refreshToken:'cross-tenant-token',idempotencyRef:'request-cross-tenant'});
+ const r=await x.service.refresh({refreshToken:'cross-tenant-token',authorization:authz,idempotencyRef:'request-cross-tenant'});
  assert.equal(r.outcome,'revoked');
  assert.equal(x.rotationInput,undefined);
 });
@@ -170,19 +196,19 @@ test('rejects caller-supplied authorization scopes unless passed as an exact tru
 test('refresh refuses inactive sessions and expired session/family state',async()=>{
  const inactive=refreshSetup();
  inactive.service.sessionRepository.findSession=async()=>({tenantId:'t',subjectRef:'s',sessionId:'session-a',clientId:'c',status:'revoked',subjectEpoch:3,expiresAt:sessionExpiry});
- assert.deepEqual(await inactive.service.refresh({refreshToken:'old',idempotencyRef:'inactive-session'}),{outcome:'revoked'});
+ assert.deepEqual(await inactive.service.refresh({refreshToken:'old',authorization:authz,idempotencyRef:'inactive-session'}),{outcome:'revoked'});
  assert.equal(inactive.rotationInput,undefined);
 
  const expired=refreshSetup();
  expired.service.refreshTokenRepository.findTokenFamily=async()=>({familyId:'family-a',tenantId:'t',subjectRef:'s',sessionId:'session-a',subjectEpoch:3,status:'active',generation:0,expiresAt:'2026-12-20T09:59:59.000Z'});
- assert.deepEqual(await expired.service.refresh({refreshToken:'old',idempotencyRef:'expired-family'}),{outcome:'revoked'});
+ assert.deepEqual(await expired.service.refresh({refreshToken:'old',authorization:authz,idempotencyRef:'expired-family'}),{outcome:'revoked'});
  assert.equal(expired.rotationInput,undefined);
 });
 
 test('refresh refuses credentials after the current subject revocation epoch changes',async()=>{
  const x=refreshSetup();
  x.service.sessionRepository.findSubjectEpoch=async()=>({tenantId:'t',subjectRef:'s',epoch:4,updatedAt:now});
- assert.deepEqual(await x.service.refresh({refreshToken:'old',idempotencyRef:'revoked-subject'}),{outcome:'revoked'});
+ assert.deepEqual(await x.service.refresh({refreshToken:'old',authorization:authz,idempotencyRef:'revoked-subject'}),{outcome:'revoked'});
  assert.equal(x.rotationInput,undefined);
 });
 
