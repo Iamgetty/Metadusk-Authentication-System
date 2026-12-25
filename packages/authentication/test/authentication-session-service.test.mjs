@@ -120,7 +120,7 @@ test('refresh re-evaluates DII authorization and does not rotate when policy den
 
 test('refresh requires an exact trusted authorization context before rotating',async()=>{
  const x=refreshSetup();
- await assert.rejects(x.service.refresh({refreshToken:'old-opaque-refresh',idempotencyRef:'missing-authz'}),/invalid shape/);
+ await assert.rejects(x.service.refresh({refreshToken:'old-opaque-refresh',context:{tenantId:'t',clientId:'c'},idempotencyRef:'missing-authz'}),/invalid shape/);
  assert.equal(x.successorContext,undefined);
  assert.equal(x.rotationInput,undefined);
 });
