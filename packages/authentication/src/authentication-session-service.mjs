@@ -174,9 +174,12 @@ export class AuthenticationSessionService {
  }
 
 
- async refresh({refreshToken,idempotencyRef,authorization}) {
+ async refresh({refreshToken,idempotencyRef,authorization,context}) {
   required(refreshToken,'refreshToken',16384);
   required(idempotencyRef,'idempotencyRef',256);
+  exact(context,['tenantId','clientId'],'trusted refresh client context');
+  required(context.tenantId,'tenantId',256);
+  required(context.clientId,'clientId');
   for(const [name,fn] of Object.entries({
    verifyRefreshToken:this.tokenIssuer.verifyRefreshToken,
    issueRefreshSuccessor:this.tokenIssuer.issueRefreshSuccessor,
@@ -186,6 +189,8 @@ export class AuthenticationSessionService {
   })) if(typeof fn!=='function') throw new TypeError('MAS refresh dependency is unavailable: '+name);
   const claims=await this.tokenIssuer.verifyRefreshToken(refreshToken);
   exact(claims,['tenantId','subjectRef','clientId','sessionId','familyId','subjectEpoch','generation','tokenDigest'],'verified refresh-token claims');
+  if(claims.tenantId!==context.tenantId||claims.clientId!==context.clientId)
+   return Object.freeze({outcome:'revoked'});
   const trustedAuthorization=validateTrustedAuthorization(authorization);
   for(const k of ['tenantId','subjectRef','clientId','sessionId','familyId']) required(claims[k],k);
   digest(claims.tokenDigest);
