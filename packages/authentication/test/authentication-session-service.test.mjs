@@ -80,7 +80,7 @@ function refreshSetup({familyGeneration=0,rotation={outcome:'rotated',version:2,
 }
 test('refresh rotates one keyed digest and returns successor credentials only after repository success',async()=>{
  const x=refreshSetup();
- const r=await x.service.refresh({refreshToken:'old-opaque-refresh',authorization:authz,idempotencyRef:'refresh-request-1'});
+ const r=await x.service.refresh({refreshToken:'old-opaque-refresh',context:{tenantId:'t',clientId:'c'},authorization:authz,idempotencyRef:'refresh-request-1'});
  assert.equal(r.outcome,'rotated');
  assert.equal(r.accessToken,'access-successor');
  assert.equal(r.refreshToken,'refresh-successor');
@@ -98,7 +98,7 @@ test('refresh rotates one keyed digest and returns successor credentials only af
 });
 test('refresh replay returns no replacement credentials',async()=>{
  const x=refreshSetup({rotation:{outcome:'replay_detected',familyId:'family-a'}});
- const r=await x.service.refresh({refreshToken:'reused-refresh',authorization:authz,idempotencyRef:'replay-request'});
+ const r=await x.service.refresh({refreshToken:'reused-refresh',context:{tenantId:'t',clientId:'c'},authorization:authz,idempotencyRef:'replay-request'});
  assert.equal(r.outcome,'replay_detected');
  assert.equal(Object.hasOwn(r,'refreshToken'),false);
  assert.equal(x.accessContext,undefined);
@@ -111,7 +111,7 @@ test('refresh re-evaluates DII authorization and does not rotate when policy den
   clientId:request.clientId,audience:request.audience,resource:request.resource,grantedScopes:[],
   policyVersion:'policy-v2',evaluatedAt:now,expiresAt:'2026-12-20T10:00:30.000Z',
  });
- const r=await x.service.refresh({refreshToken:'old-opaque-refresh',authorization:authz,idempotencyRef:'denied-refresh'});
+ const r=await x.service.refresh({refreshToken:'old-opaque-refresh',context:{tenantId:'t',clientId:'c'},authorization:authz,idempotencyRef:'denied-refresh'});
  assert.deepEqual(r,{outcome:'authorization_denied'});
  assert.equal(x.successorContext,undefined);
  assert.equal(x.rotationInput,undefined);
@@ -124,9 +124,20 @@ test('refresh requires an exact trusted authorization context before rotating',a
  assert.equal(x.successorContext,undefined);
  assert.equal(x.rotationInput,undefined);
 });
+
+test('refresh refuses a token presented under another tenant or client context',async()=>{
+ const x=refreshSetup();
+ const result=await x.service.refresh({
+  refreshToken:'old-opaque-refresh',context:{tenantId:'other-tenant',clientId:'c'},
+  authorization:authz,idempotencyRef:'wrong-tenant',
+ });
+ assert.deepEqual(result,{outcome:'revoked'});
+ assert.equal(x.successorContext,undefined);
+ assert.equal(x.rotationInput,undefined);
+});
 test('ambiguous retry uses the same generation and idempotency reference to reconcile the prior rotation',async()=>{
  const x=refreshSetup({familyGeneration:1,rotation:{outcome:'rotated',version:2,reconciled:true}});
- const r=await x.service.refresh({refreshToken:'old-opaque-refresh',authorization:authz,idempotencyRef:'same-request'});
+ const r=await x.service.refresh({refreshToken:'old-opaque-refresh',context:{tenantId:'t',clientId:'c'},authorization:authz,idempotencyRef:'same-request'});
  assert.equal(r.outcome,'rotated');
  assert.equal(r.reconciled,true);
  assert.equal(x.rotationInput.expectedVersion,1);
@@ -136,7 +147,7 @@ test('ambiguous retry uses the same generation and idempotency reference to reco
 test('refresh rejects a token whose tenant binding does not match the family',async()=>{
  const x=refreshSetup();
  x.service.refreshTokenRepository.findTokenFamily=async()=>({familyId:'family-a',tenantId:'other-tenant',subjectRef:'s',sessionId:'session-a',subjectEpoch:3,status:'active',version:1,generation:0,expiresAt:refreshExpiry});
- const r=await x.service.refresh({refreshToken:'cross-tenant-token',authorization:authz,idempotencyRef:'request-cross-tenant'});
+ const r=await x.service.refresh({refreshToken:'cross-tenant-token',context:{tenantId:'t',clientId:'c'},authorization:authz,idempotencyRef:'request-cross-tenant'});
  assert.equal(r.outcome,'revoked');
  assert.equal(x.rotationInput,undefined);
 });
@@ -196,19 +207,19 @@ test('rejects caller-supplied authorization scopes unless passed as an exact tru
 test('refresh refuses inactive sessions and expired session/family state',async()=>{
  const inactive=refreshSetup();
  inactive.service.sessionRepository.findSession=async()=>({tenantId:'t',subjectRef:'s',sessionId:'session-a',clientId:'c',status:'revoked',subjectEpoch:3,expiresAt:sessionExpiry});
- assert.deepEqual(await inactive.service.refresh({refreshToken:'old',authorization:authz,idempotencyRef:'inactive-session'}),{outcome:'revoked'});
+ assert.deepEqual(await inactive.service.refresh({refreshToken:'old',context:{tenantId:'t',clientId:'c'},authorization:authz,idempotencyRef:'inactive-session'}),{outcome:'revoked'});
  assert.equal(inactive.rotationInput,undefined);
 
  const expired=refreshSetup();
  expired.service.refreshTokenRepository.findTokenFamily=async()=>({familyId:'family-a',tenantId:'t',subjectRef:'s',sessionId:'session-a',subjectEpoch:3,status:'active',generation:0,expiresAt:'2026-12-20T09:59:59.000Z'});
- assert.deepEqual(await expired.service.refresh({refreshToken:'old',authorization:authz,idempotencyRef:'expired-family'}),{outcome:'revoked'});
+ assert.deepEqual(await expired.service.refresh({refreshToken:'old',context:{tenantId:'t',clientId:'c'},authorization:authz,idempotencyRef:'expired-family'}),{outcome:'revoked'});
  assert.equal(expired.rotationInput,undefined);
 });
 
 test('refresh refuses credentials after the current subject revocation epoch changes',async()=>{
  const x=refreshSetup();
  x.service.sessionRepository.findSubjectEpoch=async()=>({tenantId:'t',subjectRef:'s',epoch:4,updatedAt:now});
- assert.deepEqual(await x.service.refresh({refreshToken:'old',authorization:authz,idempotencyRef:'revoked-subject'}),{outcome:'revoked'});
+ assert.deepEqual(await x.service.refresh({refreshToken:'old',context:{tenantId:'t',clientId:'c'},authorization:authz,idempotencyRef:'revoked-subject'}),{outcome:'revoked'});
  assert.equal(x.rotationInput,undefined);
 });
 
