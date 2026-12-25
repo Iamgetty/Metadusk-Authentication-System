@@ -14,6 +14,39 @@ function exact(value,keys,label) {
   throw new TypeError(label+' has an invalid shape.');
 }
 
+function validateTrustedAuthorization(authorization) {
+ exact(authorization,['audience','resource','requestedScopes'],'trusted authorization request');
+ const {audience,resource,requestedScopes}=authorization;
+ required(audience,'audience'); required(resource,'resource');
+ if(!Array.isArray(requestedScopes)||requestedScopes.length===0||
+    requestedScopes.some(s=>typeof s!=='string'||!s||s.trim()!==s)||
+    new Set(requestedScopes).size!==requestedScopes.length)
+  throw new TypeError('DII authorization requestedScopes are invalid.');
+ return Object.freeze({audience,resource,requestedScopes:Object.freeze([...requestedScopes])});
+}
+
+function validateAuthorizationDecision(decision,context,issuedAt) {
+ exact(decision,['contractVersion','decision','tenantId','subjectRef','clientId','audience','resource','grantedScopes','policyVersion','evaluatedAt','expiresAt'],'DII authorization decision');
+ if(decision.contractVersion!=='0.1'||!['allow','deny'].includes(decision.decision)||
+    decision.tenantId!==context.tenantId||decision.subjectRef!==context.subjectRef||
+    decision.clientId!==context.clientId||decision.audience!==context.audience||
+    decision.resource!==context.resource)
+  throw new Error('DII authorization decision context does not match the authentication request.');
+ required(decision.policyVersion,'policyVersion');
+ utc(decision.evaluatedAt,'authorizationDecision.evaluatedAt');
+ utc(decision.expiresAt,'authorizationDecision.expiresAt');
+ if(!Array.isArray(decision.grantedScopes)||
+    decision.grantedScopes.some(s=>typeof s!=='string'||!s||s.trim()!==s)||
+    new Set(decision.grantedScopes).size!==decision.grantedScopes.length||
+    decision.grantedScopes.some(s=>!context.requestedScopes.includes(s))||
+    (decision.decision==='deny'&&decision.grantedScopes.length!==0))
+  throw new Error('DII authorization decision scopes are invalid.');
+ const evaluatedAt=Date.parse(decision.evaluatedAt),decisionExpiresAt=Date.parse(decision.expiresAt),issuedAtMs=Date.parse(issuedAt);
+ if(!Number.isFinite(evaluatedAt)||!Number.isFinite(decisionExpiresAt)||evaluatedAt>issuedAtMs||decisionExpiresAt<=issuedAtMs)
+  throw new Error('DII authorization decision is expired or has invalid timestamps.');
+ return decision;
+}
+
 /**
  * Composes password-factor verification with durable MAS sessions and refresh
  * families. Token format, claims, signing algorithm and key custody stay in
@@ -53,32 +86,13 @@ export class AuthenticationSessionService {
   if(factor.outcome!=='password_verified') throw new Error('MAS password factor outcome is unsupported.');
   const {subjectRef}=factor;
   required(subjectRef,'subjectRef');
-  exact(authorization,['audience','resource','requestedScopes'],'trusted authorization request');
-  const {audience,resource,requestedScopes}=authorization;
-  required(audience,'audience'); required(resource,'resource');
-  if(!Array.isArray(requestedScopes)||requestedScopes.length===0||requestedScopes.some(s=>typeof s!=='string'||!s||s.trim()!==s)||new Set(requestedScopes).size!==requestedScopes.length)
-   throw new TypeError('DII authorization requestedScopes are invalid.');
+  const trustedAuthorization=validateTrustedAuthorization(authorization);
+  const {audience,resource,requestedScopes}=trustedAuthorization;
   const {tenantId,clientId,authenticationRequestRef}=factor;
   const issuedAt=this.clock().toISOString();
-  const decision=await this.authorizationDecisionService.authorize(Object.freeze({
-   contractVersion:'0.1',tenantId,subjectRef,clientId,audience,resource,requestedScopes:Object.freeze([...requestedScopes]),
-  }));
-  exact(decision,['contractVersion','decision','tenantId','subjectRef','clientId','audience','resource','grantedScopes','policyVersion','evaluatedAt','expiresAt'],'DII authorization decision');
-  if(decision.contractVersion!=='0.1'||!['allow','deny'].includes(decision.decision)||
-     decision.tenantId!==tenantId||decision.subjectRef!==subjectRef||decision.clientId!==clientId||
-     decision.audience!==audience||decision.resource!==resource)
-   throw new Error('DII authorization decision context does not match the authentication request.');
-  required(decision.policyVersion,'policyVersion');
-  utc(decision.evaluatedAt,'authorizationDecision.evaluatedAt');
-  utc(decision.expiresAt,'authorizationDecision.expiresAt');
-  if(!Array.isArray(decision.grantedScopes)||decision.grantedScopes.some(s=>typeof s!=='string'||!s||s.trim()!==s)||
-     new Set(decision.grantedScopes).size!==decision.grantedScopes.length||
-     decision.grantedScopes.some(s=>!requestedScopes.includes(s))||
-     (decision.decision==='deny'&&decision.grantedScopes.length!==0))
-   throw new Error('DII authorization decision scopes are invalid.');
-  const evaluatedAt=Date.parse(decision.evaluatedAt),decisionExpiresAt=Date.parse(decision.expiresAt),issuedAtMs=Date.parse(issuedAt);
-  if(!Number.isFinite(evaluatedAt)||!Number.isFinite(decisionExpiresAt)||evaluatedAt>issuedAtMs||decisionExpiresAt<=issuedAtMs)
-   throw new Error('DII authorization decision is expired or has invalid timestamps.');
+  const decision=validateAuthorizationDecision(await this.authorizationDecisionService.authorize(Object.freeze({
+   contractVersion:'0.1',tenantId,subjectRef,clientId,audience,resource,requestedScopes,
+  })),{tenantId,subjectRef,clientId,audience,resource,requestedScopes},issuedAt);
   if(decision.decision!=='allow') return Object.freeze({outcome:'authorization_denied'});
 
   const window=this.sessionPolicy.createWindow(Object.freeze({tenantId,subjectRef,clientId,issuedAt}));
@@ -125,7 +139,7 @@ export class AuthenticationSessionService {
   try {
    const tokens=await this.tokenIssuer.issueSessionTokens(Object.freeze({
     tenantId,subjectRef,clientId,audience,resource,grantedScopes:decision.grantedScopes,policyVersion:decision.policyVersion,sessionId,familyId,subjectEpoch:epoch.epoch,
-    issuedAt,sessionExpiresAt:window.sessionExpiresAt,refreshFamilyExpiresAt:window.refreshFamilyExpiresAt,
+    issuedAt,authorizationExpiresAt:decision.expiresAt,sessionExpiresAt:window.sessionExpiresAt,refreshFamilyExpiresAt:window.refreshFamilyExpiresAt,
    }));
    exact(tokens,['accessToken','refreshToken','refreshTokenDigest'],'token issuer result');
    required(tokens.accessToken,'accessToken',16384);
@@ -160,7 +174,7 @@ export class AuthenticationSessionService {
  }
 
 
- async refresh({refreshToken,idempotencyRef}) {
+ async refresh({refreshToken,idempotencyRef,authorization}) {
   required(refreshToken,'refreshToken',16384);
   required(idempotencyRef,'idempotencyRef',256);
   for(const [name,fn] of Object.entries({
@@ -172,6 +186,7 @@ export class AuthenticationSessionService {
   })) if(typeof fn!=='function') throw new TypeError('MAS refresh dependency is unavailable: '+name);
   const claims=await this.tokenIssuer.verifyRefreshToken(refreshToken);
   exact(claims,['tenantId','subjectRef','clientId','sessionId','familyId','subjectEpoch','generation','tokenDigest'],'verified refresh-token claims');
+  const trustedAuthorization=validateTrustedAuthorization(authorization);
   for(const k of ['tenantId','subjectRef','clientId','sessionId','familyId']) required(claims[k],k);
   digest(claims.tokenDigest);
   if(!Number.isSafeInteger(claims.subjectEpoch)||claims.subjectEpoch<0||!Number.isSafeInteger(claims.generation)||claims.generation<0)
@@ -195,7 +210,18 @@ export class AuthenticationSessionService {
   if(Date.parse(session.expiresAt)<=now.getTime()) return Object.freeze({outcome:'revoked'});
   const currentEpoch=await this.sessionRepository.findSubjectEpoch({tenantId:claims.tenantId,subjectRef:claims.subjectRef});
   if(!currentEpoch||currentEpoch.epoch!==claims.subjectEpoch) return Object.freeze({outcome:'revoked'});
-  const rotatedAt=now.toISOString(),expectedVersion=claims.generation+1;
+  const rotatedAt=now.toISOString();
+  const decision=validateAuthorizationDecision(await this.authorizationDecisionService.authorize(Object.freeze({
+   contractVersion:'0.1',tenantId:claims.tenantId,subjectRef:claims.subjectRef,clientId:claims.clientId,
+   audience:trustedAuthorization.audience,resource:trustedAuthorization.resource,
+   requestedScopes:trustedAuthorization.requestedScopes,
+  })),{
+   tenantId:claims.tenantId,subjectRef:claims.subjectRef,clientId:claims.clientId,
+   audience:trustedAuthorization.audience,resource:trustedAuthorization.resource,
+   requestedScopes:trustedAuthorization.requestedScopes,
+  },rotatedAt);
+  if(decision.decision!=='allow') return Object.freeze({outcome:'authorization_denied'});
+  const expectedVersion=claims.generation+1;
   const successor=await this.tokenIssuer.issueRefreshSuccessor(Object.freeze({
    tenantId:claims.tenantId,subjectRef:claims.subjectRef,clientId:claims.clientId,
    sessionId:claims.sessionId,familyId:claims.familyId,subjectEpoch:claims.subjectEpoch,
@@ -213,7 +239,9 @@ export class AuthenticationSessionService {
   const accessToken=await this.tokenIssuer.issueAccessToken(Object.freeze({
    tenantId:claims.tenantId,subjectRef:claims.subjectRef,clientId:claims.clientId,
    sessionId:claims.sessionId,subjectEpoch:claims.subjectEpoch,issuedAt:rotatedAt,
-   sessionExpiresAt:session.expiresAt,
+   audience:trustedAuthorization.audience,resource:trustedAuthorization.resource,
+   grantedScopes:decision.grantedScopes,policyVersion:decision.policyVersion,
+   authorizationExpiresAt:decision.expiresAt,sessionExpiresAt:session.expiresAt,
   }));
   required(accessToken,'accessToken',16384);
   return Object.freeze({
