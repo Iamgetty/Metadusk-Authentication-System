@@ -124,6 +124,8 @@ test('rotation uses a single transaction and advances exactly one family version
   assert.equal(result.outcome,'rotated');
   assert.equal(result.familyVersion,5);
   assert.equal(calls[0].sql,'BEGIN');
+  const subjectLock=calls.find(x=>x.sql.includes('pg_advisory_xact_lock'));
+  assert.deepEqual(subjectLock.params,[JSON.stringify(['tenant-a','subject-a'])]);
   assert.ok(calls.some(x=>x.sql.includes("status='rotated'")));
   assert.ok(calls.some(x=>x.sql.includes('version=version+1')));
   assert.ok(calls.some(x=>x.sql==='COMMIT'));
