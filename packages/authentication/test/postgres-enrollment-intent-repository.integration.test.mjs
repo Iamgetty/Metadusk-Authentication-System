@@ -345,7 +345,7 @@ test('MAS DII lifecycle PostgreSQL adapter atomically applies revocation fences 
     status: 'suspended',
     statusVersion: 2,
     reasonCode: 'risk.review',
-    createdAt: 1_800_000_000,
+    createdAt: Math.floor(Date.now() / 1000),
     deliveryStatus: 'pending',
     attempts: 1,
     leaseToken: 'a'.repeat(32),
