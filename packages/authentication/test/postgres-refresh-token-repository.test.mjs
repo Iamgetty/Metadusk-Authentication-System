@@ -115,7 +115,6 @@ test('rotation uses a single transaction and advances exactly one family version
         session_id:'session-a',family_status:'active',version:'4',expires_at:'2026-12-27T14:00:00.000Z',
       }]};
       if(sql.includes('SELECT 1 FROM mas_auth.dii_subject_revocation_fences')) return {rowCount:0,rows:[]};
-      if(sql.includes('SELECT 1 FROM mas_auth.sessions')) return {rowCount:1,rows:[{ready:1}]};
       return {rowCount:1,rows:[]};
     },release(){calls.push({sql:'RELEASE'});}
   })};
