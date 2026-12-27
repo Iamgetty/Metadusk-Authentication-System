@@ -325,3 +325,75 @@ test('MAS PostgreSQL evidence repository verifies signed tenant and subject reco
     actorIdentityId, evidenceRef: subjectPayload.evidenceRef, organisationId,
   })).verified, false);
 });
+
+
+test('MAS DII lifecycle PostgreSQL adapter atomically applies revocation fences and never clears them on reactivation', { skip: !enabled }, async () => {
+  const lifecycleRepository = new (await import('../src/postgres-dii-lifecycle-repository.mjs')).PostgresDiiLifecycleRepository({
+    pool,
+    clock: () => new Date('2026-12-27T12:00:00.000Z'),
+  });
+  const suffix = randomUUID();
+  const base = {
+    eventId: 'event-' + suffix,
+    tenantId: 'tenant-' + suffix,
+    identityId: 'principal-' + suffix,
+    principalRef: 'principal-' + suffix,
+    clientId: 'client-' + suffix,
+    principalType: 'person',
+    subjectRef: 'subject-' + suffix,
+    eventType: 'identity.status.changed',
+    status: 'suspended',
+    statusVersion: 2,
+    reasonCode: 'risk.review',
+    createdAt: Math.floor(Date.now() / 1000),
+    deliveryStatus: 'pending',
+    attempts: 1,
+    leaseToken: 'a'.repeat(32),
+    leaseOwner: 'mas-revocation-consumer-v1',
+    leaseUntil: 1_800_000_060,
+    auditReceipt: { receiptId: 'receipt-' + suffix },
+  };
+  try {
+    const applied = await lifecycleRepository.applyDiiLifecycleEvent(base);
+    assert.equal(applied.outcome, 'applied');
+    assert.equal(await lifecycleRepository.isSubjectRevoked({
+      tenantId: base.tenantId, subjectRef: base.subjectRef,
+    }), true);
+
+    const duplicate = await lifecycleRepository.applyDiiLifecycleEvent(base);
+    assert.equal(duplicate.outcome, 'duplicate');
+
+    const reactivated = await lifecycleRepository.applyDiiLifecycleEvent({
+      ...base, eventId: 'event-active-' + suffix, status: 'active', statusVersion: 3,
+      reasonCode: 'identity.reactivated',
+    });
+    assert.equal(reactivated.outcome, 'applied');
+    assert.equal(await lifecycleRepository.isSubjectRevoked({
+      tenantId: base.tenantId, subjectRef: base.subjectRef,
+    }), true);
+
+    const stale = await lifecycleRepository.applyDiiLifecycleEvent({
+      ...base, eventId: 'event-stale-' + suffix, status: 'active', statusVersion: 1,
+      reasonCode: 'identity.older',
+    });
+    assert.equal(stale.outcome, 'stale');
+
+    const status = await pool.query(
+      `SELECT status,status_version FROM mas_auth.dii_identity_lifecycle
+       WHERE tenant_id=$1 AND client_id=$2 AND principal_ref=$3`,
+      [base.tenantId, base.clientId, base.principalRef],
+    );
+    assert.equal(status.rows[0].status, 'active');
+    assert.equal(Number(status.rows[0].status_version), 3);
+    const audit = await pool.query(
+      'SELECT count(*)::int AS count FROM mas_auth.dii_lifecycle_audit WHERE tenant_id=$1',
+      [base.tenantId],
+    );
+    assert.equal(audit.rows[0].count, 2);
+  } finally {
+    await pool.query('DELETE FROM mas_auth.dii_lifecycle_audit WHERE tenant_id=$1', [base.tenantId]);
+    await pool.query('DELETE FROM mas_auth.dii_lifecycle_event_receipts WHERE tenant_id=$1', [base.tenantId]);
+    await pool.query('DELETE FROM mas_auth.dii_subject_revocation_fences WHERE tenant_id=$1', [base.tenantId]);
+    await pool.query('DELETE FROM mas_auth.dii_identity_lifecycle WHERE tenant_id=$1', [base.tenantId]);
+  }
+});

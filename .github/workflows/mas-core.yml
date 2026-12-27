@@ -62,6 +62,7 @@ jobs:
           docker exec -i mas-postgres-test psql -U postgres -d mas_test -v ON_ERROR_STOP=1 < packages/authentication/migrations/postgres/0004_mas_dii_evidence_signing_keys.sql
           docker exec -i mas-postgres-test psql -U postgres -d mas_test -v ON_ERROR_STOP=1 < packages/authentication/migrations/postgres/0005_mas_dii_evidence_kms_key_bindings.sql
           docker exec -i mas-postgres-test psql -U postgres -d mas_test -v ON_ERROR_STOP=1 < packages/authentication/migrations/postgres/0006_mas_dii_response_replay_markers.sql
+          docker exec -i mas-postgres-test psql -U postgres -d mas_test -v ON_ERROR_STOP=1 < packages/authentication/migrations/postgres/0007_mas_dii_lifecycle_revocation.sql
       - name: Run workspace tests
         env:
           DYNAMODB_LOCAL_ENDPOINT: http://127.0.0.1:8000
