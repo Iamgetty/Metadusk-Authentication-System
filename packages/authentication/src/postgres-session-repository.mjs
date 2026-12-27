@@ -26,7 +26,7 @@ function canonicalNow(clock) {
  */
 export class PostgresSessionRepository {
   constructor({ pool, schema = 'mas_auth', clock = () => new Date() } = {}) {
-    if (!pool || typeof pool.query !== 'function') {
+    if (!pool || typeof pool.query !== 'function' || typeof pool.connect !== 'function') {
       throw new TypeError('A caller-owned PostgreSQL pool is required.');
     }
     if (schema !== 'mas_auth') throw new TypeError('Only the reviewed mas_auth schema is supported.');
