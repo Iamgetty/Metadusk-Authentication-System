@@ -105,6 +105,14 @@ export class PostgresDiiLifecycleRepository {
         throw new Error('DII lifecycle subject binding changed for an existing MAS principal.');
       }
 
+      // Share the tenant/subject lock with session and refresh-family creation.
+      // This closes the absent-fence race where a credential could be created
+      // concurrently with a suspension after the lifecycle UPDATE had scanned.
+      await client.query(
+        'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))',
+        [JSON.stringify([event.tenantId, event.subjectRef])],
+      );
+
       await client.query(
         `INSERT INTO mas_auth.dii_identity_lifecycle
          (tenant_id,client_id,principal_type,principal_ref,subject_ref,status,status_version,source_event_id,updated_at)
