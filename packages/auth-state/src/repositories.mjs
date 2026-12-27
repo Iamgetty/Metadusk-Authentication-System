@@ -342,3 +342,23 @@ export const AUTH_STATE_ENUMS = Object.freeze({
   sessionStatuses: Object.freeze([...SESSION_STATUSES]),
   refreshStatuses: Object.freeze([...REFRESH_STATUSES]),
 });
+
+
+/**
+ * DII is authoritative for identity lifecycle; MAS applies the resulting
+ * status to its own authentication state. A durable adapter MUST implement
+ * applyDiiLifecycleEvent as one atomic, tenant-scoped transaction:
+ * - deduplicate the DII event ID against its canonical payload;
+ * - enforce monotonic statusVersion per tenant/client/principal;
+ * - persist current identity status;
+ * - revoke all subject sessions and refresh-token families on suspended or
+ *   deleted status (never reactivate previously revoked credentials/sessions);
+ * - append the supplied privacy-minimised audit event;
+ * - return applied, duplicate or stale only after commit.
+ *
+ * The consumer never supplies bearer tokens or credential material.
+ */
+export class DiiLifecycleRepository {
+  async applyDiiLifecycleEvent(_input) { notImplemented('DiiLifecycleRepository.applyDiiLifecycleEvent'); }
+  async healthCheck() { notImplemented('DiiLifecycleRepository.healthCheck'); }
+}

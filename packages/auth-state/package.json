@@ -4,7 +4,8 @@
   "private": true,
   "type": "module",
   "exports": {
-    "./repositories": "./src/repositories.mjs"
+    "./repositories": "./src/repositories.mjs",
+    "./dii-lifecycle-revocation-consumer": "./src/dii-lifecycle-revocation-consumer.mjs"
   },
   "scripts": {
     "test": "node --test"
