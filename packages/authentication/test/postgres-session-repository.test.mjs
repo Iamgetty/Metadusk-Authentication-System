@@ -114,3 +114,47 @@ test('rejects invalid tenant/session references before querying', async () => {
   await assert.rejects(() => repository.findSession({ tenantId: ' ', sessionId: 'session_0123456789' }), /tenantId/);
   assert.equal(calls.length, 0);
 });
+
+import { randomUUID } from 'node:crypto';
+import { Pool } from 'pg';
+
+const integrationUrl = process.env.MAS_POSTGRES_TEST_URL;
+test('PostgreSQL integration: session lookup and creation enforce DII revocation fences', {
+  skip: !integrationUrl,
+}, async () => {
+  const pool = new Pool({ connectionString: integrationUrl, max: 2 });
+  const suffix = randomUUID().replaceAll('-', '');
+  const value = record({
+    sessionId: 'session_' + suffix,
+    tenantId: 'tenant_' + suffix,
+    subjectRef: 'subject_' + suffix,
+    clientId: 'client_' + suffix,
+    createdAt: new Date(Date.now() - 60_000).toISOString(),
+    expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
+  });
+  const repository = new PostgresSessionRepository({ pool });
+  try {
+    const created = await repository.createSession(value);
+    assert.equal(created.status, 'active');
+    assert.equal((await repository.findSession({
+      tenantId: value.tenantId, sessionId: value.sessionId,
+    })).status, 'active');
+
+    await pool.query(
+      `INSERT INTO mas_auth.dii_subject_revocation_fences
+       (tenant_id,subject_ref,source_status_version,source_event_id,revoked_at,reason_code)
+       VALUES ($1,$2,2,$3,NOW(),'test.suspension')`,
+      [value.tenantId,value.subjectRef,'event_' + suffix],
+    );
+    assert.equal((await repository.findSession({
+      tenantId: value.tenantId, sessionId: value.sessionId,
+    })).status, 'revoked');
+    await assert.rejects(() => repository.createSession({
+      ...value, sessionId: 'session_new_' + suffix,
+    }), /revocation fence/);
+  } finally {
+    await pool.query('DELETE FROM mas_auth.sessions WHERE tenant_id=$1', [value.tenantId]);
+    await pool.query('DELETE FROM mas_auth.dii_subject_revocation_fences WHERE tenant_id=$1', [value.tenantId]);
+    await pool.end();
+  }
+});
