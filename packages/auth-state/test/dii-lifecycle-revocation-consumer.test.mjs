@@ -99,3 +99,18 @@ test('health check is delegated to the durable MAS repository', async () => {
   const { consumer } = fixture();
   assert.equal(await consumer.healthCheck(), true);
 });
+
+test('accepts DII client identifiers at the DII registration contract minimum length', async () => {
+  const { consumer, calls } = fixture();
+  await consumer.consume(event({ clientId: 'mas-client-e2e' }));
+  const command = calls.find(([kind]) => kind === 'apply')[1];
+  assert.equal(command.clientId, 'mas-client-e2e');
+  assert.equal(command.auditEvent.clientId, 'mas-client-e2e');
+});
+
+test('rejects malformed or overlong client identifiers before verification', async () => {
+  const { consumer, calls } = fixture();
+  await assert.rejects(() => consumer.consume(event({ clientId: '../other' })), /clientId/);
+  await assert.rejects(() => consumer.consume(event({ clientId: 'x'.repeat(129) })), /clientId/);
+  assert.equal(calls.length, 0);
+});

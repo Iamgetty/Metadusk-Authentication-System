@@ -1,6 +1,7 @@
 const STATUSES = new Set(['active', 'suspended', 'deleted']);
 const OPAQUE = /^[A-Za-z0-9][A-Za-z0-9._:-]{15,255}$/;
 const TENANT = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
+const CLIENT_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 
 function invalid(message) { throw new TypeError(message); }
 function exactObject(value, allowed, label) {
@@ -21,7 +22,7 @@ function validateLifecycleEvent(event) {
   if (typeof event.tenantId !== 'string' || !TENANT.test(event.tenantId)) invalid('tenantId is invalid.');
   opaque(event.identityId, 'identityId');
   opaque(event.principalRef, 'principalRef');
-  opaque(event.clientId, 'clientId');
+  if (typeof event.clientId !== 'string' || !CLIENT_ID.test(event.clientId)) invalid('clientId is invalid.');
   opaque(event.subjectRef, 'subjectRef');
   if (event.principalType !== 'person' || event.eventType !== 'identity.status.changed' ||
       !STATUSES.has(event.status)) invalid('DII lifecycle event type or status is unsupported.');
