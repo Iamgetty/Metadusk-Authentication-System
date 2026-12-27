@@ -133,6 +133,7 @@ export class PostgresDiiLifecycleRepository {
         );
       }
 
+      if (event.status === 'suspended' || event.status === 'deleted') {
       // Apply the authoritative lifecycle transition to existing MAS credentials
       // in this same transaction as the durable subject fence.
       const sessions = await client.query(
@@ -155,7 +156,9 @@ export class PostgresDiiLifecycleRepository {
            WHERE tenant_id=$1 AND subject_ref=$2 AND status='revoked'
          ) AND status='active'`,
         [event.tenantId,event.subjectRef,receivedAt],
-      );
+      );      }
+
+
 
       await client.query(
         `INSERT INTO mas_auth.dii_lifecycle_audit
