@@ -122,6 +122,13 @@ export class PostgresDiiLifecycleRepository {
       if (event.status === 'suspended' || event.status === 'deleted') {
         // Apply the authoritative lifecycle transition to existing MAS credentials
         // in this same transaction as the durable subject fence.
+        await client.query(
+          `INSERT INTO mas_auth.dii_subject_revocation_fences
+           (tenant_id,subject_ref,source_status_version,source_event_id,revoked_at,reason_code)
+           VALUES ($1,$2,$3,$4,$5,$6)
+           ON CONFLICT (tenant_id,subject_ref) DO NOTHING`,
+          [event.tenantId,event.subjectRef,event.statusVersion,event.eventId,receivedAt,event.reasonCode],
+        );
         const sessions = await client.query(
           `UPDATE mas_auth.sessions SET status='revoked',revoked_at=$3,version=version+1
            WHERE tenant_id=$1 AND subject_ref=$2 AND status='active'`,
