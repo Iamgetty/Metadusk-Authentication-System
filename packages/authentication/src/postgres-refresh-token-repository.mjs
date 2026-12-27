@@ -132,15 +132,21 @@ export class PostgresRefreshTokenRepository {
         await client.query('ROLLBACK');
         return Object.freeze({outcome:'denied'});
       }
+      const consumed=await client.query(
+        `UPDATE mas_auth.refresh_tokens SET status='rotated',consumed_at=$4
+         WHERE tenant_id=$1 AND token_digest=$2 AND family_id=$3 AND status='active'`,
+        [value.tenantId,value.currentTokenDigest,value.familyId,value.rotatedAt]);
+      if (consumed.rowCount!==1) throw new Error('Refresh token was concurrently consumed.');
+      // Release the partial unique active-token slot before inserting the
+      // successor; the enclosing transaction makes both changes atomic.
       await client.query(
         `INSERT INTO mas_auth.refresh_tokens(tenant_id,token_digest,family_id,status,issued_at)
          VALUES ($1,$2,$3,'active',$4)`,
         [value.tenantId,value.successorTokenDigest,value.familyId,value.rotatedAt]);
-      const consumed=await client.query(
-        `UPDATE mas_auth.refresh_tokens SET status='rotated',consumed_at=$4,successor_digest=$5
-         WHERE tenant_id=$1 AND token_digest=$2 AND family_id=$3 AND status='active'`,
-        [value.tenantId,value.currentTokenDigest,value.familyId,value.rotatedAt,value.successorTokenDigest]);
-      if (consumed.rowCount!==1) throw new Error('Refresh token was concurrently consumed.');
+      await client.query(
+        `UPDATE mas_auth.refresh_tokens SET successor_digest=$3
+         WHERE tenant_id=$1 AND token_digest=$2 AND family_id=$4 AND status='rotated'`,
+        [value.tenantId,value.currentTokenDigest,value.successorTokenDigest,value.familyId]);
       const advanced=await client.query(
         `UPDATE mas_auth.refresh_token_families SET version=version+1
          WHERE tenant_id=$1 AND family_id=$2 AND status='active' AND version=$3`,
