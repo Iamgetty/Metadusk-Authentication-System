@@ -37,6 +37,25 @@ export class PostgresDiiLifecycleRepository {
     return result.rows?.[0]?.ready === 1;
   }
 
+  async isSubjectRevoked({ tenantId, subjectRef } = {}) {
+    if (typeof tenantId !== 'string' || !tenantId || tenantId.trim() !== tenantId ||
+        typeof subjectRef !== 'string' || !subjectRef || subjectRef.trim() !== subjectRef) {
+      throw new TypeError('A tenant and subject reference are required.');
+    }
+    const result = await this.pool.query(
+      `SELECT 1 AS revoked FROM mas_auth.dii_subject_revocation_fences WHERE tenant_id=$1 AND subject_ref=$2`,
+      [tenantId, subjectRef],
+    );
+    return result.rowCount === 1;
+  }
+
+  async assertSubjectNotRevoked(key) {
+    if (await this.isSubjectRevoked(key)) {
+      throw new Error('MAS subject authentication is revoked by DII lifecycle state.');
+    }
+    return true;
+  }
+
   async applyDiiLifecycleEvent(input) {
     const event = validateLifecycleEvent(input);
     const now = this.clock();
@@ -48,7 +67,7 @@ export class PostgresDiiLifecycleRepository {
     const client = await this.pool.connect();
     try {
       await client.query('BEGIN');
-      const lockKey = [event.tenantId, event.clientId, event.principalType, event.principalRef].join(':');
+      const lockKey = JSON.stringify([event.tenantId, event.clientId, event.principalType, event.principalRef]);
       await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [lockKey]);
 
       const priorReceipt = await client.query(
