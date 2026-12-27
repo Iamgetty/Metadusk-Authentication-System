@@ -55,7 +55,9 @@ test('suspension commits lifecycle projection, revocation fence, audit and event
   assert.equal(result.revokedSessions, 1);
   assert.equal(result.revokedRefreshTokenFamilies, 1);
   assert.equal(calls[0].sql, 'BEGIN');
-  assert.ok(calls.some(x => x.sql.includes('pg_advisory_xact_lock')));
+  const subjectLock = calls.find(x => x.sql.includes('pg_advisory_xact_lock') &&
+    x.params[0] === JSON.stringify(['tenant-a', 'subject_0123456789']));
+  assert.ok(subjectLock, 'lifecycle transition locks the tenant/subject key shared by credential creation');
   assert.ok(calls.some(x => x.sql.includes('INSERT INTO mas_auth.dii_identity_lifecycle')));
   assert.ok(calls.some(x => x.sql.includes('INSERT INTO mas_auth.dii_subject_revocation_fences')));
   assert.ok(calls.some(x => x.sql.includes('UPDATE mas_auth.sessions SET status=\'revoked\'')));
