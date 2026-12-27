@@ -15,7 +15,7 @@ function validateLifecycleEvent(event) {
     'eventId', 'tenantId', 'identityId', 'principalRef', 'clientId',
     'principalType', 'subjectRef', 'eventType', 'status', 'statusVersion',
     'reasonCode', 'createdAt', 'deliveryStatus', 'attempts', 'leaseToken',
-    'leaseOwner', 'leaseUntil', 'auditReceipt',
+    'leaseOwner', 'leaseUntil', 'lastAttemptAt', 'auditReceipt',
   ], 'DII lifecycle event');
   opaque(event.eventId, 'eventId');
   if (typeof event.tenantId !== 'string' || !TENANT.test(event.tenantId)) invalid('tenantId is invalid.');
