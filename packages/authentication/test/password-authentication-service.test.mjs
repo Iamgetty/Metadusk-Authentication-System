@@ -31,6 +31,12 @@ function harness(overrides = {}) {
         return activeResolution;
       },
     },
+    subjectLifecycleGuard: {
+      async assertSubjectNotRevoked(input) {
+        calls.push(['assertSubjectNotRevoked', input]);
+        return true;
+      },
+    },
     credentialRepository: {
       async findPasswordCredential(input) {
         calls.push(['findPasswordCredential', input]);
@@ -86,10 +92,11 @@ test('password factor succeeds only after trusted DII subject resolution and act
   assert.equal(result.subjectRef, 'dii-subject-1');
   assert.equal(result.tenantId, context.tenantId);
   assert.deepEqual(calls.map((call) => call[0]), [
-    'abuseCheck', 'resolveSubject', 'findPasswordCredential',
+    'abuseCheck', 'resolveSubject', 'assertSubjectNotRevoked', 'findPasswordCredential',
     'verifyPassword', 'riskEvaluate', 'audit',
   ]);
-  assert.equal(calls[3][1], 'correct-password');
+  assert.equal(calls[4][1], 'correct-password');
+  assert.deepEqual(calls[2][1], { tenantId: context.tenantId, subjectRef: 'dii-subject-1' });
   assert.equal(Object.hasOwn(calls[1][1], 'password'), false);
   assert.equal(Object.hasOwn(calls[2][1], 'password'), false);
   assert.equal(Object.hasOwn(calls.at(-1)[1], 'password'), false);
@@ -230,6 +237,7 @@ test('production composition routes password authentication through the MAS-to-D
       },
     },
     credentialRepository: { async findPasswordCredential() { return activeCredential; } },
+    subjectLifecycleGuard: { async assertSubjectNotRevoked() { return true; } },
     abuseGuard: { async check() { return true; } },
     riskPolicy: { async evaluate() { return { outcome: 'allow' }; } },
     challengeService: { async createChallenge() { throw new Error('not expected'); } },
@@ -251,9 +259,39 @@ test('production composition routes password authentication through the MAS-to-D
 test('production password-authentication composition refuses a missing DII transport', () => {
   assert.throws(() => createMasPasswordAuthenticationService({
     credentialRepository: { async findPasswordCredential() {} },
+    subjectLifecycleGuard: { async assertSubjectNotRevoked() {} },
     abuseGuard: { async check() {} },
     riskPolicy: { async evaluate() {} },
     challengeService: { async createChallenge() {} },
     auditSink: { async append() {} },
   }), /authenticated MAS-to-DII subject-resolution transport/);
+});
+
+
+test('DII revocation fence is checked after trusted resolution and before credential lookup', async () => {
+  const { service, calls } = harness({
+    subjectLifecycleGuard: {
+      async assertSubjectNotRevoked(input) {
+        calls.push(['assertSubjectNotRevoked', input]);
+        throw new Error('revoked');
+      },
+    },
+  });
+  const result = await service.authenticate({ context, password: 'correct-password' });
+  assert.equal(result.outcome, 'denied');
+  assert.equal(calls.some(([name]) => name === 'findPasswordCredential'), false);
+  assert.deepEqual(calls.find(([name]) => name === 'assertSubjectNotRevoked')[1], {
+    tenantId: context.tenantId, subjectRef: 'dii-subject-1',
+  });
+});
+
+test('production password-authentication composition requires a revocation fence', () => {
+  assert.throws(() => createMasPasswordAuthenticationService({
+    subjectResolutionTransport: { async resolveSubject() { return activeResolution; } },
+    credentialRepository: { async findPasswordCredential() { return activeCredential; } },
+    abuseGuard: { async check() { return true; } },
+    riskPolicy: { async evaluate() { return { outcome: 'allow' }; } },
+    challengeService: { async createChallenge() {} },
+    auditSink: { async append() {} },
+  }), /subjectLifecycleGuard/);
 });
