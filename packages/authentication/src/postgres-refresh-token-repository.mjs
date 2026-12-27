@@ -39,6 +39,7 @@ export class PostgresRefreshTokenRepository {
   }
 
   async createTokenFamily(input={}) {
+    exactKeys(input,['tenantId','familyId','subjectRef','clientId','sessionId','initialTokenDigest','createdAt','expiresAt'],'Refresh token family');
     for (const field of ['tenantId','familyId','subjectRef','clientId','sessionId']) id(input[field],field);
     digest(input.initialTokenDigest,'initialTokenDigest');
     iso(input.createdAt,'createdAt'); iso(input.expiresAt,'expiresAt');
@@ -180,6 +181,7 @@ export class PostgresRefreshTokenRepository {
   }
 
   async revokeTokenFamily(input={}) {
+    exactKeys(input,['tenantId','subjectRef','familyId','revokedAt'],'Refresh family revocation');
     for (const field of ['tenantId','subjectRef','familyId']) id(input[field],field);
     const revokedAt=input.revokedAt ?? nowIso(this.clock); iso(revokedAt,'revokedAt');
     const client=await this.pool.connect();
@@ -203,6 +205,7 @@ export class PostgresRefreshTokenRepository {
   }
 
   async findTokenFamily(key={}) {
+    exactKeys(key,['tenantId','familyId'],'Refresh family lookup');
     id(key.tenantId,'tenantId'); id(key.familyId,'familyId');
     const result=await this.pool.query(
       `SELECT f.tenant_id,f.family_id,f.subject_ref,f.client_id,f.session_id,
