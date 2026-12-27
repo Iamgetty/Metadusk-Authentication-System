@@ -117,6 +117,8 @@ export class PostgresDiiLifecycleRepository {
           event.status,event.statusVersion,event.eventId,receivedAt],
       );
 
+      let revokedSessions = 0;
+      let revokedRefreshTokenFamilies = 0;
       if (event.status === 'suspended' || event.status === 'deleted') {
         await client.query(
           `INSERT INTO mas_auth.dii_subject_revocation_fences
@@ -130,6 +132,30 @@ export class PostgresDiiLifecycleRepository {
           [event.tenantId,event.subjectRef,event.statusVersion,event.eventId,receivedAt,event.reasonCode],
         );
       }
+
+      // Apply the authoritative lifecycle transition to existing MAS credentials
+      // in this same transaction as the durable subject fence.
+      const sessions = await client.query(
+        `UPDATE mas_auth.sessions SET status='revoked',revoked_at=$3,version=version+1
+         WHERE tenant_id=$1 AND subject_ref=$2 AND status='active'`,
+        [event.tenantId,event.subjectRef,receivedAt],
+      );
+      revokedSessions = sessions.rowCount;
+      const families = await client.query(
+        `UPDATE mas_auth.refresh_token_families
+         SET status='revoked',revoked_at=$3,version=version+1
+         WHERE tenant_id=$1 AND subject_ref=$2 AND status='active'`,
+        [event.tenantId,event.subjectRef,receivedAt],
+      );
+      revokedRefreshTokenFamilies = families.rowCount;
+      await client.query(
+        `UPDATE mas_auth.refresh_tokens SET status='revoked',consumed_at=COALESCE(consumed_at,$3)
+         WHERE tenant_id=$1 AND family_id IN (
+           SELECT family_id FROM mas_auth.refresh_token_families
+           WHERE tenant_id=$1 AND subject_ref=$2 AND status='revoked'
+         ) AND status='active'`,
+        [event.tenantId,event.subjectRef,receivedAt],
+      );
 
       await client.query(
         `INSERT INTO mas_auth.dii_lifecycle_audit
@@ -146,7 +172,7 @@ export class PostgresDiiLifecycleRepository {
         [event.tenantId,event.eventId,digest,receivedAt],
       );
       await client.query('COMMIT');
-      return { outcome: 'applied', revokedSessions: 0, revokedRefreshTokenFamilies: 0 };
+      return { outcome: 'applied', revokedSessions, revokedRefreshTokenFamilies };
     } catch (error) {
       await client.query('ROLLBACK').catch(() => {});
       throw error;
