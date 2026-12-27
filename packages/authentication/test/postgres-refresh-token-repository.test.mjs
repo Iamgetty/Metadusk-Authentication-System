@@ -106,6 +106,14 @@ test('rotation uses a single transaction and advances exactly one family version
   const pool={query:async()=>({rowCount:0,rows:[]}),connect:async()=>({
     async query(sql,params=[]){
       calls.push({sql,params});
+      if(sql.includes('SELECT f.family_id,f.subject_ref')) return {rowCount:1,rows:[{
+        family_id:'family-a',subject_ref:'subject-a',client_id:'client-a',session_id:'session-a',
+      }]};
+      if(sql.includes('SELECT 1 FROM mas_auth.sessions')) return {rowCount:1,rows:[{ready:1}]};
+      if(sql.includes('SELECT f.family_id,f.subject_ref')) return {rowCount:1,rows:[{
+        family_id:'family-a',subject_ref:'subject-a',client_id:'client-a',session_id:'session-a',
+      }]};
+      if(sql.includes('SELECT 1 FROM mas_auth.sessions')) return {rowCount:1,rows:[{ready:1}]};
       if(sql.includes('SELECT t.status AS token_status')) return {rowCount:1,rows:[{
         token_status:'active',family_id:'family-a',subject_ref:'subject-a',client_id:'client-a',
         session_id:'session-a',family_status:'active',version:'4',expires_at:'2026-12-27T14:00:00.000Z',
