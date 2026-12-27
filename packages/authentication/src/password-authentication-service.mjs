@@ -42,6 +42,7 @@ export class PasswordAuthenticationService {
   constructor({
     subjectAuthority,
     credentialRepository,
+    subjectLifecycleGuard,
     abuseGuard,
     riskPolicy,
     challengeService,
@@ -50,13 +51,14 @@ export class PasswordAuthenticationService {
     clock = () => new Date(),
   }) {
     for (const [name, value] of Object.entries({
-      subjectAuthority, credentialRepository, abuseGuard, riskPolicy,
+      subjectAuthority, credentialRepository, subjectLifecycleGuard, abuseGuard, riskPolicy,
       challengeService, auditSink, verifyPassword, clock,
     })) {
       if (!value) throw new TypeError(name + ' dependency is required.');
     }
     if (typeof subjectAuthority.resolveSubject !== 'function' ||
         typeof credentialRepository.findPasswordCredential !== 'function' ||
+        typeof subjectLifecycleGuard.assertSubjectNotRevoked !== 'function' ||
         typeof abuseGuard.check !== 'function' ||
         typeof riskPolicy.evaluate !== 'function' ||
         typeof challengeService.createChallenge !== 'function' ||
@@ -66,6 +68,7 @@ export class PasswordAuthenticationService {
     }
     this.subjectAuthority = subjectAuthority;
     this.credentialRepository = credentialRepository;
+    this.subjectLifecycleGuard = subjectLifecycleGuard;
     this.abuseGuard = abuseGuard;
     this.riskPolicy = riskPolicy;
     this.challengeService = challengeService;
@@ -106,6 +109,10 @@ export class PasswordAuthenticationService {
       }
 
       const subjectRef = resolution.subjectRef;
+      await this.subjectLifecycleGuard.assertSubjectNotRevoked({
+        tenantId: context.tenantId,
+        subjectRef,
+      });
       const credential = await this.credentialRepository.findPasswordCredential({
         tenantId: context.tenantId,
         subjectRef,
@@ -218,6 +225,7 @@ export class PasswordAuthenticationService {
 export function createMasPasswordAuthenticationService({
   subjectResolutionTransport,
   credentialRepository,
+  subjectLifecycleGuard,
   abuseGuard,
   riskPolicy,
   challengeService,
@@ -231,6 +239,7 @@ export function createMasPasswordAuthenticationService({
   return new PasswordAuthenticationService({
     subjectAuthority: subjectResolutionTransport,
     credentialRepository,
+    subjectLifecycleGuard,
     abuseGuard,
     riskPolicy,
     challengeService,
