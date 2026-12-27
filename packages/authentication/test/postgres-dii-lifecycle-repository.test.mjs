@@ -52,10 +52,15 @@ test('suspension commits lifecycle projection, revocation fence, audit and event
   const { repository, calls } = fixture();
   const result = await repository.applyDiiLifecycleEvent(event());
   assert.equal(result.outcome, 'applied');
+  assert.equal(result.revokedSessions, 1);
+  assert.equal(result.revokedRefreshTokenFamilies, 1);
   assert.equal(calls[0].sql, 'BEGIN');
   assert.ok(calls.some(x => x.sql.includes('pg_advisory_xact_lock')));
   assert.ok(calls.some(x => x.sql.includes('INSERT INTO mas_auth.dii_identity_lifecycle')));
   assert.ok(calls.some(x => x.sql.includes('INSERT INTO mas_auth.dii_subject_revocation_fences')));
+  assert.ok(calls.some(x => x.sql.includes('UPDATE mas_auth.sessions SET status=\'revoked\'')));
+  assert.ok(calls.some(x => x.sql.includes('UPDATE mas_auth.refresh_token_families')));
+  assert.ok(calls.some(x => x.sql.includes('UPDATE mas_auth.refresh_tokens')));
   assert.ok(calls.some(x => x.sql.includes('INSERT INTO mas_auth.dii_lifecycle_audit')));
   assert.ok(calls.some(x => x.sql.includes('INSERT INTO mas_auth.dii_lifecycle_event_receipts')));
   assert.ok(calls.some(x => x.sql === 'COMMIT'));
@@ -68,6 +73,8 @@ test('activation never removes an existing revocation fence', async () => {
   assert.equal(result.outcome, 'applied');
   assert.equal(calls.some(x => x.sql.includes('DELETE FROM mas_auth.dii_subject_revocation_fences')), false);
   assert.equal(calls.some(x => x.sql.includes('INSERT INTO mas_auth.dii_subject_revocation_fences')), false);
+  assert.equal(calls.some(x => x.sql.includes('UPDATE mas_auth.sessions SET status=\'revoked\'')), false);
+  assert.equal(calls.some(x => x.sql.includes('UPDATE mas_auth.refresh_token_families')), false);
 });
 
 test('same event and same digest is idempotently acknowledged', async () => {
@@ -110,4 +117,55 @@ test('invalid event fails before opening a transaction', async () => {
   const { repository, calls } = fixture();
   await assert.rejects(() => repository.applyDiiLifecycleEvent(event({ tenantId: '../other' })), /tenantId/);
   assert.equal(calls.length, 0);
+});
+
+import { randomUUID } from 'node:crypto';
+import { Pool } from 'pg';
+import { PostgresSessionRepository } from '../src/postgres-session-repository.mjs';
+import { PostgresRefreshTokenRepository } from '../src/postgres-refresh-token-repository.mjs';
+
+const integrationUrl = process.env.MAS_POSTGRES_TEST_URL;
+test('PostgreSQL integration: DII suspension atomically revokes sessions and refresh families', {
+  skip: !integrationUrl,
+}, async () => {
+  const pool = new Pool({ connectionString: integrationUrl, max: 3 });
+  const suffix = randomUUID().replaceAll('-', '');
+  const tenantId = 'tenant_' + suffix;
+  const subjectRef = 'subject_' + suffix;
+  const clientId = 'client_' + suffix;
+  const sessionId = 'session_' + suffix;
+  const familyId = 'family_' + suffix;
+  const createdAt = new Date(Date.now() - 60_000).toISOString();
+  const expiresAt = new Date(Date.now() + 3_600_000).toISOString();
+  const sessionRepo = new PostgresSessionRepository({ pool });
+  const refreshRepo = new PostgresRefreshTokenRepository({ pool });
+  const lifecycleRepo = new PostgresDiiLifecycleRepository({ pool });
+  try {
+    await sessionRepo.createSession({
+      tenantId,subjectRef,clientId,sessionId,status:'active',version:1,createdAt,expiresAt,
+    });
+    await refreshRepo.createTokenFamily({
+      tenantId,subjectRef,clientId,sessionId,familyId,
+      initialTokenDigest:'sha256:' + 'a'.repeat(64),createdAt,expiresAt,
+    });
+    const result = await lifecycleRepo.applyDiiLifecycleEvent(event({
+      eventId:'evt_' + suffix,tenantId,identityId:'principal_' + suffix,
+      principalRef:'principal_' + suffix,clientId,subjectRef,
+      status:'suspended',statusVersion:2,createdAt:Math.floor(Date.now()/1000),
+    }));
+    assert.equal(result.outcome,'applied');
+    assert.equal(result.revokedSessions,1);
+    assert.equal(result.revokedRefreshTokenFamilies,1);
+    assert.equal((await sessionRepo.findSession({tenantId,sessionId})).status,'revoked');
+    assert.equal((await refreshRepo.findTokenFamily({tenantId,familyId})).status,'revoked');
+  } finally {
+    await pool.query('DELETE FROM mas_auth.refresh_tokens WHERE tenant_id=$1',[tenantId]);
+    await pool.query('DELETE FROM mas_auth.refresh_token_families WHERE tenant_id=$1',[tenantId]);
+    await pool.query('DELETE FROM mas_auth.sessions WHERE tenant_id=$1',[tenantId]);
+    await pool.query('DELETE FROM mas_auth.dii_lifecycle_audit WHERE tenant_id=$1',[tenantId]);
+    await pool.query('DELETE FROM mas_auth.dii_lifecycle_event_receipts WHERE tenant_id=$1',[tenantId]);
+    await pool.query('DELETE FROM mas_auth.dii_subject_revocation_fences WHERE tenant_id=$1',[tenantId]);
+    await pool.query('DELETE FROM mas_auth.dii_identity_lifecycle WHERE tenant_id=$1',[tenantId]);
+    await pool.end();
+  }
 });
