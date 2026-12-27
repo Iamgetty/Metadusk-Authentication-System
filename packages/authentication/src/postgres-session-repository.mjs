@@ -26,7 +26,7 @@ function canonicalNow(clock) {
  */
 export class PostgresSessionRepository {
   constructor({ pool, schema = 'mas_auth', clock = () => new Date() } = {}) {
-    if (!pool || typeof pool.query !== 'function') {
+    if (!pool || typeof pool.query !== 'function' || typeof pool.connect !== 'function') {
       throw new TypeError('A caller-owned PostgreSQL pool is required.');
     }
     if (schema !== 'mas_auth') throw new TypeError('Only the reviewed mas_auth schema is supported.');
@@ -37,23 +37,38 @@ export class PostgresSessionRepository {
 
   async createSession(input) {
     const record = validateSessionRecord(input);
-    const result = await this.pool.query(
-      `INSERT INTO mas_auth.sessions
-       (tenant_id,session_id,subject_ref,client_id,status,version,created_at,expires_at)
-       SELECT $1,$2,$3,$4,$5,$6,$7,$8
-       WHERE NOT EXISTS (
-         SELECT 1 FROM mas_auth.dii_subject_revocation_fences
-         WHERE tenant_id=$1 AND subject_ref=$3
-       )
-       RETURNING tenant_id,session_id,subject_ref,client_id,status,version,
-         created_at,expires_at`,
-      [record.tenantId,record.sessionId,record.subjectRef,record.clientId,
-        record.status,record.version,record.createdAt,record.expiresAt],
-    );
-    if (result.rowCount !== 1) {
-      throw new Error('MAS session creation denied by DII lifecycle revocation fence.');
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      // Serialize creation with DII lifecycle revocation for this tenant/subject.
+      await client.query(
+        'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))',
+        [JSON.stringify([record.tenantId, record.subjectRef])],
+      );
+      const result = await client.query(
+        `INSERT INTO mas_auth.sessions
+         (tenant_id,session_id,subject_ref,client_id,status,version,created_at,expires_at)
+         SELECT $1,$2,$3,$4,$5,$6,$7,$8
+         WHERE NOT EXISTS (
+           SELECT 1 FROM mas_auth.dii_subject_revocation_fences
+           WHERE tenant_id=$1 AND subject_ref=$3
+         )
+         RETURNING tenant_id,session_id,subject_ref,client_id,status,version,
+           created_at,expires_at`,
+        [record.tenantId,record.sessionId,record.subjectRef,record.clientId,
+          record.status,record.version,record.createdAt,record.expiresAt],
+      );
+      if (result.rowCount !== 1) {
+        throw new Error('MAS session creation denied by DII lifecycle revocation fence.');
+      }
+      await client.query('COMMIT');
+      return this.#map(result.rows[0]);
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw error;
+    } finally {
+      client.release();
     }
-    return this.#map(result.rows[0]);
   }
 
   async findSession(key = {}) {

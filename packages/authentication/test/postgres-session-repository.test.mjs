@@ -16,11 +16,19 @@ const record = (overrides = {}) => ({
 
 function fixture(handler = async () => ({ rowCount: 1, rows: [] })) {
   const calls = [];
+  const client = {
+    async query(sql, params = []) {
+      calls.push({ sql, params });
+      return handler(sql, params);
+    },
+    release() { calls.push({ sql: 'RELEASE' }); },
+  };
   const pool = {
     async query(sql, params = []) {
       calls.push({ sql, params });
       return handler(sql, params);
     },
+    async connect() { return client; },
   };
   return {
     repository: new PostgresSessionRepository({
@@ -51,9 +59,15 @@ test('creates session metadata only when the DII revocation fence is absent', as
   const created = await repository.createSession(value);
   assert.equal(created.sessionId, value.sessionId);
   assert.equal(created.status, 'active');
-  assert.match(calls[0].sql, /NOT EXISTS/);
-  assert.match(calls[0].sql, /dii_subject_revocation_fences/);
-  assert.equal(calls[0].params.includes(undefined), false);
+  const insert = calls.find(call => call.sql.includes('INSERT INTO mas_auth.sessions'));
+  assert.ok(insert);
+  assert.match(insert.sql, /NOT EXISTS/);
+  assert.match(insert.sql, /dii_subject_revocation_fences/);
+  const lock = calls.find(call => call.sql.includes('pg_advisory_xact_lock'));
+  assert.deepEqual(lock.params, [JSON.stringify([value.tenantId, value.subjectRef])]);
+  assert.equal(calls[0].sql, 'BEGIN');
+  assert.ok(calls.some(call => call.sql === 'COMMIT'));
+  assert.equal(insert.params.includes(undefined), false);
 });
 
 test('fails closed when DII lifecycle fence prevents session creation', async () => {

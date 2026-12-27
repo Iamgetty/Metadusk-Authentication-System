@@ -47,6 +47,10 @@ export class PostgresRefreshTokenRepository {
     const client=await this.pool.connect();
     try {
       await client.query('BEGIN');
+      // Serialize refresh-family creation with DII suspension/deletion.
+      await client.query(
+        'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))',
+        [JSON.stringify([input.tenantId, input.subjectRef])]);
       const session=await client.query(
         `SELECT 1 FROM mas_auth.sessions s
          WHERE s.tenant_id=$1 AND s.session_id=$2 AND s.subject_ref=$3 AND s.client_id=$4
@@ -93,6 +97,12 @@ export class PostgresRefreshTokenRepository {
         await client.query('ROLLBACK');
         return Object.freeze({outcome:'denied'});
       }
+      // Acquire the same tenant/subject lock used by lifecycle transitions
+      // before taking the session row lock. After waiting, re-check the live
+      // session and fence so a concurrent suspension cannot be bypassed.
+      await client.query(
+        'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))',
+        [JSON.stringify([value.tenantId, value.subjectRef])]);
       const sessionLock=await client.query(
         `SELECT 1 FROM mas_auth.sessions
          WHERE tenant_id=$1 AND session_id=$2 AND subject_ref=$3 AND client_id=$4
