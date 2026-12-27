@@ -5,6 +5,10 @@ function id(value, field) {
     throw new TypeError(field + ' must be a non-empty trimmed string of at most 256 characters.');
   }
 }
+function exactKeys(value, allowed, label) {
+  const unexpected=Object.keys(value).filter((key)=>!allowed.includes(key));
+  if (unexpected.length) throw new TypeError(label+' contains unsupported fields: '+unexpected.join(', ')+'.');
+}
 function digest(value, field) {
   if (typeof value !== 'string' || !/^sha256:[a-f0-9]{64}$/.test(value)) {
     throw new TypeError(field + ' must be a lowercase SHA-256 digest.');
