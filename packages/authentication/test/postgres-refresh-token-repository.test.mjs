@@ -90,3 +90,60 @@ test('PostgreSQL integration: DII lifecycle fence prevents a refresh rotation',{
     await pool.end();
   }
 });
+
+test('rejects raw bearer fields rather than silently ignoring them',async()=>{
+  const f=fixture();
+  await assert.rejects(()=>f.repository.createTokenFamily({
+    tenantId:'tenant-a',familyId:'family-a',subjectRef:'subject-a',clientId:'client-a',
+    sessionId:'session-a',initialTokenDigest:digest(1),createdAt:'2026-12-27T12:00:00.000Z',
+    expiresAt:'2026-12-27T13:00:00.000Z',rawToken:'must-not-be-accepted',
+  }),/unsupported fields/);
+  assert.equal(f.connected,0);
+});
+
+test('rotation uses a single transaction and advances exactly one family version',async()=>{
+  const calls=[];
+  const pool={query:async()=>({rowCount:0,rows:[]}),connect:async()=>({
+    async query(sql,params=[]){
+      calls.push({sql,params});
+      if(sql.includes('SELECT t.status AS token_status')) return {rowCount:1,rows:[{
+        token_status:'active',family_id:'family-a',subject_ref:'subject-a',client_id:'client-a',
+        session_id:'session-a',family_status:'active',version:'4',expires_at:'2026-12-27T14:00:00.000Z',
+      }]};
+      if(sql.includes('SELECT 1 FROM mas_auth.dii_subject_revocation_fences')) return {rowCount:0,rows:[]};
+      if(sql.includes('SELECT 1 FROM mas_auth.sessions')) return {rowCount:1,rows:[{ready:1}]};
+      return {rowCount:1,rows:[]};
+    },release(){calls.push({sql:'RELEASE'});}
+  })};
+  const repository=new PostgresRefreshTokenRepository({pool});
+  const result=await repository.rotateToken({tenantId:'tenant-a',subjectRef:'subject-a',familyId:'family-a',
+    currentTokenDigest:digest(10),successorTokenDigest:digest(11),expectedVersion:4,rotatedAt:'2026-12-27T12:30:00.000Z'});
+  assert.equal(result.outcome,'rotated');
+  assert.equal(result.familyVersion,5);
+  assert.equal(calls[0].sql,'BEGIN');
+  assert.ok(calls.some(x=>x.sql.includes("status='rotated'")));
+  assert.ok(calls.some(x=>x.sql.includes('version=version+1')));
+  assert.equal(calls.at(-2).sql,'COMMIT');
+});
+
+test('replayed consumed token compromises its family and revokes the session',async()=>{
+  const calls=[];
+  const pool={query:async()=>({rowCount:0,rows:[]}),connect:async()=>({
+    async query(sql,params=[]){
+      calls.push({sql,params});
+      if(sql.includes('SELECT t.status AS token_status')) return {rowCount:1,rows:[{
+        token_status:'rotated',family_id:'family-a',subject_ref:'subject-a',client_id:'client-a',
+        session_id:'session-a',family_status:'active',version:'5',expires_at:'2026-12-27T14:00:00.000Z',
+      }]};
+      return {rowCount:1,rows:[]};
+    },release(){}
+  })};
+  const repository=new PostgresRefreshTokenRepository({pool});
+  const result=await repository.rotateToken({tenantId:'tenant-a',subjectRef:'subject-a',familyId:'family-a',
+    currentTokenDigest:digest(10),successorTokenDigest:digest(12),expectedVersion:4,rotatedAt:'2026-12-27T12:30:00.000Z'});
+  assert.equal(result.outcome,'compromised');
+  assert.ok(calls.some(x=>x.sql.includes("status='compromised'")));
+  assert.ok(calls.some(x=>x.sql.includes("status='reused'")));
+  assert.ok(calls.some(x=>x.sql.includes("UPDATE mas_auth.sessions SET status='revoked'")));
+  assert.equal(calls.at(-2).sql,'COMMIT');
+});
