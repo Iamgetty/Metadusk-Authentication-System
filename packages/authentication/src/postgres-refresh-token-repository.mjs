@@ -78,20 +78,48 @@ export class PostgresRefreshTokenRepository {
     const client=await this.pool.connect();
     try {
       await client.query('BEGIN');
+      // Lock order matches DII lifecycle application: session first, then
+      // family/token. This avoids a session<->family deadlock under revocation.
+      const locator=await client.query(
+        `SELECT f.family_id,f.subject_ref,f.client_id,f.session_id
+         FROM mas_auth.refresh_tokens t
+         JOIN mas_auth.refresh_token_families f
+           ON f.tenant_id=t.tenant_id AND f.family_id=t.family_id
+         WHERE t.tenant_id=$1 AND t.token_digest=$2`,
+        [value.tenantId,value.currentTokenDigest]);
+      if (locator.rowCount!==1 || locator.rows[0].subject_ref!==value.subjectRef ||
+          locator.rows[0].family_id!==value.familyId) {
+        await client.query('ROLLBACK');
+        return Object.freeze({outcome:'denied'});
+      }
+      const sessionLock=await client.query(
+        `SELECT 1 FROM mas_auth.sessions
+         WHERE tenant_id=$1 AND session_id=$2 AND subject_ref=$3 AND client_id=$4
+           AND status='active' AND expires_at>$5::timestamptz
+         FOR UPDATE`,
+        [value.tenantId,locator.rows[0].session_id,value.subjectRef,locator.rows[0].client_id,value.rotatedAt]);
+      if (sessionLock.rowCount!==1) {
+        await client.query('ROLLBACK');
+        return Object.freeze({outcome:'denied'});
+      }
       const found=await client.query(
         `SELECT t.status AS token_status,t.family_id,f.subject_ref,f.client_id,f.session_id,
            f.status AS family_status,f.version,f.expires_at
          FROM mas_auth.refresh_tokens t
          JOIN mas_auth.refresh_token_families f
            ON f.tenant_id=t.tenant_id AND f.family_id=t.family_id
-         WHERE t.tenant_id=$1 AND t.token_digest=$2
+         WHERE t.tenant_id=$1 AND t.token_digest=$2 AND f.family_id=$3
          FOR UPDATE OF t,f`,
-        [value.tenantId,value.currentTokenDigest]);
+        [value.tenantId,value.currentTokenDigest,value.familyId]);
       if (found.rowCount!==1) {
         await client.query('ROLLBACK');
         return Object.freeze({outcome:'denied'});
       }
       const row=found.rows[0];
+      if (row.family_status!=='active') {
+        await client.query('ROLLBACK');
+        return Object.freeze({outcome:'denied'});
+      }
       if (row.subject_ref!==value.subjectRef || row.family_id!==value.familyId) {
         await client.query('ROLLBACK');
         return Object.freeze({outcome:'denied'});
@@ -121,14 +149,6 @@ export class PostgresRefreshTokenRepository {
         `SELECT 1 FROM mas_auth.dii_subject_revocation_fences WHERE tenant_id=$1 AND subject_ref=$2`,
         [value.tenantId,value.subjectRef]);
       if (fence.rowCount) {
-        await client.query('ROLLBACK');
-        return Object.freeze({outcome:'denied'});
-      }
-      const session=await client.query(
-        `SELECT 1 FROM mas_auth.sessions WHERE tenant_id=$1 AND session_id=$2
-          AND subject_ref=$3 AND status='active' AND expires_at>$4::timestamptz FOR UPDATE`,
-        [value.tenantId,row.session_id,value.subjectRef,value.rotatedAt]);
-      if (session.rowCount!==1) {
         await client.query('ROLLBACK');
         return Object.freeze({outcome:'denied'});
       }
