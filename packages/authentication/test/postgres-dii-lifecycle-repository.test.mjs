@@ -171,3 +171,54 @@ test('PostgreSQL integration: DII suspension atomically revokes sessions and ref
     await pool.end();
   }
 });
+
+
+test('PostgreSQL integration: concurrent session creation cannot escape a DII suspension', {
+  skip: !integrationUrl,
+}, async () => {
+  const pool = new Pool({ connectionString: integrationUrl, max: 3 });
+  const suffix = randomUUID().replaceAll('-', '');
+  const tenantId = 'tenant_' + suffix;
+  const subjectRef = 'subject_' + suffix;
+  const clientId = 'client_' + suffix;
+  const sessionId = 'session_' + suffix;
+  const sessionRepo = new PostgresSessionRepository({ pool });
+  const lifecycleRepo = new PostgresDiiLifecycleRepository({ pool });
+  const createdAt = new Date(Date.now() - 60_000).toISOString();
+  const expiresAt = new Date(Date.now() + 3_600_000).toISOString();
+  try {
+    const outcomes = await Promise.allSettled([
+      sessionRepo.createSession({
+        tenantId, subjectRef, clientId, sessionId,
+        status: 'active', version: 1, createdAt, expiresAt,
+      }),
+      lifecycleRepo.applyDiiLifecycleEvent(event({
+        eventId: 'evt_' + suffix,
+        tenantId,
+        identityId: 'principal_' + suffix,
+        principalRef: 'principal_' + suffix,
+        clientId,
+        subjectRef,
+        status: 'suspended',
+        statusVersion: 2,
+        createdAt: Math.floor(Date.now() / 1000),
+      })),
+    ]);
+    assert.equal(outcomes[1].status, 'fulfilled');
+    assert.equal(outcomes[1].value.outcome, 'applied');
+    const session = await sessionRepo.findSession({ tenantId, sessionId });
+    if (outcomes[0].status === 'fulfilled') {
+      assert.equal(session.status, 'revoked');
+    } else {
+      assert.match(String(outcomes[0].reason), /revocation fence/);
+      assert.equal(session, null);
+    }
+  } finally {
+    await pool.query('DELETE FROM mas_auth.sessions WHERE tenant_id=$1', [tenantId]);
+    await pool.query('DELETE FROM mas_auth.dii_lifecycle_audit WHERE tenant_id=$1', [tenantId]);
+    await pool.query('DELETE FROM mas_auth.dii_lifecycle_event_receipts WHERE tenant_id=$1', [tenantId]);
+    await pool.query('DELETE FROM mas_auth.dii_subject_revocation_fences WHERE tenant_id=$1', [tenantId]);
+    await pool.query('DELETE FROM mas_auth.dii_identity_lifecycle WHERE tenant_id=$1', [tenantId]);
+    await pool.end();
+  }
+});
