@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { PostgresDiiLifecycleRepository } from '../src/postgres-dii-lifecycle-repository.mjs';
 
 const event = (overrides = {}) => ({
@@ -70,9 +71,18 @@ test('activation never removes an existing revocation fence', async () => {
 });
 
 test('same event and same digest is idempotently acknowledged', async () => {
-  const { repository, calls } = fixture({ priorReceipt: { event_digest: 'not-the-real-digest', outcome: 'applied' } });
-  await assert.rejects(() => repository.applyDiiLifecycleEvent(event()), /different payload/);
-  assert.ok(calls.some(x => x.sql === 'ROLLBACK'));
+  const value = event();
+  const canonical = JSON.stringify([
+    value.eventId, value.tenantId, value.identityId, value.principalRef,
+    value.clientId, value.principalType, value.subjectRef, value.eventType,
+    value.status, value.statusVersion, value.reasonCode, value.createdAt,
+  ]);
+  const event_digest = createHash('sha256').update(canonical).digest('hex');
+  const { repository, calls } = fixture({ priorReceipt: { event_digest, outcome: 'applied' } });
+  const result = await repository.applyDiiLifecycleEvent(value);
+  assert.equal(result.outcome, 'duplicate');
+  assert.ok(calls.some(x => x.sql === 'COMMIT'));
+  assert.equal(calls.some(x => x.sql.includes('INSERT INTO mas_auth.dii_identity_lifecycle')), false);
 });
 
 test('older lifecycle versions are recorded as stale without changing current state', async () => {
