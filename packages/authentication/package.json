@@ -25,7 +25,8 @@
     "./aws-kms-ed25519-evidence-signer": "./src/aws-kms-ed25519-evidence-signer.mjs",
     "./postgres-dii-evidence-kms-key-binding-repository": "./src/postgres-dii-evidence-kms-key-binding-repository.mjs",
     "./postgres-dii-response-replay-ledger": "./src/postgres-dii-response-replay-ledger.mjs",
-    "./postgres-dii-lifecycle-repository": "./src/postgres-dii-lifecycle-repository.mjs"
+    "./postgres-dii-lifecycle-repository": "./src/postgres-dii-lifecycle-repository.mjs",
+    "./postgres-session-repository": "./src/postgres-session-repository.mjs"
   },
   "scripts": {
     "test": "node --test"
