@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DynamoDbSessionEpochRepository } from '../src/dynamodb-session-epoch-repository.mjs';
+import { compactMasRecordAttributes } from '../src/dynamodb-record-attributes.mjs';
 
 const now = '2026-12-20T10:00:00.000Z';
 const later = '2026-12-20T11:00:00.000Z';
@@ -103,4 +104,33 @@ test('single-session revocation is a conditional versioned transition', async ()
   assert.equal(result.version, 2);
   assert.equal(captured.constructor.name, 'UpdateCommand');
   assert.match(captured.input.ConditionExpression, /#version = :expectedVersion/);
+});
+
+
+test('session lookup hydrates compact tenant and subject references from trusted request context', async () => {
+  const session = {
+    tenantId: 'tenant-a', subjectRef: 'subject-a', sessionId: 'session-a',
+    clientId: 'client-a', status: 'active', version: 1,
+    subjectEpoch: 7, createdAt: now, expiresAt: '2099-01-01T00:00:00.000Z',
+  };
+  const storedSession = compactMasRecordAttributes(session, ['tenantId', 'subjectRef']);
+  const storedEpoch = compactMasRecordAttributes({
+    tenantId: 'tenant-a', subjectRef: 'subject-a', epoch: 7, updatedAt: now,
+  }, ['tenantId', 'subjectRef']);
+  const repository = new DynamoDbSessionEpochRepository({
+    tableName: 'mas-local-test',
+    documentClient: { send: async command => {
+      if (command.input.Key.sk.startsWith('SESSION#')) {
+        return { Item: { pk: command.input.Key.pk, sk: command.input.Key.sk, entityType: 'session', ...storedSession } };
+      }
+      return { Item: { pk: command.input.Key.pk, sk: command.input.Key.sk, entityType: 'subject_revocation_epoch', ...storedEpoch } };
+    } },
+  });
+  const result = await repository.findSession({
+    tenantId: 'tenant-a', subjectRef: 'subject-a', sessionId: 'session-a',
+  });
+  assert.equal(result.tenantId, 'tenant-a');
+  assert.equal(result.subjectRef, 'subject-a');
+  assert.equal(result.sessionId, 'session-a');
+  assert.equal(result.status, 'active');
 });

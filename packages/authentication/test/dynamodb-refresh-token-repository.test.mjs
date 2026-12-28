@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DynamoDbRefreshTokenRepository } from '../src/dynamodb-refresh-token-repository.mjs';
+import { encodeDynamoDbKeyPart } from '../src/dynamodb-key-encoding.mjs';
+import { compactMasRecordAttributes } from '../src/dynamodb-record-attributes.mjs';
 
 const at = '2026-12-20T10:00:00.000Z';
 const later = '2027-01-01T00:00:00.000Z';
@@ -15,13 +17,78 @@ function familyRecord() {
   };
 }
 
+function epochItem(epoch = 4, overrides = {}) {
+  return {
+    entityType: 'subject_revocation_epoch',
+    ...compactMasRecordAttributes({ tenantId: 'tenant-a', subjectRef: 'subject-a', epoch }, ['tenantId', 'subjectRef']),
+    ...overrides,
+  };
+}
+
+function sessionItem(subjectEpoch = 4, expiresAt = later, overrides = {}) {
+  return {
+    entityType: 'session',
+    ...compactMasRecordAttributes({ tenantId: 'tenant-a', subjectRef: 'subject-a', status: 'active', subjectEpoch, expiresAt }, ['tenantId', 'subjectRef']),
+    ...overrides,
+  };
+}
+
+
+test('family creation rejects a compact epoch or session identity mismatch', async () => {
+  for (const [key, item] of [
+    ['REVOCATION_EPOCH', epochItem(4, { tenantRef: 'wrong-tenant-ref' })],
+    ['SESSION#c2Vzc2lvbi1h', sessionItem(4, later, { subjectHash: 'wrong-subject-ref' })],
+  ]) {
+    const repository = new DynamoDbRefreshTokenRepository({
+      tableName: 'mas-test',
+      documentClient: { send: async command => {
+        if (command.constructor.name !== 'GetCommand') throw new Error('Identity mismatch must block writes.');
+        return { Item: command.input.Key.sk === key ? item : (key === 'REVOCATION_EPOCH' ? sessionItem() : epochItem()) };
+      } },
+    });
+    const record = familyRecord();
+    const initialDigestRecord = {
+      tenantId: record.tenantId, subjectRef: record.subjectRef, familyId: record.familyId,
+      sessionId: record.sessionId, subjectEpoch: record.subjectEpoch, tokenDigest: digestA,
+      generation: 0, status: 'active', createdAt: at, expiresAt: later,
+    };
+    await assert.rejects(repository.createTokenFamily({ familyRecord: record, initialDigestRecord }), /Compact identity binding mismatch/);
+  }
+});
+
+test('rotation rejects compact epoch and session identity mismatches before transaction', async () => {
+  for (const [badKey, badItem] of [
+    ['REVOCATION_EPOCH', epochItem(4, { tenantRef: 'wrong-tenant-ref' })],
+    ['SESSION#c2Vzc2lvbi1h', sessionItem(4, later, { subjectHash: 'wrong-subject-ref' })],
+  ]) {
+    let transactionCalls = 0;
+    const repository = new DynamoDbRefreshTokenRepository({
+      tableName: 'mas-test',
+      documentClient: { send: async command => {
+        if (command.constructor.name === 'TransactWriteCommand') { transactionCalls++; return {}; }
+        const key = command.input.Key.sk;
+        if (key.startsWith('ROTATION#') || key.startsWith('TOKEN#')) return {};
+        if (key.startsWith('FAMILY#')) return { Item: { entityType: 'refresh_family', ...familyRecord() } };
+        if (key === badKey) return { Item: badItem };
+        return {};
+      } },
+    });
+    await assert.rejects(repository.rotateToken({
+      tenantId: 'tenant-a', subjectRef: 'subject-a', familyId: 'family-a',
+      currentTokenDigest: digestA, successorTokenDigest: digestB,
+      expectedVersion: 1, rotatedAt: at, idempotencyRef: 'request-identity-check',
+    }), /Compact identity binding mismatch/);
+    assert.equal(transactionCalls, 0);
+  }
+});
+
 test('family creation rejects a refresh expiry later than its parent session', async () => {
   const repository = new DynamoDbRefreshTokenRepository({
     tableName: 'mas-test',
     documentClient: { send: async command => {
       if (command.constructor.name === 'GetCommand') {
-        if (command.input.Key.sk === 'REVOCATION_EPOCH') return { Item: { entityType: 'subject_revocation_epoch', epoch: 4 } };
-        return { Item: { entityType: 'session', status: 'active', subjectEpoch: 4, expiresAt: '2027-01-01T00:00:00.000Z' } };
+        if (command.input.Key.sk === 'REVOCATION_EPOCH') return { Item: epochItem() };
+        return { Item: sessionItem(4, '2027-01-01T00:00:00.000Z') };
       }
       throw new Error('A refresh family with an excessive expiry must not be written.');
     } },
@@ -46,8 +113,8 @@ test('family creation atomically checks epoch and session and creates family plu
     tableName: 'mas-test',
     documentClient: { send: async command => {
       if (command.constructor.name === 'GetCommand') {
-        if (preflightReads++ === 0) return { Item: { entityType: 'subject_revocation_epoch', epoch: 4 } };
-        return { Item: { entityType: 'session', status: 'active', subjectEpoch: 4, expiresAt: later } };
+        if (preflightReads++ === 0) return { Item: epochItem() };
+        return { Item: sessionItem() };
       }
       captured = command; return {};
     } },
@@ -64,6 +131,10 @@ test('family creation atomically checks epoch and session and creates family plu
   assert.equal(captured.input.TransactItems.length, 4);
   assert.equal(captured.input.TransactItems[0].ConditionCheck.ExpressionAttributeValues[':zero'], 4);
   assert.equal(captured.input.TransactItems[1].ConditionCheck.ExpressionAttributeValues[':zero'], 4);
+  const storedFamily = captured.input.TransactItems[2].Put.Item;
+  // The adapter must recover sessionId from family reads to locate and validate the parent session.
+  assert.equal(storedFamily.sessionId, record.sessionId);
+  assert.equal(Object.hasOwn(storedFamily, 'sessionHash'), false);
 });
 
 test('rotation atomically consumes predecessor, creates one successor and records exact idempotency', async () => {
@@ -75,8 +146,8 @@ test('rotation atomically consumes predecessor, creates one successor and record
       if (command.constructor.name === 'GetCommand') {
         const key = command.input.Key.sk;
         if (key.startsWith('FAMILY#')) return { Item: { entityType: 'refresh_family', ...familyRecord() } };
-        if (key.startsWith('SESSION#')) return { Item: { entityType: 'session', status: 'active', subjectEpoch: 4, expiresAt: later } };
-        if (key === 'REVOCATION_EPOCH') return { Item: { entityType: 'subject_revocation_epoch', epoch: 4 } };
+        if (key.startsWith('SESSION#')) return { Item: sessionItem() };
+        if (key === 'REVOCATION_EPOCH') return { Item: epochItem() };
         return {};
       }
       return {};
@@ -93,7 +164,9 @@ test('rotation atomically consumes predecessor, creates one successor and record
   assert.equal(transaction.input.TransactItems.length, 6);
   assert.match(transaction.input.TransactItems[3].Update.ConditionExpression, /#status = :active/);
   assert.match(transaction.input.TransactItems[4].Put.ConditionExpression, /attribute_not_exists/);
-  assert.equal(transaction.input.TransactItems[5].Put.Item.successorDigestRef, digestB);
+  const rotation = transaction.input.TransactItems[5].Put.Item;
+  assert.equal(rotation.successorDigestHash, encodeDynamoDbKeyPart(digestB, 'successor-digest-ref'));
+  assert.equal(Object.hasOwn(rotation, 'successorDigestRef'), false);
 });
 
 test('reused predecessor digest returns typed replay_detected and does not authorize rotation', async () => {
@@ -103,10 +176,10 @@ test('reused predecessor digest returns typed replay_detected and does not autho
     documentClient: { send: async command => {
       if (command.constructor.name === 'GetCommand') {
         if (command.input.Key.sk.startsWith('FAMILY#')) return { Item: { entityType: 'refresh_family', ...familyRecord() } };
-        if (command.input.Key.sk.startsWith('SESSION#')) return { Item: { entityType: 'session', status: 'active', subjectEpoch: 4, expiresAt: later } };
-        if (command.input.Key.sk === 'REVOCATION_EPOCH') return { Item: { entityType: 'subject_revocation_epoch', epoch: 4 } };
+        if (command.input.Key.sk.startsWith('SESSION#')) return { Item: sessionItem() };
+        if (command.input.Key.sk === 'REVOCATION_EPOCH') return { Item: epochItem() };
         if (command.input.Key.sk.startsWith('ROTATION#')) return {};
-        if (command.input.Key.sk.startsWith('TOKEN#')) return { Item: { entityType: 'refresh_digest', status: 'consumed' } };
+        if (command.input.Key.sk.startsWith('TOKEN#')) return { Item: { entityType: 'refresh_digest', ...compactMasRecordAttributes({ tenantId: 'tenant-a', subjectRef: 'subject-a', familyId: 'family-a', tokenDigest: digestA, status: 'consumed' }, ['tenantId', 'subjectRef', 'familyId', 'tokenDigest']) } };
       }
       if (command.constructor.name === 'TransactWriteCommand') {
         transactionCalls += 1;
@@ -131,7 +204,7 @@ test('old idempotency receipt cannot return a successor after the family has rot
       if (command.constructor.name !== 'GetCommand') throw new Error('No write is expected.');
       const key = command.input.Key.sk;
       if (key.startsWith('ROTATION#')) return { Item: {
-        entityType: 'refresh_rotation', idempotencyRef: 'request-old',
+        entityType: 'refresh_rotation', tenantId: 'tenant-a', subjectRef: 'subject-a', familyId: 'family-a', idempotencyRef: 'request-old',
         predecessorDigestRef: digestA, successorDigestRef: digestB,
         expectedVersion: 1, committedVersion: 2,
       } };
@@ -150,8 +223,7 @@ test('old idempotency receipt cannot return a successor after the family has rot
 });
 
 test('ambiguous write returns success only when exact idempotency and successor are reconciled', async () => {
-  let operationReads = 0;
-  let familyReads = 0;
+  let transactionCommitted = false;
   const repository = new DynamoDbRefreshTokenRepository({
     tableName: 'mas-test',
     documentClient: { send: async command => {
@@ -159,25 +231,36 @@ test('ambiguous write returns success only when exact idempotency and successor 
         const key = command.input.Key.sk;
         if (key.startsWith('FAMILY#')) {
           const stored = familyRecord();
-          if (familyReads++ > 0) { stored.version = 2; stored.generation = 1; }
-          return { Item: { entityType: 'refresh_family', ...stored } };
+          if (transactionCommitted) { stored.version = 2; stored.generation = 1; }
+          return { Item: { entityType: 'refresh_family', ...compactMasRecordAttributes(stored, ['tenantId', 'subjectRef', 'familyId']) } };
         }
-        if (key.startsWith('SESSION#')) return { Item: { entityType: 'session', status: 'active', subjectEpoch: 4, expiresAt: later } };
-        if (key === 'REVOCATION_EPOCH') return { Item: { entityType: 'subject_revocation_epoch', epoch: 4 } };
+        if (key.startsWith('SESSION#')) return { Item: sessionItem() };
+        if (key === 'REVOCATION_EPOCH') return { Item: epochItem() };
         if (key.startsWith('ROTATION#')) {
-          if (operationReads++ === 0) return {};
+          if (!transactionCommitted) return {};
           return { Item: {
-            entityType: 'refresh_rotation', idempotencyRef: 'request-rotate-002',
-            predecessorDigestRef: digestA, successorDigestRef: digestB,
-            expectedVersion: 1, committedVersion: 2,
+            entityType: 'refresh_rotation',
+            ...compactMasRecordAttributes({
+              tenantId: 'tenant-a', subjectRef: 'subject-a', familyId: 'family-a', idempotencyRef: 'request-rotate-002',
+              predecessorDigestRef: digestA, successorDigestRef: digestB,
+              expectedVersion: 1, committedVersion: 2,
+            }, ['tenantId', 'subjectRef', 'familyId', 'idempotencyRef', 'predecessorDigestRef', 'successorDigestRef']),
           } };
         }
-        if (key.startsWith('TOKEN#')) return { Item: {
-          entityType: 'refresh_digest', status: 'active', generation: 1,
-          subjectEpoch: 4, sessionId: 'session-a',
-        } };
+        if (key.startsWith('TOKEN#')) {
+          const tokenDigest = key.endsWith(Buffer.from(digestB, 'utf8').toString('base64url')) ? digestB : digestA;
+          return { Item: {
+            entityType: 'refresh_digest',
+            ...compactMasRecordAttributes({
+              tenantId: 'tenant-a', subjectRef: 'subject-a', familyId: 'family-a', tokenDigest,
+              status: 'active', generation: tokenDigest === digestB ? 1 : 0,
+              subjectEpoch: 4, sessionId: 'session-a',
+            }, ['tenantId', 'subjectRef', 'familyId', 'sessionId', 'tokenDigest']),
+          } };
+        }
       }
       if (command.constructor.name === 'TransactWriteCommand') {
+        transactionCommitted = true;
         throw new Error('network timeout after commit');
       }
       return {};
@@ -208,4 +291,33 @@ test('family lookup fails closed when stored tenant, subject or family bindings 
   assert.equal(await repository.findTokenFamily({
     tenantId: 'tenant-a', subjectRef: 'subject-a', familyId: 'family-a',
   }), null);
+});
+
+
+test('refresh-family lookup hydrates compact identity references before parent-session validation', async () => {
+  const record = familyRecord();
+  const storedFamily = compactMasRecordAttributes(record, ['tenantId', 'subjectRef', 'familyId']);
+  const repository = new DynamoDbRefreshTokenRepository({
+    tableName: 'mas-test',
+    documentClient: { send: async command => {
+      const key = command.input.Key.sk;
+      if (key.startsWith('FAMILY#')) {
+        return { Item: { pk: command.input.Key.pk, sk: key, entityType: 'refresh_family', ...storedFamily } };
+      }
+      if (key === 'REVOCATION_EPOCH') {
+        return { Item: epochItem(record.subjectEpoch) };
+      }
+      if (key.startsWith('SESSION#')) {
+        return { Item: sessionItem(record.subjectEpoch) };
+      }
+      throw new Error('Unexpected lookup key: ' + key);
+    } },
+  });
+  const result = await repository.findTokenFamily({
+    tenantId: record.tenantId, subjectRef: record.subjectRef, familyId: record.familyId,
+  });
+  assert.equal(result.tenantId, record.tenantId);
+  assert.equal(result.subjectRef, record.subjectRef);
+  assert.equal(result.familyId, record.familyId);
+  assert.equal(result.sessionId, record.sessionId);
 });

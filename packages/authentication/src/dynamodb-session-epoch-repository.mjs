@@ -1,4 +1,6 @@
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
+import { compactMasRecordAttributes, hydrateMasRecordAttributes } from './dynamodb-record-attributes.mjs';
+import { assertDynamoDbKeyByteLimits } from './dynamodb-key-byte-limits.mjs';
 import {
   DynamoDBDocumentClient, GetCommand, PutCommand, TransactWriteCommand, UpdateCommand,
 } from '@aws-sdk/lib-dynamodb';
@@ -16,10 +18,10 @@ function subjectPartition(tenantId, subjectRef) {
   return 'TENANT#' + encoded(tenantId) + '#SUBJECT#' + encoded(subjectRef);
 }
 function epochKey(tenantId, subjectRef) {
-  return { pk: subjectPartition(tenantId, subjectRef), sk: 'REVOCATION_EPOCH' };
+  return assertDynamoDbKeyByteLimits({ pk: subjectPartition(tenantId, subjectRef), sk: 'REVOCATION_EPOCH' });
 }
 function sessionKey(tenantId, subjectRef, sessionId) {
-  return { pk: subjectPartition(tenantId, subjectRef), sk: 'SESSION#' + encoded(sessionId) };
+  return assertDynamoDbKeyByteLimits({ pk: subjectPartition(tenantId, subjectRef), sk: 'SESSION#' + encoded(sessionId) });
 }
 function strip(item) {
   const { pk: _pk, sk: _sk, entityType: _entityType, ...record } = item;
@@ -48,7 +50,7 @@ export class DynamoDbSessionEpochRepository {
       TableName: this.tableName, Key: epochKey(tenantId, subjectRef), ConsistentRead: true,
     }));
     if (!response.Item || response.Item.entityType !== 'subject_revocation_epoch') return null;
-    const stored = strip(response.Item);
+    const stored = { ...hydrateMasRecordAttributes(strip(response.Item), { tenantId, subjectRef }) };
     delete stored.lastRevocationReason;
     return validateSubjectRevocationEpoch(stored);
   }
@@ -58,7 +60,7 @@ export class DynamoDbSessionEpochRepository {
     try {
       await this.documentClient.send(new PutCommand({
         TableName: this.tableName,
-        Item: { ...epochKey(tenantId, subjectRef), entityType: 'subject_revocation_epoch', ...value },
+        Item: { ...epochKey(tenantId, subjectRef), entityType: 'subject_revocation_epoch', ...compactMasRecordAttributes(value, ['tenantId', 'subjectRef']) },
         ConditionExpression: 'attribute_not_exists(pk) AND attribute_not_exists(sk)',
       }));
       return value;
@@ -94,7 +96,7 @@ export class DynamoDbSessionEpochRepository {
           {
             Put: {
               TableName: this.tableName,
-              Item: { ...key, entityType: 'session', ...session },
+              Item: { ...key, entityType: 'session', ...compactMasRecordAttributes(session, ['tenantId', 'subjectRef']) },
               ConditionExpression: 'attribute_not_exists(pk) AND attribute_not_exists(sk)',
             },
           },
@@ -113,7 +115,7 @@ export class DynamoDbSessionEpochRepository {
       TableName: this.tableName, Key: sessionKey(tenantId, subjectRef, sessionId), ConsistentRead: true,
     }));
     if (!response.Item || response.Item.entityType !== 'session') return null;
-    const storedSession = strip(response.Item);
+    const storedSession = { ...hydrateMasRecordAttributes(strip(response.Item), { tenantId, subjectRef }) };
     delete storedSession.revokedAt;
     delete storedSession.revocationReasonCode;
     const session = validateSessionEpochBinding(storedSession);
@@ -145,7 +147,7 @@ export class DynamoDbSessionEpochRepository {
         },
         ReturnValues: 'ALL_NEW',
       }));
-      const stored = strip(response.Attributes);
+      const stored = { ...hydrateMasRecordAttributes(strip(response.Attributes), { tenantId: input.tenantId, subjectRef: input.subjectRef }) };
       delete stored.revokedAt;
       delete stored.revocationReasonCode;
       return validateSessionEpochBinding(stored);
@@ -181,7 +183,7 @@ export class DynamoDbSessionEpochRepository {
         },
         ReturnValues: 'ALL_NEW',
       }));
-      const stored = strip(response.Attributes);
+      const stored = { ...hydrateMasRecordAttributes(strip(response.Attributes), { tenantId: change.tenantId, subjectRef: change.subjectRef }) };
       delete stored.lastRevocationReason;
       return validateSubjectRevocationEpoch(stored);
     } catch (error) {

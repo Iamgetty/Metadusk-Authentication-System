@@ -40,4 +40,61 @@ The helper masDynamoDbRecordKeyCandidates returns both candidates for a record i
 
 ## Current implementation boundary
 
-This branch contains bounded key encoders, candidate generation for both layouts and unit tests. It does not alter the existing session or refresh repositories, perform dual reads, change write keys, migrate data, or authorize deployment. The current adapter's legacy layout remains authoritative until all gates above are satisfied.
+This branch contains bounded key encoders, candidate generation for both layouts and unit tests. The follow-on compact-attribute adapter branch also changes session/refresh repository attribute projection and hydration, but it still preserves the legacy PK/SK layout: it does not perform dual-layout key reads, change write keys, migrate data, or authorize deployment. The current adapter's legacy key layout remains authoritative until all gates above are satisfied.
+
+## 9. Deployment and zero-cost inventory (2026-12-20)
+
+**Runtime inventory result: no MAS production writer has been identified, and no migration target is established.**
+
+The repository default-branch README currently states that:
+- the DynamoDB enrollment/credential adapter is branch-only and not deployed;
+- the Cloudflare Worker HMAC authority option is branch-only and not deployed;
+- the CloudFormation table template is not production-qualified or deployed;
+- MAS has no deployable authentication HTTP service, login flow, production key custody, session/token issuer, JWKS endpoint or approved production infrastructure.
+
+The default-branch DII integration contract remains a draft proposal. The RFC 9421 transport qualification document on the implementation branch explicitly requires a deployed non-production end-to-end qualification before production enablement. Repository code and CI therefore cannot be treated as evidence of a live MAS writer.
+
+Read-only AWS inspection in account region `eu-north-1` found no MAS-specific Lambda function or identifiable MAS session/refresh DynamoDB table. The available tables are tagged for DII audit-witness and MIS identity-storage purposes; they are not approved MAS persistence targets. AWS Organizations service-control-policy denies prevented equivalent Lambda/DynamoDB inventory in other enabled regions. Consequently, this is a bounded finding, not an account-wide proof that no writer exists.
+
+### Zero-cost operating guardrail
+
+1. Do not create an AWS table, Lambda, EC2 instance, NAT gateway, load balancer, VPC endpoint, log group, secret, key, queue, or other billable resource to advance MAS qualification.
+2. Keep implementation, unit tests, DynamoDB Local integration, static analysis and CI on existing GitHub-hosted workflows and local/ephemeral test infrastructure.
+3. Do not deploy the branch-only Cloudflare Worker or expose a new Worker, route, hostname, tunnel, Durable Object or paid Cloudflare feature for MAS. Reuse existing Cloudflare capabilities only after a documented architecture and zero-incremental-cost check.
+4. Do not use or repurpose the DII audit-witness or MIS identity-storage tables as MAS credential/session storage.
+5. Do not run a real-table inventory, migration, capacity test or load test until an existing approved MAS table is positively identified and access is authorized. Use synthetic data and isolated local infrastructure meanwhile.
+6. No provisioned-capacity increase, on-demand conversion, autoscaling, or additional AWS free-tier assumption is permitted. “Free tier” is not equivalent to guaranteed zero billing.
+7. Any future runtime proposal must include a resource-by-resource cost delta of exactly $0 incremental monthly spend, and must be rejected if that cannot be demonstrated.
+
+**Gate outcome:** The writer-fence and migration sequence is not applicable to a live MAS data store until a real MAS runtime and table are identified. The current safe state is no MAS production deployment and no migration. Continue code-level work only; do not provision infrastructure to manufacture deployment evidence.
+
+## 2026-12-22 read-only AWS inventory update
+
+A read-only inventory was performed in `eu-north-1` for DynamoDB tables, Lambda functions, ECS clusters and EC2 instances.
+
+Observed resources:
+- DynamoDB tables: `metadusk-dii-audit-witness` and `metadusk-dii-audit-witness-v2` (both tagged for DII audit witness), and `mis-identity-records` (tagged Product=MIS, Environment=Development, Project=Metadusk Identity Storage). None is identified as the MAS session/refresh authority. The MIS table is a separate product resource and must not be repurposed for MAS.
+- Lambda functions: `metadusk-dii-audit-witness-v3` and `metadusk-dii-kms-signer`, both DII-related; no MAS-specific function was identified.
+- ECS: no clusters returned in this region.
+- EC2: running TradeMate, DII and MTS instances were returned; the DII and MTS instances are separate workloads. No MAS-specific EC2 instance was identified by the returned names/tags.
+
+Scope and limitations:
+- This is a name/tag-based resource inventory, not proof that no MAS code is hosted inside another shared workload or that no writer exists.
+- AWS Organizations service control policy explicit denies blocked DynamoDB, Lambda, ECS and EC2 inventory calls in other enabled regions. Those regions remain uninspected.
+- No table contents were scanned, no instance was connected to, and no IAM policy or application configuration was changed.
+- The production MAS table, all deployed MAS writers, scheduled jobs, administrative writers and rollback images therefore remain unverified.
+
+**Gate consequence:** do not enable dual-layout production reads or bounded-key writes. First establish the MAS runtime/table authority and obtain an authorized inventory of all writer paths, including shared-host deployments and rollback artifacts. This inventory does not authorize use of DII or MIS storage for MAS.
+
+## 2026-12-22 runtime-surface cross-check
+
+A second read-only inventory in `eu-north-1` checked CloudFormation stacks, ECR repositories, SSM managed instances, EventBridge rules and API Gateway REST APIs.
+
+- CloudFormation returned only the DII audit-witness stack, DII KMS-signer stack and MTS production-artifacts stack. No MAS-named stack was identified.
+- ECR returned only `trademate/api`, `metadusk/dii-production` and `trademate/exchange-feed`. No MAS image repository was identified.
+- SSM returned the TradeMate, DII and MTS EC2 instances. TradeMate reported `ConnectionLost`; DII and MTS reported `Online`. No separate MAS managed instance was identified.
+- EventBridge returned no rules; API Gateway returned no REST APIs in this region.
+
+This does not exclude a MAS process hosted within a shared EC2 workload, a container/image stored outside the inspected ECR repositories, non-EventBridge scheduling, another AWS region/account, or an external runtime. The TradeMate SSM connection was not used to inspect its host. No remote commands, image pulls, table scans, or configuration changes were performed.
+
+**Updated conclusion:** no separately identifiable MAS runtime, image repository, CloudFormation stack, API Gateway API, EventBridge rule or MAS session/refresh table was found in the accessible `eu-north-1` inventory. The repository README independently states MAS has no deployable authentication HTTP service or production session/token issuer. Production writer absence is still not established because shared-host and external-runtime paths and denied regions remain unverified. Continue local/code-only qualification; do not cut over keys or repurpose DII/MIS resources.
