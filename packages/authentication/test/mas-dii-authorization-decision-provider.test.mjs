@@ -10,14 +10,15 @@ import {
 } from '@misskey-dev/node-http-message-signatures';
 import { createMasDiiAuthorizationDecisionProvider } from '../src/mas-dii-rfc9421-transport.mjs';
 
-const requestComponents = ['@method', '@authority', '@path', 'content-type', 'content-digest', 'x-dii-mas-correlation-id'];
+const requestComponents = ['@method', '@authority', '@path', 'content-type', 'content-digest', 'x-mas-dii-correlation-id'];
 const responseComponents = [
-  '@status', 'content-type', 'content-digest', 'x-dii-mas-correlation-id',
+  '@status', 'content-type', 'content-digest',
   ['@method', new Map([['req', true]])],
   ['@authority', new Map([['req', true]])],
   ['@path', new Map([['req', true]])],
+  ['content-type', new Map([['req', true]])],
   ['content-digest', new Map([['req', true]])],
-  ['x-dii-mas-correlation-id', new Map([['req', true]])],
+  ['x-mas-dii-correlation-id', new Map([['req', true]])],
 ];
 const nowMs = Date.now();
 const now = () => nowMs;
@@ -49,6 +50,7 @@ function responseTransport({ mas, dii, decision = 'allow', overrides = {} }) {
       const observed = { method: options.method, url: target.href, headers: { ...options.headers }, body };
       (async () => {
         const parsed = parseRFC9421RequestOrResponse(observed, { requiredComponents: { rfc9421: requestComponents } });
+        assert.equal(parsed.value[0][0], 'mas-dii-v1');
         assert.equal(await verifyRFC9530DigestHeader(observed, body, { algorithms: ['sha-256'], verifyAll: true }), true);
         assert.equal(await verifyRFC9421Signature(parsed.value, {
           algorithms: ['ed25519'], verifyAll: true,
@@ -74,11 +76,11 @@ function responseTransport({ mas, dii, decision = 'allow', overrides = {} }) {
         const headers = {
           'content-type': 'application/json; charset=utf-8',
           'content-digest': digest(bodyBytes),
-          'x-dii-mas-correlation-id': options.headers['x-dii-mas-correlation-id'],
+          
         };
         const response = { req: observed, statusCode: decision === 'allow' ? 200 : 403, headers, body: bodyBytes };
         await signAsRFC9421ToRequestOrResponse(response, {
-          dii: {
+          'mas-dii-v1': {
             key: {
               keyId: 'dii-key',
               algorithm: { name: 'Ed25519' },
