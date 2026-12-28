@@ -19,7 +19,7 @@ const responseComponents = [
   ['content-digest', new Map([['req', true]])],
   ['x-dii-mas-correlation-id', new Map([['req', true]])],
 ];
-const nowMs = Date.parse('2026-12-28T22:30:00.000Z');
+const nowMs = Date.now();
 const now = () => nowMs;
 const input = {
   contractVersion: '0.1',
