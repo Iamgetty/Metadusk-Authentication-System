@@ -98,3 +98,19 @@ A second read-only inventory in `eu-north-1` checked CloudFormation stacks, ECR 
 This does not exclude a MAS process hosted within a shared EC2 workload, a container/image stored outside the inspected ECR repositories, non-EventBridge scheduling, another AWS region/account, or an external runtime. The TradeMate SSM connection was not used to inspect its host. No remote commands, image pulls, table scans, or configuration changes were performed.
 
 **Updated conclusion:** no separately identifiable MAS runtime, image repository, CloudFormation stack, API Gateway API, EventBridge rule or MAS session/refresh table was found in the accessible `eu-north-1` inventory. The repository README independently states MAS has no deployable authentication HTTP service or production session/token issuer. Production writer absence is still not established because shared-host and external-runtime paths and denied regions remain unverified. Continue local/code-only qualification; do not cut over keys or repurpose DII/MIS resources.
+
+
+## Compact-attribute mixed-version compatibility gate
+
+The compact-attribute adapter preserves the legacy PK/SK values but changes the non-key identity attributes written to session, refresh-family, refresh-digest and rotation-receipt items. New writes replace selected full identity fields (for example `tenantId`, `subjectRef`, `familyId` and `sessionId`) with deterministic reference attributes. The current adapter hydrates both legacy full-field records and compact records from trusted operation context; that read compatibility does **not** make compact writes backward-compatible with older readers.
+
+Before enabling any compact writer against a shared table, all readers that may encounter these record types—including other application versions, scheduled jobs, admin tools, recovery tooling and rollback images—must be proven to understand the compact representation. A reader that directly expects the full identity attributes can reject, mis-handle or fail to authorize a compact record. Conversely, a compact-aware writer must reject mixed records where full and compact representations disagree; it must not silently choose one representation.
+
+Required evidence before compact writes are enabled:
+1. Inventory every reader and writer for each affected entity type, including shared-host and external runtimes and rollback artifacts.
+2. Demonstrate compatibility tests for old and new reader/writer combinations using synthetic legacy, compact, mixed-consistent and mixed-conflicting records.
+3. Establish a deployment fence that prevents any incompatible reader or writer from returning during the compact-write window.
+4. Verify that all recovery, support and administrative tools can read compact records without relying on omitted full identity fields.
+5. Keep the existing no-cutover rule until the compatibility evidence, writer inventory, capacity qualification and explicit owner approval are complete.
+
+**Gate outcome:** compact-attribute source compatibility within this branch is not proof of mixed-version runtime compatibility. Do not enable compact writes or merge this persistence chain into the production line on the basis of current unit/DynamoDB Local tests alone.
