@@ -320,14 +320,29 @@ export class DynamoDbRefreshTokenRepository {
     for (const field of ['tenantId', 'subjectRef', 'familyId', 'revokedAt', 'reasonCode']) id(input?.[field], field);
     if (!Number.isSafeInteger(input.expectedVersion) || input.expectedVersion < 1) throw new TypeError('expectedVersion must be positive.');
     utc(input.revokedAt, 'revokedAt');
+    const identityRefs = compactMasRecordAttributes({
+      tenantId: input.tenantId, subjectRef: input.subjectRef, familyId: input.familyId,
+    }, ['tenantId', 'subjectRef', 'familyId']);
     try {
       const response = await this.documentClient.send(new UpdateCommand({
         TableName: this.tableName,
         Key: familyKey(input.tenantId, input.subjectRef, input.familyId),
         UpdateExpression: 'SET #status = :revoked, #version = #version + :one, #revokedAt = :revokedAt, #reasonCode = :reasonCode',
-        ConditionExpression: '#entityType = :family AND #status = :active AND #version = :expectedVersion',
-        ExpressionAttributeNames: { '#entityType': 'entityType', '#status': 'status', '#version': 'version', '#revokedAt': 'revokedAt', '#reasonCode': 'revocationReasonCode' },
-        ExpressionAttributeValues: { ':family': 'refresh_family', ':active': 'active', ':revoked': 'revoked', ':one': 1, ':expectedVersion': input.expectedVersion, ':revokedAt': input.revokedAt, ':reasonCode': input.reasonCode },
+        ConditionExpression: '#entityType = :family AND #status = :active AND #version = :expectedVersion AND ((#tenantId = :tenantId AND #subjectRef = :subjectRef AND #familyId = :familyId) OR (#tenantRef = :tenantRef AND #subjectHash = :subjectHash AND #familyRef = :familyRef))',
+        ExpressionAttributeNames: {
+          '#entityType': 'entityType', '#status': 'status', '#version': 'version',
+          '#revokedAt': 'revokedAt', '#reasonCode': 'revocationReasonCode',
+          '#tenantId': 'tenantId', '#subjectRef': 'subjectRef', '#familyId': 'familyId',
+          '#tenantRef': 'tenantRef', '#subjectHash': 'subjectHash', '#familyRef': 'familyRef',
+        },
+        ExpressionAttributeValues: {
+          ':family': 'refresh_family', ':active': 'active', ':revoked': 'revoked',
+          ':one': 1, ':expectedVersion': input.expectedVersion, ':revokedAt': input.revokedAt,
+          ':reasonCode': input.reasonCode, ':tenantId': input.tenantId,
+          ':subjectRef': input.subjectRef, ':familyId': input.familyId,
+          ':tenantRef': identityRefs.tenantRef, ':subjectHash': identityRefs.subjectHash,
+          ':familyRef': identityRefs.familyRef,
+        },
         ReturnValues: 'ALL_NEW',
       }));
       const result = { ...hydrateMasRecordAttributes(clean(response.Attributes), { tenantId: input.tenantId, subjectRef: input.subjectRef, familyId: input.familyId }) };
