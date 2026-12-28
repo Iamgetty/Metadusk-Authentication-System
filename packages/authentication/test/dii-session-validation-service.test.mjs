@@ -65,7 +65,7 @@ function fixture(overrides = {}) {
 
 test('authenticates only a verified active MAS session and active DII person identity', async () => {
   const { service } = fixture();
-  const result = await service.authenticate('a.valid.compact.token.value');
+  const result = await service.authenticate('header.payload.signature');
   assert.equal(result.identity.id, identity.id);
   assert.equal(result.authTime, claims.iat);
   assert.equal(result.sessionId, session.sessionId);
@@ -75,7 +75,7 @@ test('authenticates only a verified active MAS session and active DII person ide
 test('rejects an expired or revoked durable MAS session', async () => {
   const { service, sessionRepository } = fixture();
   sessionRepository.findSession = async () => ({ ...session, status: 'revoked' });
-  assert.equal(await service.authenticate('a.valid.compact.token.value'), null);
+  assert.equal(await service.authenticate('header.payload.signature'), null);
 });
 
 test('rejects tenant, subject, client and session mismatches', async () => {
@@ -85,14 +85,14 @@ test('rejects tenant, subject, client and session mismatches', async () => {
       ...session,
       [field]: session[field] + '-other',
     });
-    assert.equal(await service.authenticate('a.valid.compact.token.value'), null, field);
+    assert.equal(await service.authenticate('header.payload.signature'), null, field);
   }
 });
 
 test('rejects invalid token verification and non-person subject references', async () => {
   const invalid = fixture();
   invalid.accessTokenVerifier.verifyAccessToken = async () => { throw new Error('bad signature'); };
-  assert.equal(await invalid.service.authenticate('a.valid.compact.token.value'), null);
+  assert.equal(await invalid.service.authenticate('header.payload.signature'), null);
 
   const servicePrincipal = fixture();
   servicePrincipal.stateAuthorityRuntime.subjectReferenceRegistry.resolve = async () => ({
@@ -101,7 +101,7 @@ test('rejects invalid token verification and non-person subject references', asy
     subjectRef: claims.sub,
     serviceIdentityId: claims.sub,
   });
-  assert.equal(await servicePrincipal.service.authenticate('a.valid.compact.token.value'), null);
+  assert.equal(await servicePrincipal.service.authenticate('header.payload.signature'), null);
 });
 
 test('health check requires MAS session, verifier and DII State Authority readiness', async () => {
