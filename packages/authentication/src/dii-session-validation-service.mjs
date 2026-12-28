@@ -55,7 +55,7 @@ export function createDiiMasAuthenticationService({
   async function authenticate(bearerToken) {
     if (typeof bearerToken !== 'string' || bearerToken.length < 16 ||
         bearerToken.length > 16384 || bearerToken.trim() !== bearerToken ||
-        /\\s/.test(bearerToken)) return null;
+        bearerToken.split('.').length !== 3) return null;
 
     const now = clock();
     if (!(now instanceof Date) || !Number.isFinite(now.getTime())) {
