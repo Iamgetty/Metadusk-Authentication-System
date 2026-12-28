@@ -12,7 +12,7 @@ import { createMasDiiAuthorizationDecisionProvider } from '../src/mas-dii-rfc942
 
 const requestComponents = ['@method', '@authority', '@path', 'content-type', 'content-digest', 'x-mas-dii-correlation-id'];
 const responseComponents = [
-  '@status', 'content-type', 'content-digest', 'x-mas-dii-correlation-id',
+  '@status', 'content-type', 'content-digest',
   ['@method', new Map([['req', true]])],
   ['@authority', new Map([['req', true]])],
   ['@path', new Map([['req', true]])],
