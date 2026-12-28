@@ -344,5 +344,7 @@ test('family revocation condition-checks the tenant, subject and family identity
   assert.match(captured.input.ConditionExpression, /#tenantRef = :tenantRef/);
   assert.match(captured.input.ConditionExpression, /#subjectHash = :subjectHash/);
   assert.match(captured.input.ConditionExpression, /#familyRef = :familyRef/);
+  assert.match(captured.input.ConditionExpression, /attribute_not_exists\(#tenantRef\)/);
+  assert.match(captured.input.ConditionExpression, /attribute_not_exists\(#tenantId\)/);
   assert.equal(captured.input.ExpressionAttributeValues[':tenantRef'], compactMasRecordAttributes({ tenantId: 'tenant-a' }, ['tenantId']).tenantRef);
 });
