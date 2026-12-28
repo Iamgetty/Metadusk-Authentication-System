@@ -97,5 +97,6 @@ test('fails closed for denied, stale, mismatched or over-granted DII decisions',
 test('rejects caller-supplied context expansion and malformed scope sets', async () => {
   const f = fixture();
   await assert.rejects(f.service.issueAccessToken({ ...f.request, subjectRef: 'attacker-subject' }), /unsupported fields/);
-  await assert.rejects(f.service.issueAccessToken({ ...f.request, requestedScopes: ['profile:read', 'profile:read'] }), /unique list/);\n  await assert.rejects(f.service.issueAccessToken({ ...f.request, requestedScopes: ['profile read'] }), /unique list/);
+  await assert.rejects(f.service.issueAccessToken({ ...f.request, requestedScopes: ['profile:read', 'profile:read'] }), /unique list/);
+  await assert.rejects(f.service.issueAccessToken({ ...f.request, requestedScopes: ['profile read'] }), /unique list/);
 });
