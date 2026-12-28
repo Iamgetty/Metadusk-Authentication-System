@@ -1,10 +1,3 @@
-function requiredText(value, field, max = 512) {
-  if (typeof value !== 'string' || value.length < 1 || value.length > max ||
-      value.trim() !== value) {
-    throw new TypeError(field + ' must be a bounded, non-empty canonical string.');
-  }
-}
-
 function validInstant(value, field) {
   if (typeof value !== 'string' || !Number.isFinite(Date.parse(value)) ||
       new Date(value).toISOString() !== value) {
@@ -76,7 +69,8 @@ export function createDiiMasAuthenticationService({
       return null;
     }
     const claims = verified?.claims;
-    if (!verified || verified.verified !== true || !claims ||
+    if (!verified?.header || verified.header.alg !== 'EdDSA' ||
+        verified.header.typ !== 'at+jwt' || !claims ||
         typeof claims !== 'object' || Array.isArray(claims)) return null;
 
     for (const field of ['iss', 'sub', 'jti', 'client_id', 'tenant_id', 'sid']) {
