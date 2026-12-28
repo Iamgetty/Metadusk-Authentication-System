@@ -133,6 +133,9 @@ export class MasAccessTokenIssuanceService {
     }
     text(session.subjectRef, 'session.subjectRef');
     text(session.clientId, 'session.clientId');
+    if (!Number.isSafeInteger(session.version) || session.version < 1) {
+      throw new TypeError('A versioned durable MAS session is required.');
+    }
     canonicalTimestamp(session.expiresAt, 'session.expiresAt');
     if (Date.parse(session.expiresAt) <= nowMs) throw new Error('MAS session has expired.');
 
@@ -149,6 +152,23 @@ export class MasAccessTokenIssuanceService {
     const decision = validateDecision(rawDecision, request, nowMs, this.policy);
     if (decision.subjectRef !== session.subjectRef) {
       throw new Error('DII authorization subject does not match the durable MAS session.');
+    }
+
+    // Re-read after the network authorization round-trip so revocation or
+    // mutation observed during that call cannot result in a newly signed token.
+    const currentSession = await this.sessionRepository.findSession({
+      tenantId: input.tenantId,
+      sessionId: input.sessionId,
+    });
+    if (!currentSession || currentSession.status !== 'active' ||
+        currentSession.tenantId !== session.tenantId ||
+        currentSession.sessionId !== session.sessionId ||
+        currentSession.subjectRef !== session.subjectRef ||
+        currentSession.clientId !== session.clientId ||
+        currentSession.version !== session.version ||
+        currentSession.expiresAt !== session.expiresAt ||
+        Date.parse(currentSession.expiresAt) <= nowMs) {
+      throw new Error('MAS session changed or was revoked during authorization.');
     }
 
     const exp = Math.min(
