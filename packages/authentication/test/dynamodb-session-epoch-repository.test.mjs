@@ -68,8 +68,8 @@ test('subject revocation compare-and-sets and increments the epoch', async () =>
   assert.match(captured.input.ConditionExpression, /#subjectRef = :subjectRef/);
   assert.match(captured.input.ConditionExpression, /#tenantRef = :tenantRef/);
   assert.match(captured.input.ConditionExpression, /#subjectHash = :subjectHash/);
-  assert.match(captured.input.ConditionExpression, /attribute_not_exists\\(#tenantRef\\)/);
-  assert.match(captured.input.ConditionExpression, /attribute_not_exists\\(#tenantId\\)/);
+  assert.match(captured.input.ConditionExpression, /attribute_not_exists\(#tenantRef\)/);
+  assert.match(captured.input.ConditionExpression, /attribute_not_exists\(#tenantId\)/);
   assert.equal(captured.input.ExpressionAttributeValues[':nextEpoch'], 8);
 });
 
@@ -114,8 +114,8 @@ test('single-session revocation is a conditional versioned transition', async ()
   assert.match(captured.input.ConditionExpression, /#subjectRef = :subjectRef/);
   assert.match(captured.input.ConditionExpression, /#tenantRef = :tenantRef/);
   assert.match(captured.input.ConditionExpression, /#subjectHash = :subjectHash/);
-  assert.match(captured.input.ConditionExpression, /attribute_not_exists\\(#tenantRef\\)/);
-  assert.match(captured.input.ConditionExpression, /attribute_not_exists\\(#tenantId\\)/);
+  assert.match(captured.input.ConditionExpression, /attribute_not_exists\(#tenantRef\)/);
+  assert.match(captured.input.ConditionExpression, /attribute_not_exists\(#tenantId\)/);
   assert.equal(captured.input.ExpressionAttributeValues[':tenantId'], 'tenant-a');
   assert.equal(captured.input.ExpressionAttributeValues[':subjectRef'], 'subject-a');
 });
