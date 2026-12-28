@@ -145,7 +145,7 @@ test('rejects mismatched identity context and unrequested scopes', async () => {
 });
 
 test('rejects deny responses that grant scopes and HTTP status mismatches', async () => {
-  await assert.rejects(provider({ decision: 'deny', overrides: { grantedScopes: ['profile:read'] } }).evaluateAuthorization(input), /scopes are invalid/);
+  await assert.rejects(provider({ decision: 'deny', overrides: { grantedScopes: ['profile:read'] } }).evaluateAuthorization(input), /deny decision cannot grant scopes/);
 });
 
 test('rejects unknown input fields, malformed scopes and an unapproved endpoint', async () => {
