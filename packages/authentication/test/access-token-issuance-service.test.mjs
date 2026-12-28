@@ -27,7 +27,7 @@ function fixture(overrides = {}) {
   const service = createMasAccessTokenIssuanceService({
     sessionRepository: { async findSession() {
       sessionReads += 1;
-      return { ...session, ...(sessionReads > 1 ? overrides.sessionAfterAuthorization : overrides.session) };
+      return { ...session, ...overrides.session, ...(sessionReads > 1 ? overrides.sessionAfterAuthorization : {}) };
     } },
     authorizationDecisionProvider: {
       async evaluateAuthorization(value) {
