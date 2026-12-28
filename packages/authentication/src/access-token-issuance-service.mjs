@@ -25,7 +25,7 @@ function exactKeys(value, allowed, field) {
 }
 function scopes(value, field) {
   if (!Array.isArray(value) || value.length > 256 ||
-      value.some((item) => typeof item !== 'string' || !item || item.length > 256 || item.trim() !== item) ||
+      value.some((item) => typeof item !== 'string' || !item || item.length > 256 || item.trim() !== item || !/^[\\x21\\x23-\\x5B\\x5D-\\x7E]+$/.test(item)) ||
       new Set(value).size !== value.length) {
     throw new TypeError(field + ' must be a unique list of valid scopes.');
   }
