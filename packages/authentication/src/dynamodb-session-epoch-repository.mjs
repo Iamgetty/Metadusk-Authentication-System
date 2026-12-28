@@ -130,20 +130,27 @@ export class DynamoDbSessionEpochRepository {
     if (!Number.isSafeInteger(input.expectedVersion) || input.expectedVersion < 1) throw new TypeError('expectedVersion is invalid.');
     if (typeof input.revokedAt !== 'string' || !Number.isFinite(Date.parse(input.revokedAt)) ||
         new Date(input.revokedAt).toISOString() !== input.revokedAt) throw new TypeError('revokedAt is invalid.');
+    const identityRefs = compactMasRecordAttributes({
+      tenantId: input.tenantId, subjectRef: input.subjectRef,
+    }, ['tenantId', 'subjectRef']);
     try {
       const response = await this.documentClient.send(new UpdateCommand({
         TableName: this.tableName,
         Key: sessionKey(input.tenantId, input.subjectRef, input.sessionId),
         UpdateExpression: 'SET #status = :revoked, #version = #version + :one, #revokedAt = :revokedAt, #reasonCode = :reasonCode',
-        ConditionExpression: '#entityType = :session AND #status = :active AND #version = :expectedVersion',
+        ConditionExpression: '#entityType = :session AND #status = :active AND #version = :expectedVersion AND ((#tenantId = :tenantId AND #subjectRef = :subjectRef AND attribute_not_exists(#tenantRef) AND attribute_not_exists(#subjectHash)) OR (attribute_not_exists(#tenantId) AND attribute_not_exists(#subjectRef) AND #tenantRef = :tenantRef AND #subjectHash = :subjectHash))',
         ExpressionAttributeNames: {
           '#entityType': 'entityType', '#status': 'status', '#version': 'version',
           '#revokedAt': 'revokedAt', '#reasonCode': 'revocationReasonCode',
+          '#tenantId': 'tenantId', '#subjectRef': 'subjectRef',
+          '#tenantRef': 'tenantRef', '#subjectHash': 'subjectHash',
         },
         ExpressionAttributeValues: {
           ':session': 'session', ':active': 'active', ':revoked': 'revoked',
           ':one': 1, ':expectedVersion': input.expectedVersion,
           ':revokedAt': input.revokedAt, ':reasonCode': input.reasonCode,
+          ':tenantId': input.tenantId, ':subjectRef': input.subjectRef,
+          ':tenantRef': identityRefs.tenantRef, ':subjectHash': identityRefs.subjectHash,
         },
         ReturnValues: 'ALL_NEW',
       }));
@@ -164,15 +171,20 @@ export class DynamoDbSessionEpochRepository {
       tenantId: change.tenantId, subjectRef: change.subjectRef, updatedAt: change.revokedAt,
     });
     if (currentEpoch.epoch !== change.expectedEpoch) throw new Error('MAS subject epoch version conflict.');
+    const identityRefs = compactMasRecordAttributes({
+      tenantId: change.tenantId, subjectRef: change.subjectRef,
+    }, ['tenantId', 'subjectRef']);
     try {
       const response = await this.documentClient.send(new UpdateCommand({
         TableName: this.tableName,
         Key: epochKey(change.tenantId, change.subjectRef),
         UpdateExpression: 'SET #epoch = :nextEpoch, #updatedAt = :revokedAt, #lastReason = :reasonCode',
-        ConditionExpression: '#entityType = :epochType AND #epoch = :expectedEpoch',
+        ConditionExpression: '#entityType = :epochType AND #epoch = :expectedEpoch AND ((#tenantId = :tenantId AND #subjectRef = :subjectRef AND attribute_not_exists(#tenantRef) AND attribute_not_exists(#subjectHash)) OR (attribute_not_exists(#tenantId) AND attribute_not_exists(#subjectRef) AND #tenantRef = :tenantRef AND #subjectHash = :subjectHash))',
         ExpressionAttributeNames: {
           '#entityType': 'entityType', '#epoch': 'epoch',
           '#updatedAt': 'updatedAt', '#lastReason': 'lastRevocationReason',
+          '#tenantId': 'tenantId', '#subjectRef': 'subjectRef',
+          '#tenantRef': 'tenantRef', '#subjectHash': 'subjectHash',
         },
         ExpressionAttributeValues: {
           ':epochType': 'subject_revocation_epoch',
@@ -180,6 +192,8 @@ export class DynamoDbSessionEpochRepository {
           ':nextEpoch': change.nextEpoch,
           ':revokedAt': change.revokedAt,
           ':reasonCode': change.reasonCode,
+          ':tenantId': change.tenantId, ':subjectRef': change.subjectRef,
+          ':tenantRef': identityRefs.tenantRef, ':subjectHash': identityRefs.subjectHash,
         },
         ReturnValues: 'ALL_NEW',
       }));
