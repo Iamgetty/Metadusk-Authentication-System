@@ -90,9 +90,10 @@ async function verifySignedMessage(message, rawBody, {
   assert(await verifyRFC9530DigestHeader(message, rawBody, {
     algorithms: ['sha-256'], verifyAll: true, failOnNoDigest: true,
   }) === true, 'Exact message body digest verification failed.');
-  const correlationId = requireRequestBinding
-    ? headerValue(message.req, 'x-mas-dii-correlation-id')
-    : headerValue(message.headers, 'x-mas-dii-correlation-id');
+  const requestHeaders = requireRequestBinding
+    ? (typeof message.req?.getHeaders === 'function' ? message.req.getHeaders() : message.req?.headers)
+    : message.headers;
+  const correlationId = headerValue(requestHeaders, 'x-mas-dii-correlation-id');
   assert(/^[A-Za-z0-9_-]{24,128}$/.test(correlationId), 'Correlation identifier is invalid.');
   const parseErrors = [];
   let parsed;
