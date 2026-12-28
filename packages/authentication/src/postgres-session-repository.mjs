@@ -35,6 +35,15 @@ export class PostgresSessionRepository {
     this.clock = clock;
   }
 
+  async healthCheck() {
+    try {
+      const result = await this.pool.query('SELECT 1 AS ready');
+      return result.rowCount === 1 && result.rows?.[0]?.ready === 1;
+    } catch {
+      return false;
+    }
+  }
+
   async createSession(input) {
     const record = validateSessionRecord(input);
     const client = await this.pool.connect();
