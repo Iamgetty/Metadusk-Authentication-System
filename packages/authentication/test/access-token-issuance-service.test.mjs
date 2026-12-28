@@ -23,8 +23,12 @@ function fixture(overrides = {}) {
     policyVersion: 'policy-v7', evaluatedAt: '2026-12-28T22:29:55.000Z',
     expiresAt: '2026-12-28T22:30:30.000Z',
   };
+  let sessionReads = 0;
   const service = createMasAccessTokenIssuanceService({
-    sessionRepository: { async findSession() { return { ...session, ...overrides.session }; } },
+    sessionRepository: { async findSession() {
+      sessionReads += 1;
+      return { ...session, ...(sessionReads > 1 ? overrides.sessionAfterAuthorization : overrides.session) };
+    } },
     authorizationDecisionProvider: {
       async evaluateAuthorization(value) {
         assert.equal(value.subjectRef, session.subjectRef);
@@ -92,6 +96,11 @@ test('fails closed for denied, stale, mismatched or over-granted DII decisions',
     const f = fixture({ decision });
     await assert.rejects(f.service.issueAccessToken(f.request), error);
   }
+});
+
+test('rechecks durable session version after the DII network decision', async () => {
+  const f = fixture({ sessionAfterAuthorization: { version: 2, status: 'revoked' } });
+  await assert.rejects(f.service.issueAccessToken(f.request), /changed or was revoked/);
 });
 
 test('rejects caller-supplied context expansion and malformed scope sets', async () => {
