@@ -1,5 +1,6 @@
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import { compactMasRecordAttributes, hydrateMasRecordAttributes } from './dynamodb-record-attributes.mjs';
+import { assertDynamoDbKeyByteLimits } from './dynamodb-key-byte-limits.mjs';
 import {
   DynamoDBDocumentClient, GetCommand, PutCommand, TransactWriteCommand, UpdateCommand,
 } from '@aws-sdk/lib-dynamodb';
@@ -17,10 +18,10 @@ function subjectPartition(tenantId, subjectRef) {
   return 'TENANT#' + encoded(tenantId) + '#SUBJECT#' + encoded(subjectRef);
 }
 function epochKey(tenantId, subjectRef) {
-  return { pk: subjectPartition(tenantId, subjectRef), sk: 'REVOCATION_EPOCH' };
+  return assertDynamoDbKeyByteLimits({ pk: subjectPartition(tenantId, subjectRef), sk: 'REVOCATION_EPOCH' });
 }
 function sessionKey(tenantId, subjectRef, sessionId) {
-  return { pk: subjectPartition(tenantId, subjectRef), sk: 'SESSION#' + encoded(sessionId) };
+  return assertDynamoDbKeyByteLimits({ pk: subjectPartition(tenantId, subjectRef), sk: 'SESSION#' + encoded(sessionId) });
 }
 function strip(item) {
   const { pk: _pk, sk: _sk, entityType: _entityType, ...record } = item;

@@ -1,5 +1,6 @@
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import { compactMasRecordAttributes, hydrateMasRecordAttributes } from './dynamodb-record-attributes.mjs';
+import { assertDynamoDbKeyByteLimits } from './dynamodb-key-byte-limits.mjs';
 import {
   DynamoDBDocumentClient, GetCommand, PutCommand, TransactWriteCommand, UpdateCommand,
 } from '@aws-sdk/lib-dynamodb';
@@ -20,19 +21,19 @@ function partition(tenantId, subjectRef) {
   return 'TENANT#' + encoded(tenantId) + '#SUBJECT#' + encoded(subjectRef);
 }
 function epochKey(tenantId, subjectRef) {
-  return { pk: partition(tenantId, subjectRef), sk: 'REVOCATION_EPOCH' };
+  return assertDynamoDbKeyByteLimits({ pk: partition(tenantId, subjectRef), sk: 'REVOCATION_EPOCH' });
 }
 function sessionKey(tenantId, subjectRef, sessionId) {
-  return { pk: partition(tenantId, subjectRef), sk: 'SESSION#' + encoded(sessionId) };
+  return assertDynamoDbKeyByteLimits({ pk: partition(tenantId, subjectRef), sk: 'SESSION#' + encoded(sessionId) });
 }
 function familyKey(tenantId, subjectRef, familyId) {
-  return { pk: partition(tenantId, subjectRef), sk: 'FAMILY#' + encoded(familyId) };
+  return assertDynamoDbKeyByteLimits({ pk: partition(tenantId, subjectRef), sk: 'FAMILY#' + encoded(familyId) });
 }
 function digestKey(tenantId, subjectRef, familyId, digest) {
-  return { pk: partition(tenantId, subjectRef), sk: 'TOKEN#' + encoded(familyId) + '#' + encoded(digest) };
+  return assertDynamoDbKeyByteLimits({ pk: partition(tenantId, subjectRef), sk: 'TOKEN#' + encoded(familyId) + '#' + encoded(digest) });
 }
 function operationKey(tenantId, subjectRef, familyId, idempotencyRef) {
-  return { pk: partition(tenantId, subjectRef), sk: 'ROTATION#' + encoded(familyId) + '#' + encoded(idempotencyRef) };
+  return assertDynamoDbKeyByteLimits({ pk: partition(tenantId, subjectRef), sk: 'ROTATION#' + encoded(familyId) + '#' + encoded(idempotencyRef) });
 }
 function clean(item) {
   const { pk: _pk, sk: _sk, entityType: _type, ...value } = item;
