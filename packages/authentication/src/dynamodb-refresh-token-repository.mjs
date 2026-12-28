@@ -328,7 +328,7 @@ export class DynamoDbRefreshTokenRepository {
         TableName: this.tableName,
         Key: familyKey(input.tenantId, input.subjectRef, input.familyId),
         UpdateExpression: 'SET #status = :revoked, #version = #version + :one, #revokedAt = :revokedAt, #reasonCode = :reasonCode',
-        ConditionExpression: '#entityType = :family AND #status = :active AND #version = :expectedVersion AND ((#tenantId = :tenantId AND #subjectRef = :subjectRef AND #familyId = :familyId) OR (#tenantRef = :tenantRef AND #subjectHash = :subjectHash AND #familyRef = :familyRef))',
+        ConditionExpression: '#entityType = :family AND #status = :active AND #version = :expectedVersion AND ((#tenantId = :tenantId AND #subjectRef = :subjectRef AND #familyId = :familyId AND attribute_not_exists(#tenantRef) AND attribute_not_exists(#subjectHash) AND attribute_not_exists(#familyRef)) OR (attribute_not_exists(#tenantId) AND attribute_not_exists(#subjectRef) AND attribute_not_exists(#familyId) AND #tenantRef = :tenantRef AND #subjectHash = :subjectHash AND #familyRef = :familyRef))',
         ExpressionAttributeNames: {
           '#entityType': 'entityType', '#status': 'status', '#version': 'version',
           '#revokedAt': 'revokedAt', '#reasonCode': 'revocationReasonCode',
