@@ -27,7 +27,8 @@
     "./postgres-dii-response-replay-ledger": "./src/postgres-dii-response-replay-ledger.mjs",
     "./postgres-dii-lifecycle-repository": "./src/postgres-dii-lifecycle-repository.mjs",
     "./postgres-session-repository": "./src/postgres-session-repository.mjs",
-    "./postgres-refresh-token-repository": "./src/postgres-refresh-token-repository.mjs"
+    "./postgres-refresh-token-repository": "./src/postgres-refresh-token-repository.mjs",
+    "./access-token-jwt-profile": "./src/access-token-jwt-profile.mjs"
   },
   "scripts": {
     "test": "node --test"
