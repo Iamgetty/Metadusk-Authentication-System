@@ -62,11 +62,12 @@ import { createMasDiiSignedTransport } from '../src/mas-dii-rfc9421-transport.mj
 
 function createReplayLedger(){const consumed=new Set();return {async consume({scope,keyId,nonce}){const value=[scope,keyId,nonce].join('|');if(consumed.has(value))return false;consumed.add(value);return true;}}}
 
-const requestComponents=['@method','@authority','@path','content-type','content-digest','x-dii-mas-correlation-id'];
-const responseComponents=['@status','content-type','content-digest','x-dii-mas-correlation-id',
+const requestComponents=['@method','@authority','@path','content-type','content-digest','x-mas-dii-correlation-id'];
+const responseComponents=['@status','content-type','content-digest',
  ['@method',new Map([['req',true]])],['@authority',new Map([['req',true]])],
- ['@path',new Map([['req',true]])],['content-digest',new Map([['req',true]])],
- ['x-dii-mas-correlation-id',new Map([['req',true]])]];
+ ['@path',new Map([['req',true]])],['content-type',new Map([['req',true]])],
+ ['content-digest',new Map([['req',true]])],
+ ['x-mas-dii-correlation-id',new Map([['req',true]])]];
 function digest(body){return 'sha-256=:'+createHash('sha256').update(body).digest('base64')+':'}
 function flat(headers){return Object.entries(headers).flatMap(([key,value])=>[key,value])}
 
@@ -95,7 +96,7 @@ test('MAS signs the exact request and verifies the DII response bound to that re
     assert.equal(await verifyRFC9421Signature(parsed.value,{algorithms:['ed25519'],verifyAll:true,
      verifier:async({signingString,signature})=>cryptoVerify(null,Buffer.from(signingString,'utf8'),mas.publicKey,signature)}),true);
     const responseHeaders={'content-type':'application/json; charset=utf-8','content-digest':digest(responseBody),
-     'x-dii-mas-correlation-id':options.headers['x-dii-mas-correlation-id']};
+     'x-mas-dii-correlation-id':options.headers['x-mas-dii-correlation-id']};
     const response={req:observedRequest,statusCode:201,headers:responseHeaders,body:responseBody};
     await signAsRFC9421ToRequestOrResponse(response,{dii:{
      key:{keyId:'dii-key',algorithm:{name:'Ed25519'},signatureAlgorithm:'ed25519',
@@ -147,7 +148,7 @@ function subjectResolutionRequestImpl({ mas, dii, status, subjectRef }) {
     const responseBody=Buffer.from(JSON.stringify({resolution}));
     const responseHeaders={'content-type':'application/json; charset=utf-8',
      'content-digest':digest(responseBody),
-     'x-dii-mas-correlation-id':options.headers['x-dii-mas-correlation-id']};
+     'x-mas-dii-correlation-id':options.headers['x-mas-dii-correlation-id']};
     const response={req:observedRequest,statusCode:status==='active'?200:status==='disabled'?403:status==='not_found'?404:409,
      headers:responseHeaders,body:responseBody};
     await signAsRFC9421ToRequestOrResponse(response,{dii:{
