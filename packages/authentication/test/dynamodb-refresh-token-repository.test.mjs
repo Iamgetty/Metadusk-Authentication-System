@@ -321,3 +321,28 @@ test('refresh-family lookup hydrates compact identity references before parent-s
   assert.equal(result.familyId, record.familyId);
   assert.equal(result.sessionId, record.sessionId);
 });
+
+
+test('family revocation condition-checks the tenant, subject and family identity binding', async () => {
+  let captured;
+  const repository = new DynamoDbRefreshTokenRepository({
+    tableName: 'mas-test',
+    documentClient: { send: async command => {
+      captured = command;
+      return { Attributes: {
+        entityType: 'refresh_family',
+        ...compactMasRecordAttributes({ ...familyRecord(), status: 'revoked', version: 2 }, ['tenantId', 'subjectRef', 'familyId']),
+        revokedAt: later, revocationReasonCode: 'user_request',
+      } };
+    } },
+  });
+  await repository.revokeTokenFamily({
+    tenantId: 'tenant-a', subjectRef: 'subject-a', familyId: 'family-a',
+    expectedVersion: 1, revokedAt: later, reasonCode: 'user_request',
+  });
+  assert.equal(captured.constructor.name, 'UpdateCommand');
+  assert.match(captured.input.ConditionExpression, /#tenantRef = :tenantRef/);
+  assert.match(captured.input.ConditionExpression, /#subjectHash = :subjectHash/);
+  assert.match(captured.input.ConditionExpression, /#familyRef = :familyRef/);
+  assert.equal(captured.input.ExpressionAttributeValues[':tenantRef'], compactMasRecordAttributes({ tenantId: 'tenant-a' }, ['tenantId']).tenantRef);
+});
