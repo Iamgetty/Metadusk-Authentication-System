@@ -111,6 +111,8 @@ async function verifySignedMessage(message, rawBody, {
       assert(base.includes(component), 'DII response is not bound to the original request.');
     }
   }
+  assert(parsed.version === 'rfc9421' && parsed.value[0]?.[0] === DII_MAS_SIGNATURE_LABEL,
+    'DII message must use the pinned mas-dii-v1 signature label.');
   const signature = assertSignatureProfile(parsed, {
     keyId: expectedKeyId, now, maxAgeSeconds, maxFutureSkewSeconds,
   });
