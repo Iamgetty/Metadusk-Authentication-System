@@ -43,7 +43,7 @@ function rejectDuplicateRawHeaders(rawHeaders = []) {
   const seen = new Set();
   for (let i = 0; i < rawHeaders.length; i += 2) {
     const name = String(rawHeaders[i]).toLowerCase();
-    if (['signature', 'signature-input', 'content-digest', 'content-type', 'x-dii-mas-correlation-id'].includes(name)) {
+    if (['signature', 'signature-input', 'content-digest', 'content-type', 'x-mas-dii-correlation-id'].includes(name)) {
       assert(!seen.has(name), 'Duplicate security header.');
       seen.add(name);
     }
@@ -249,8 +249,8 @@ export function createMasDiiSignedTransport({
         requiredComponents: REQUIRED_RESPONSE_COMPONENTS,
         requireRequestBinding: true,
       });
-      assert(headerValue(response.headers, 'x-dii-mas-correlation-id') === correlationId,
-        'DII response correlation mismatch.');
+      assert(verifiedResponse.correlationId === correlationId,
+        'DII response is not bound to this request correlation.');
       return { status: response.status, body: response.body, correlationId };
     },
   });
@@ -307,7 +307,7 @@ export function createMasDiiSubjectResolutionTransport({
       host: target.host,
       'content-type': 'application/json',
       'content-digest': digestHeader(body),
-      'x-dii-mas-correlation-id': correlationId,
+      'x-mas-dii-correlation-id': correlationId,
       accept: 'application/json',
     };
     const request = { method: 'POST', url: target.href, headers, body };
@@ -362,7 +362,7 @@ export function createMasDiiSubjectResolutionTransport({
     if (![200, 403, 404, 409].includes(response.status)) {
       throw new Error('DII subject-resolution authority is unavailable.');
     }
-    await verifySignedMessage(response, response.body, {
+    const verifiedResponse = await verifySignedMessage(response, response.body, {
       expectedKeyId: undefined,
       resolvePublicKey: async context => resolveDiiResponseKey(context),
       now, ...freshness,
@@ -371,8 +371,8 @@ export function createMasDiiSubjectResolutionTransport({
       requiredComponents: REQUIRED_RESPONSE_COMPONENTS,
       requireRequestBinding: true,
     });
-    assert(headerValue(response.headers, 'x-dii-mas-correlation-id') === correlationId,
-      'DII subject-resolution response correlation mismatch.');
+    assert(verifiedResponse.correlationId === correlationId,
+      'DII subject-resolution response is not bound to this request correlation.');
     const contentType = headerValue(response.headers, 'content-type').toLowerCase();
     assert(contentType === 'application/json' || contentType === 'application/json; charset=utf-8',
       'DII subject-resolution response must be JSON.');
@@ -483,13 +483,13 @@ export function createMasDiiAuthorizationDecisionProvider({
         host: target.host,
         'content-type': 'application/json',
         'content-digest': digestHeader(body),
-        'x-dii-mas-correlation-id': correlationId,
+        'x-mas-dii-correlation-id': correlationId,
         accept: 'application/json',
       };
       const request = { method: 'POST', url: target.href, headers, body };
       const created = Math.floor(now() / 1000);
       await signAsRFC9421ToRequestOrResponse(request, {
-        mas: {
+        [DII_MAS_SIGNATURE_LABEL]: {
           key,
           identifiers: REQUIRED_REQUEST_COMPONENTS,
           created,
@@ -538,7 +538,7 @@ export function createMasDiiAuthorizationDecisionProvider({
       if (![200, 403].includes(response.status)) {
         throw new Error('DII authorization authority is unavailable.');
       }
-      await verifySignedMessage(response, response.body, {
+      const verifiedResponse = await verifySignedMessage(response, response.body, {
         expectedKeyId: undefined,
         resolvePublicKey: async context => resolveDiiResponseKey(context),
         now, ...freshness,
