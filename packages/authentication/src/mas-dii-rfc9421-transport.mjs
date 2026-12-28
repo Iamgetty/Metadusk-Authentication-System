@@ -313,7 +313,7 @@ export function createMasDiiSubjectResolutionTransport({
     const request = { method: 'POST', url: target.href, headers, body };
     const created = Math.floor(now() / 1000);
     await signAsRFC9421ToRequestOrResponse(request, {
-      mas: {
+      [DII_MAS_SIGNATURE_LABEL]: {
         key,
         identifiers: REQUIRED_REQUEST_COMPONENTS,
         created,
