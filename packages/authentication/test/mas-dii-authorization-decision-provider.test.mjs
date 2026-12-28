@@ -50,6 +50,7 @@ function responseTransport({ mas, dii, decision = 'allow', overrides = {} }) {
       const observed = { method: options.method, url: target.href, headers: { ...options.headers }, body };
       (async () => {
         const parsed = parseRFC9421RequestOrResponse(observed, { requiredComponents: { rfc9421: requestComponents } });
+        assert.equal(parsed.value[0][0], 'mas-dii-v1');
         assert.equal(await verifyRFC9530DigestHeader(observed, body, { algorithms: ['sha-256'], verifyAll: true }), true);
         assert.equal(await verifyRFC9421Signature(parsed.value, {
           algorithms: ['ed25519'], verifyAll: true,
