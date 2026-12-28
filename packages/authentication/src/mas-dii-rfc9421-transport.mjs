@@ -419,3 +419,170 @@ export function createMasDiiSubjectResolutionTransport({
     },
   });
 }
+
+
+/**
+ * MAS authorization-decision provider for the existing DII v0.1 mTLS listener.
+ * It uses the same independently supplied MAS signing key, mTLS client identity,
+ * DII response-key trust, freshness policy and durable response replay ledger
+ * as the other DII service calls. No URL or trust defaults are inferred.
+ */
+export function createMasDiiAuthorizationDecisionProvider({
+  endpoint,
+  signingKeyProvider,
+  tlsOptionsProvider,
+  resolveDiiResponseKey,
+  freshness,
+  replayLedger,
+  now = Date.now,
+  requestImpl = https.request,
+} = {}) {
+  const target = new URL(endpoint);
+  assert(target.protocol === 'https:' &&
+    target.pathname === '/v1/mas/authorization/decision' &&
+    !target.username && !target.password && !target.search && !target.hash,
+  'DII authorization-decision endpoint must be the exact HTTPS route.');
+  assert(typeof signingKeyProvider === 'function', 'An active MAS Ed25519 signing-key provider is required.');
+  assert(typeof tlsOptionsProvider === 'function', 'An mTLS credential provider is required.');
+  assert(typeof resolveDiiResponseKey === 'function', 'A trusted DII response-key resolver is required.');
+  assert(replayLedger && typeof replayLedger.consume === 'function',
+    'A durable DII response replay ledger is required.');
+  assert(freshness && Number.isSafeInteger(freshness.maxAgeSeconds) &&
+    freshness.maxAgeSeconds > 0 && Number.isSafeInteger(freshness.maxFutureSkewSeconds) &&
+    freshness.maxFutureSkewSeconds >= 0, 'An explicit freshness policy is required.');
+
+  return Object.freeze({
+    async evaluateAuthorization(input) {
+      assert(input && typeof input === 'object' && !Array.isArray(input) &&
+        Object.keys(input).length === 7 &&
+        ['contractVersion', 'tenantId', 'subjectRef', 'clientId', 'audience', 'resource', 'requestedScopes']
+          .every(key => Object.hasOwn(input, key)),
+      'DII authorization-decision request has an invalid shape.');
+      assert(input.contractVersion === '0.1', 'Unsupported DII authorization contract version.');
+      for (const [field, maximum] of [
+        ['tenantId', 256], ['subjectRef', 512], ['clientId', 512],
+        ['audience', 512], ['resource', 512],
+      ]) requiredText(input[field], field, maximum);
+      assert(Array.isArray(input.requestedScopes) && input.requestedScopes.length <= 256 &&
+        input.requestedScopes.every(scope => typeof scope === 'string' && scope.length > 0 &&
+          scope.length <= 256 && scope.trim() === scope && /^[\x21\x23-\x5B\x5D-\x7E]+$/.test(scope)) &&
+        new Set(input.requestedScopes).size === input.requestedScopes.length,
+      'DII authorization scopes are invalid.');
+
+      const body = Buffer.from(JSON.stringify(input), 'utf8');
+      bytes(body, 'Authorization-decision request');
+      const key = ed25519Key(await signingKeyProvider({ audience: target.origin }));
+      const correlationId = randomBytes(24).toString('base64url');
+      const headers = {
+        host: target.host,
+        'content-type': 'application/json',
+        'content-digest': digestHeader(body),
+        'x-dii-mas-correlation-id': correlationId,
+        accept: 'application/json',
+      };
+      const request = { method: 'POST', url: target.href, headers, body };
+      const created = Math.floor(now() / 1000);
+      await signAsRFC9421ToRequestOrResponse(request, {
+        mas: {
+          key,
+          identifiers: REQUIRED_REQUEST_COMPONENTS,
+          created,
+          expiresAfter: freshness.maxAgeSeconds,
+          nonce: randomBytes(24).toString('base64url'),
+        },
+      }, { scheme: 'https' });
+      const signatureInput = request.headers['Signature-Input'] ?? request.headers['signature-input'];
+      const signatureHeader = request.headers.Signature ?? request.headers.signature;
+      assert(typeof signatureInput === 'string' && typeof signatureHeader === 'string',
+        'RFC 9421 signing did not produce the required headers.');
+      delete request.headers['Signature-Input'];
+      delete request.headers.Signature;
+      headers['signature-input'] = signatureInput;
+      headers.signature = signatureHeader;
+
+      const tls = await tlsOptionsProvider({ audience: target.origin });
+      assert(tls && tls.cert && tls.key && tls.ca && tls.rejectUnauthorized === true,
+        'Complete mTLS client identity and trusted CA configuration is required.');
+      const response = await new Promise((resolve, reject) => {
+        const req = requestImpl(target, {
+          method: 'POST', headers,
+          cert: tls.cert, key: tls.key, ca: tls.ca, passphrase: tls.passphrase,
+          servername: target.hostname, rejectUnauthorized: true,
+          minVersion: 'TLSv1.2', maxHeaderSize: 16 * 1024,
+        }, res => {
+          const chunks = [];
+          let size = 0;
+          res.on('data', chunk => {
+            size += chunk.length;
+            if (size > MAX_BODY_BYTES) {
+              req.destroy(new Error('DII authorization response is too large.'));
+              return;
+            }
+            chunks.push(Buffer.from(chunk));
+          });
+          res.on('end', () => resolve({
+            status: res.statusCode, statusCode: res.statusCode,
+            headers: res.headers, rawHeaders: res.rawHeaders,
+            body: Buffer.concat(chunks), req: request,
+          }));
+        });
+        req.on('error', reject);
+        req.end(body);
+      });
+      if (![200, 403].includes(response.status)) {
+        throw new Error('DII authorization authority is unavailable.');
+      }
+      await verifySignedMessage(response, response.body, {
+        expectedKeyId: undefined,
+        resolvePublicKey: async context => resolveDiiResponseKey(context),
+        now, ...freshness,
+        replayLedger,
+        replayScope: 'dii-response:' + target.origin + target.pathname,
+        requiredComponents: REQUIRED_RESPONSE_COMPONENTS,
+        requireRequestBinding: true,
+      });
+      assert(headerValue(response.headers, 'x-dii-mas-correlation-id') === correlationId,
+        'DII authorization response correlation mismatch.');
+      const contentType = headerValue(response.headers, 'content-type').toLowerCase();
+      assert(contentType === 'application/json' || contentType === 'application/json; charset=utf-8',
+        'DII authorization response must be JSON.');
+      let result;
+      try { result = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(response.body)); }
+      catch { throw new Error('DII authorization response is invalid JSON.'); }
+      const keys = [
+        'contractVersion', 'decision', 'tenantId', 'subjectRef', 'clientId',
+        'resource', 'audience', 'grantedScopes', 'policyVersion', 'evaluatedAt', 'expiresAt',
+      ];
+      assert(result && typeof result === 'object' && !Array.isArray(result) &&
+        Object.keys(result).length === keys.length && keys.every(key => Object.hasOwn(result, key)),
+      'DII authorization decision has an invalid shape.');
+      assert(result.contractVersion === '0.1' &&
+        ['allow', 'deny'].includes(result.decision) &&
+        result.tenantId === input.tenantId &&
+        result.subjectRef === input.subjectRef &&
+        result.clientId === input.clientId &&
+        result.audience === input.audience &&
+        result.resource === input.resource,
+      'DII authorization decision context mismatch.');
+      requiredText(result.policyVersion, 'policyVersion', 512);
+      for (const field of ['evaluatedAt', 'expiresAt']) {
+        assert(typeof result[field] === 'string' && Number.isFinite(Date.parse(result[field])) &&
+          new Date(result[field]).toISOString() === result[field],
+        'DII authorization decision timestamp is invalid.');
+      }
+      assert(Date.parse(result.expiresAt) > Date.parse(result.evaluatedAt),
+        'DII authorization decision validity window is invalid.');
+      assert(Array.isArray(result.grantedScopes) && result.grantedScopes.length <= 256 &&
+        result.grantedScopes.every(scope => typeof scope === 'string' && scope.length > 0 &&
+          scope.length <= 256 && scope.trim() === scope && input.requestedScopes.includes(scope)) &&
+        new Set(result.grantedScopes).size === result.grantedScopes.length,
+      'DII granted scopes are invalid or exceed the request.');
+      assert(result.decision !== 'deny' || result.grantedScopes.length === 0,
+        'A DII deny decision cannot grant scopes.');
+      assert((result.decision === 'allow' && response.status === 200) ||
+        (result.decision === 'deny' && response.status === 403),
+      'DII authorization HTTP status does not match its signed decision.');
+      return Object.freeze({ ...result, grantedScopes: Object.freeze([...result.grantedScopes]) });
+    },
+  });
+}
