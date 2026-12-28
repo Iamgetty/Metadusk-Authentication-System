@@ -109,3 +109,23 @@ test('rejects caller-supplied context expansion and malformed scope sets', async
   await assert.rejects(f.service.issueAccessToken({ ...f.request, requestedScopes: ['profile:read', 'profile:read'] }), /unique list/);
   await assert.rejects(f.service.issueAccessToken({ ...f.request, requestedScopes: ['profile read'] }), /unique list/);
 });
+
+test('fails closed when the durable session binding changes during DII authorization', async () => {
+  const mutations = [
+    { tenantId: 'tenant-other' },
+    { subjectRef: 'subject-other' },
+    { clientId: 'client-other' },
+    { expiresAt: '2026-12-28T23:01:00.000Z' },
+    { expiresAt: '2026-12-28T22:29:59.000Z' },
+    { status: 'expired' },
+    { version: 2 },
+  ];
+  for (const sessionAfterAuthorization of mutations) {
+    const f = fixture({ sessionAfterAuthorization });
+    await assert.rejects(
+      f.service.issueAccessToken(f.request),
+      /changed or was revoked/,
+      JSON.stringify(sessionAfterAuthorization),
+    );
+  }
+});
