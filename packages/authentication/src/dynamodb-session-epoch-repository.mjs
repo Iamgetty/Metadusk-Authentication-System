@@ -112,7 +112,7 @@ export class DynamoDbSessionEpochRepository {
                 entityType: 'session_locator',
                 ...compactMasRecordAttributes({
                   tenantId: session.tenantId, subjectRef: session.subjectRef, sessionId: session.sessionId,
-                }, ['tenantId', 'subjectRef', 'sessionId']),
+                }, ['tenantId', 'sessionId']),
               },
               ConditionExpression: 'attribute_not_exists(pk) AND attribute_not_exists(sk)',
             },
