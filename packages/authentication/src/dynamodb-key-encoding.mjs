@@ -6,6 +6,20 @@ function bytes(value, field) {
   if (typeof value !== 'string' || value.length === 0 || value.trim() !== value) {
     throw new TypeError(field + ' must be a non-empty trimmed string.');
   }
+  // Buffer.from replaces unpaired UTF-16 surrogates with U+FFFD. Reject them
+  // so distinct malformed identifiers cannot collapse onto the same key bytes.
+  for (let index = 0; index < value.length; index += 1) {
+    const unit = value.charCodeAt(index);
+    if (unit >= 0xd800 && unit <= 0xdbff) {
+      const next = value.charCodeAt(index + 1);
+      if (!(next >= 0xdc00 && next <= 0xdfff)) {
+        throw new TypeError(field + ' must contain well-formed Unicode.');
+      }
+      index += 1;
+    } else if (unit >= 0xdc00 && unit <= 0xdfff) {
+      throw new TypeError(field + ' must contain well-formed Unicode.');
+    }
+  }
   const result = Buffer.from(value, 'utf8');
   if (result.byteLength > 0xffffffff) throw new TypeError(field + ' is too large.');
   return result;
