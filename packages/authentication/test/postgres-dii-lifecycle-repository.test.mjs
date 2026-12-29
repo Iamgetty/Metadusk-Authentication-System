@@ -144,7 +144,7 @@ test('PostgreSQL integration: DII suspension atomically revokes sessions and ref
   const lifecycleRepo = new PostgresDiiLifecycleRepository({ pool });
   try {
     await sessionRepo.createSession({
-      tenantId,subjectRef,clientId,sessionId,status:'active',version:1,createdAt,expiresAt,
+      tenantId,subjectRef,clientId,sessionId,status:'active',version:1,subjectEpoch:0,createdAt,expiresAt,
     });
     await refreshRepo.createTokenFamily({
       tenantId,subjectRef,clientId,sessionId,familyId,
@@ -190,7 +190,7 @@ test('PostgreSQL integration: concurrent session creation cannot escape a DII su
     const outcomes = await Promise.allSettled([
       sessionRepo.createSession({
         tenantId, subjectRef, clientId, sessionId,
-        status: 'active', version: 1, createdAt, expiresAt,
+        status: 'active', version: 1, subjectEpoch: 0, createdAt, expiresAt,
       }),
       lifecycleRepo.applyDiiLifecycleEvent(event({
         eventId: 'evt_' + suffix,
