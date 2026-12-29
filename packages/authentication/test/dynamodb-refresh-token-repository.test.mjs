@@ -130,7 +130,7 @@ test('family creation atomically checks epoch and session and creates family plu
   assert.equal(result.familyRecord.familyId, record.familyId);
   assert.equal(captured.constructor.name, 'TransactWriteCommand');
   assert.equal(captured.input.TransactItems.length, 4);
-  assert.equal(captured.input.TransactItems[0].ConditionCheck.ExpressionAttributeValues[':zero'], 4);
+  assert.equal(captured.input.TransactItems[0].ConditionCheck.ExpressionAttributeValues[':expectedEpoch'], 4);
   assert.equal(captured.input.TransactItems[1].ConditionCheck.ExpressionAttributeValues[':zero'], 4);
   const sessionCheck = captured.input.TransactItems[1].ConditionCheck;
   assert.match(sessionCheck.ConditionExpression, /#sessionId = :sessionId/);
