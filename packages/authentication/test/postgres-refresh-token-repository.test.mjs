@@ -75,7 +75,7 @@ test('PostgreSQL integration: DII lifecycle fence prevents a refresh rotation',{
   const sessionRepo=new PostgresSessionRepository({pool});
   const repository=new PostgresRefreshTokenRepository({pool});
   try {
-    await sessionRepo.createSession({sessionId,tenantId,subjectRef,clientId,status:'active',version:1,createdAt:now,expiresAt:expiry});
+    await sessionRepo.createSession({sessionId,tenantId,subjectRef,clientId,status:'active',version:1,subjectEpoch:0,createdAt:now,expiresAt:expiry});
     await repository.createTokenFamily({tenantId,familyId,subjectRef,clientId,sessionId,initialTokenDigest:first,createdAt:now,expiresAt:expiry});
     await pool.query(`INSERT INTO mas_auth.dii_subject_revocation_fences
       (tenant_id,subject_ref,source_status_version,source_event_id,revoked_at,reason_code)
