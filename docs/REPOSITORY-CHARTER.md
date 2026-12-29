@@ -14,6 +14,14 @@ Password and passwordless authentication, passkeys, MFA/TOTP/push, risk-based au
 
 DII and MAS integrate through versioned, reviewed interfaces. DII must not store or verify MAS authentication secrets; MAS must not become a parallel identity-record or authorization-policy authority. MIS, where selected, is a DII metadata storage provider and is not a credential vault or authentication authority.
 
+## Persistence direction
+- MAS-owned durable authentication state is standardized on DynamoDB: enrollment intents, credentials, sessions, refresh-token families, session epochs and DII-response replay markers.
+- MAS must not require a separately running PostgreSQL service on RDS or EC2.
+- Existing PostgreSQL adapters are legacy compatibility/migration code, not permission to provision or connect a production PostgreSQL database. Retire each adapter only after its responsibility has a tested replacement and any data ownership/migration requirements are resolved.
+- DII identity, lifecycle, proofing and authorization remain authoritative in DII State Authority. Do not copy those records into MAS DynamoDB.
+- Each data domain has one authoritative writer. No dual writes, silent fallback, or competing sources of truth.
+- DynamoDB resources must be explicitly provisioned and injected by an approved runtime composition; package imports and adapter constructors must not provision infrastructure.
+
 See [DII integration contract](DII-INTEGRATION-CONTRACT.md), [repository charter](REPOSITORY-CHARTER.md) and [quality/testing plan](QUALITY-AND-TESTING-PLAN.md).
 
 ## Planned layout
