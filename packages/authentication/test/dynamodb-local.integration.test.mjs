@@ -9,6 +9,7 @@ import {
 } from '@aws-sdk/client-dynamodb';
 import { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
 import { DynamoDbEnrollmentIntentRepository } from '../src/dynamodb-enrollment-intent-repository.mjs';
+import { DynamoDbSessionEpochRepository } from '../src/dynamodb-session-epoch-repository.mjs';
 
 const endpoint = process.env.DYNAMODB_LOCAL_ENDPOINT;
 const at = '2026-12-18T12:00:00.000Z';
@@ -177,4 +178,132 @@ test('DynamoDB Local qualifies reservation, atomic completion, lookup and creden
     }
     client.destroy();
   }
+
+test('DynamoDB Local isolates identical subject and session identifiers across tenants', {
+  skip: !endpoint ? 'Set DYNAMODB_LOCAL_ENDPOINT to run the local DynamoDB integration test.' : false,
+}, async () => {
+  const localUrl = new URL(endpoint);
+  if (localUrl.protocol !== 'http:' ||
+      !['127.0.0.1', 'localhost'].includes(localUrl.hostname)) {
+    throw new Error('DYNAMODB_LOCAL_ENDPOINT must point to localhost; cloud endpoints are forbidden.');
+  }
+
+  const client = new DynamoDBClient({
+    endpoint: localUrl.toString(),
+    region: 'local',
+    credentials: { accessKeyId: 'local', secretAccessKey: 'local' },
+  });
+  const documentClient = DynamoDBDocumentClient.from(client, {
+    marshallOptions: { removeUndefinedValues: true },
+  });
+  const tableName = 'mas-tenant-isolation-' + randomUUID().replaceAll('-', '');
+  try {
+    await client.send(new CreateTableCommand({
+      TableName: tableName,
+      BillingMode: 'PROVISIONED',
+      ProvisionedThroughput: { ReadCapacityUnits: 25, WriteCapacityUnits: 25 },
+      AttributeDefinitions: [
+        { AttributeName: 'pk', AttributeType: 'S' },
+        { AttributeName: 'sk', AttributeType: 'S' },
+      ],
+      KeySchema: [
+        { AttributeName: 'pk', KeyType: 'HASH' },
+        { AttributeName: 'sk', KeyType: 'RANGE' },
+      ],
+    }));
+
+    let active = false;
+    for (let attempt = 0; attempt < 20; attempt += 1) {
+      const described = await client.send(new DescribeTableCommand({ TableName: tableName }));
+      if (described.Table?.TableStatus === 'ACTIVE') {
+        active = true;
+        break;
+      }
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    assert.equal(active, true, 'DynamoDB Local table did not become active.');
+
+    const repository = new DynamoDbSessionEpochRepository({ documentClient, tableName });
+    const session = tenantId => ({
+      tenantId,
+      subjectRef: 'same-subject-reference',
+      sessionId: 'same-session-reference',
+      clientId: 'same-client-reference',
+      status: 'active',
+      version: 1,
+      subjectEpoch: 0,
+      createdAt: '2026-12-30T12:00:00.000Z',
+      expiresAt: '2099-01-01T00:00:00.000Z',
+    });
+
+    await Promise.all([
+      repository.createSession(session('tenant-alpha')),
+      repository.createSession(session('tenant-beta')),
+    ]);
+
+    const [alpha, beta] = await Promise.all([
+      repository.findSession({
+        tenantId: 'tenant-alpha',
+        subjectRef: 'same-subject-reference',
+        sessionId: 'same-session-reference',
+      }),
+      repository.findSession({
+        tenantId: 'tenant-beta',
+        subjectRef: 'same-subject-reference',
+        sessionId: 'same-session-reference',
+      }),
+    ]);
+    assert.equal(alpha?.tenantId, 'tenant-alpha');
+    assert.equal(beta?.tenantId, 'tenant-beta');
+
+    assert.equal(await repository.findSession({
+      tenantId: 'tenant-alpha',
+      subjectRef: 'same-subject-reference',
+      sessionId: 'not-created-in-alpha',
+    }), null);
+    assert.equal(await repository.findSession({
+      tenantId: 'tenant-beta',
+      subjectRef: 'same-subject-reference',
+      sessionId: 'not-created-in-beta',
+    }), null);
+
+    const [alphaEpoch, betaEpoch] = await Promise.all([
+      repository.findSubjectEpoch({ tenantId: 'tenant-alpha', subjectRef: 'same-subject-reference' }),
+      repository.findSubjectEpoch({ tenantId: 'tenant-beta', subjectRef: 'same-subject-reference' }),
+    ]);
+    assert.equal(alphaEpoch.epoch, 0);
+    assert.equal(betaEpoch.epoch, 0);
+
+    await repository.revokeSubjectSessions({
+      tenantId: 'tenant-alpha',
+      subjectRef: 'same-subject-reference',
+      expectedEpoch: 0,
+      revokedAt: '2026-12-30T12:05:00.000Z',
+      reasonCode: 'tenant-isolation-test',
+    });
+
+    assert.equal(await repository.findSession({
+      tenantId: 'tenant-alpha',
+      subjectRef: 'same-subject-reference',
+      sessionId: 'same-session-reference',
+    }), null);
+    assert.equal((await repository.findSession({
+      tenantId: 'tenant-beta',
+      subjectRef: 'same-subject-reference',
+      sessionId: 'same-session-reference',
+    }))?.status, 'active');
+    assert.equal((await repository.findSubjectEpoch({
+      tenantId: 'tenant-beta',
+      subjectRef: 'same-subject-reference',
+    })).epoch, 0);
+  } finally {
+    try {
+      await client.send(new DeleteTableCommand({ TableName: tableName }));
+    } catch {
+      // The local table may not have been created if setup failed.
+    }
+    client.destroy();
+  }
+});
+
 });
