@@ -30,7 +30,8 @@
     "./postgres-refresh-token-repository": "./src/postgres-refresh-token-repository.mjs",
     "./access-token-jwt-profile": "./src/access-token-jwt-profile.mjs",
     "./access-token-issuance-service": "./src/access-token-issuance-service.mjs",
-    "./dii-session-validation-service": "./src/dii-session-validation-service.mjs"
+    "./dii-session-validation-service": "./src/dii-session-validation-service.mjs",
+    "./dynamodb-dii-response-replay-ledger": "./src/dynamodb-dii-response-replay-ledger.mjs"
   },
   "scripts": {
     "test": "node --test"
