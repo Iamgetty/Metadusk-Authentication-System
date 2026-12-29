@@ -160,6 +160,7 @@ export class MasAccessTokenIssuanceService {
     // mutation observed during that call cannot result in a newly signed token.
     const currentSession = await this.sessionRepository.findSession({
       tenantId: input.tenantId,
+      subjectRef: input.subjectRef,
       sessionId: input.sessionId,
     });
     if (!currentSession || currentSession.status !== 'active' ||
