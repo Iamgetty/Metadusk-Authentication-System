@@ -228,8 +228,9 @@ test('session creation atomically writes a tenant-scoped locator beside the subj
   assert.match(locatorPut.Key?.pk ?? locatorPut.Item.pk, /^TENANT#/);
   assert.match(locatorPut.Item.sk, /^SESSION#/);
   assert.match(locatorPut.ConditionExpression, /attribute_not_exists/);
-  assert.equal(locatorPut.Item.subjectRef, undefined);
-  assert.equal(typeof locatorPut.Item.subjectHash, 'string');
+  assert.equal(locatorPut.Item.subjectRef, 'subject-a');
+  assert.equal(locatorPut.Item.tenantId, undefined);
+  assert.equal(typeof locatorPut.Item.tenantRef, 'string');
 });
 
 test('tenant/session lookup resolves the trusted subject locator then validates the durable session epoch', async () => {
@@ -240,7 +241,7 @@ test('tenant/session lookup resolves the trusted subject locator then validates 
   };
   const storedLocator = compactMasRecordAttributes({
     tenantId: session.tenantId, subjectRef: session.subjectRef, sessionId: session.sessionId,
-  }, ['tenantId', 'subjectRef', 'sessionId']);
+  }, ['tenantId', 'sessionId']);
   const storedSession = compactMasRecordAttributes(session, ['tenantId', 'subjectRef']);
   const storedEpoch = compactMasRecordAttributes({
     tenantId: session.tenantId, subjectRef: session.subjectRef, epoch: 7, updatedAt: now,
