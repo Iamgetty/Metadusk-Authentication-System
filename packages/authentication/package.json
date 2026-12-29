@@ -19,7 +19,8 @@
     "./dynamodb-capacity-estimator": "./src/dynamodb-capacity-estimator.mjs",
     "./dynamodb-key-encoding": "./src/dynamodb-key-encoding.mjs",
     "./dynamodb-key-layout": "./src/dynamodb-key-layout.mjs",
-    "./dynamodb-record-attributes": "./src/dynamodb-record-attributes.mjs"
+    "./dynamodb-record-attributes": "./src/dynamodb-record-attributes.mjs",
+    "./dii-compatible-runtime-bootstrap": "./src/dii-compatible-runtime-bootstrap.mjs"
   },
   "scripts": {
     "test": "node --test"
