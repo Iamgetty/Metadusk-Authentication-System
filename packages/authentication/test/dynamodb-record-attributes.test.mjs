@@ -68,3 +68,16 @@ test('mixed legacy and compact attributes reject a legacy identity mismatch', ()
     ...compact, tenantId: 'tenant-b',
   }, { tenantId: 'tenant-a', subjectRef: 'subject-a' }), /Legacy identity binding mismatch/);
 });
+
+
+test('DynamoDB identity conditions accept either matching layout and consistent dual attributes only', async () => {
+  const { buildMasIdentityCondition } = await import('../src/dynamodb-record-attributes.mjs');
+  const expression = buildMasIdentityCondition(['tenantId', 'subjectRef', 'familyId']);
+  assert.match(expression, /attribute_not_exists\(#tenantId\) OR #tenantId = :tenantId/);
+  assert.match(expression, /attribute_not_exists\(#tenantRef\) OR #tenantRef = :tenantRef/);
+  assert.match(expression, /attribute_exists\(#tenantId\) OR attribute_exists\(#tenantRef\)/);
+  assert.match(expression, /attribute_not_exists\(#familyId\) OR #familyId = :familyId/);
+  assert.match(expression, /attribute_not_exists\(#familyRef\) OR #familyRef = :familyRef/);
+  assert.throws(() => buildMasIdentityCondition([]), /Identity fields/);
+  assert.throws(() => buildMasIdentityCondition(['unknown']), /Unsupported identity/);
+});
