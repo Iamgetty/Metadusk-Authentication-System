@@ -211,3 +211,29 @@ export class DynamoDbDiiEvidenceKeyRegistry {
 export function createDynamoDbDiiEvidenceKeyRegistry(options) {
   return new DynamoDbDiiEvidenceKeyRegistry(options);
 }
+
+/** Adapts the public registry to the evidence administration signing port. */
+export function createDynamoDbDiiEvidenceSigner({ registry, signWithKms } = {}) {
+  if (!registry || typeof registry.getActiveKey !== 'function' || typeof signWithKms !== 'function') {
+    throw new TypeError('A MAS evidence key registry and external KMS signer are required.');
+  }
+  return Object.freeze({
+    getActiveKey: scope => registry.getActiveKey(scope),
+    async sign({ keyId, signingInput, ...scope }) {
+      const active = await registry.getActiveKey(scope);
+      if (!active || active.keyId !== keyId || active.status !== 'active') {
+        throw new Error('Evidence signing key is no longer active.');
+      }
+      const signature = await signWithKms({
+        keyId, signingInput, algorithm: 'EDDSA',
+        serviceIdentity: active.serviceIdentity, tenantId: active.tenantId,
+        authorityId: active.authorityId, purpose: active.purpose,
+        publicKeySpkiPem: active.publicKeySpkiPem,
+      });
+      const bytes = Buffer.isBuffer(signature) ? signature
+        : signature instanceof Uint8Array ? Buffer.from(signature) : null;
+      if (!bytes || bytes.length !== 64) throw new Error('External KMS signer returned an invalid Ed25519 signature.');
+      return bytes;
+    },
+  });
+}
