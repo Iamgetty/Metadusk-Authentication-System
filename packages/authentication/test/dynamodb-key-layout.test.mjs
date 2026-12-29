@@ -81,7 +81,7 @@ test('rejects unpaired UTF-16 surrogates instead of hashing replacement characte
 
 
 test('rejects malformed UTF-16 in every identity component used by bounded keys', () => {
-  const malformed = 'prefix-\\ud800-suffix';
+  const malformed = 'prefix-\ud800-suffix';
   const cases = [
     ['session', { tenantId: malformed, subjectRef: 'subject-a', sessionId: 'session-a' }],
     ['session', { tenantId: 'tenant-a', subjectRef: malformed, sessionId: 'session-a' }],
