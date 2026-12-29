@@ -80,4 +80,6 @@ test('DynamoDB identity conditions accept either matching layout and consistent 
   assert.match(expression, /attribute_not_exists\(#familyRef\) OR #familyRef = :familyRef/);
   assert.throws(() => buildMasIdentityCondition([]), /Identity fields/);
   assert.throws(() => buildMasIdentityCondition(['unknown']), /Unsupported identity/);
+  assert.throws(() => buildMasIdentityCondition(['toString']), /Unsupported identity/);
+  assert.throws(() => buildMasIdentityCondition(['tenantId', 'tenantId']), /Duplicate identity field/);
 });
