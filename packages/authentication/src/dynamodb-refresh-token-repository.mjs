@@ -149,6 +149,8 @@ export class DynamoDbRefreshTokenRepository {
     utc(input.rotatedAt, 'rotatedAt');
     const { tenantId, subjectRef, familyId, currentTokenDigest, successorTokenDigest, expectedVersion, rotatedAt, idempotencyRef } = input;
     const identityRefs = compactMasRecordAttributes({ tenantId, subjectRef }, ['tenantId', 'subjectRef']);
+    const familyIdentityRefs = compactMasRecordAttributes({ tenantId, subjectRef, familyId }, ['tenantId', 'subjectRef', 'familyId']);
+    const predecessorIdentityRefs = compactMasRecordAttributes({ tenantId, subjectRef, familyId, tokenDigest: currentTokenDigest }, ['tenantId', 'subjectRef', 'familyId', 'tokenDigest']);
     const fKey = familyKey(tenantId, subjectRef, familyId);
     const currentKey = digestKey(tenantId, subjectRef, familyId, currentTokenDigest);
     const successorKey = digestKey(tenantId, subjectRef, familyId, successorTokenDigest);
