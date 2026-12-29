@@ -60,6 +60,7 @@ test('rotation rejects compact epoch and session identity mismatches before tran
   for (const [badKey, badItem] of [
     ['REVOCATION_EPOCH', epochItem(4, { tenantRef: 'wrong-tenant-ref' })],
     ['SESSION#c2Vzc2lvbi1h', sessionItem(4, later, { subjectHash: 'wrong-subject-ref' })],
+    ['SESSION#c2Vzc2lvbi1h', sessionItem(4, later, { sessionId: 'session-other' })],
   ]) {
     let transactionCalls = 0;
     const repository = new DynamoDbRefreshTokenRepository({
