@@ -138,9 +138,9 @@ export class DynamoDbDiiEvidenceKeyRegistry {
       { Update: {
         TableName: this.tableName, Key: currentKey,
         UpdateExpression: 'SET #status = :active, #updatedAt = :now',
-        ConditionExpression: '#status = :pending AND attribute_not_exists(#revokedAt)',
+        ConditionExpression: '#status = :pending AND (#revokedAt = :null OR attribute_not_exists(#revokedAt))',
         ExpressionAttributeNames: { '#status': 'status', '#updatedAt': 'updatedAt', '#revokedAt': 'revokedAt' },
-        ExpressionAttributeValues: { ':pending': 'pending', ':active': 'active', ':now': now },
+        ExpressionAttributeValues: { ':pending': 'pending', ':active': 'active', ':now': now, ':null': null },
       } },
       { Put: {
         TableName: this.tableName,
