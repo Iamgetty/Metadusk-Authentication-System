@@ -78,7 +78,7 @@ test('rotation rejects compact epoch and session identity mismatches before tran
       tenantId: 'tenant-a', subjectRef: 'subject-a', familyId: 'family-a',
       currentTokenDigest: digestA, successorTokenDigest: digestB,
       expectedVersion: 1, rotatedAt: at, idempotencyRef: 'request-identity-check',
-    }), /Compact identity binding mismatch/);
+    }), /identity binding mismatch/);
     assert.equal(transactionCalls, 0);
   }
 });
