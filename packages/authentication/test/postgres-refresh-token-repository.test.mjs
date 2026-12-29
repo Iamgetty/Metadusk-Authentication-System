@@ -17,7 +17,7 @@ test('rejects non-digest refresh-token material before opening a transaction',as
     tenantId:'tenant-a',subjectRef:'subject-a',familyId:'family-a',
     currentTokenDigest:'raw-refresh-token',successorTokenDigest:keyedDigest(2),
     expectedVersion:1,idempotencyRef:'rotation-ref-0001',rotatedAt:'2026-12-27T12:30:00.000Z',
-  }),/SHA-256 digest/);
+  }),/keyed HMAC/);
   assert.equal(f.connected,0);
 });
 
