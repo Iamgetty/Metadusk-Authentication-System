@@ -21,7 +21,7 @@ function createService({ sessionStatus = 'active', publicKeyHealthy = true } = {
     subjectRef: 'mas-subject-test',
     clientId: 'client-test',
     status: sessionStatus,
-    expiresAt: '2026-12-29T12:10:00.000Z',
+    expiresAt: '2099-01-01T00:00:00.000Z',
   };
   const stateAuthorityRuntime = {
     tenantId: 'tenant-test',
