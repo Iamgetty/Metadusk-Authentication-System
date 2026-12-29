@@ -4,7 +4,7 @@ import {
   compactMasRecordAttributes, hydrateMasRecordAttributes,
 } from '../src/dynamodb-record-attributes.mjs';
 
-const unicode = '\u0800'.repeat(256);
+const unicode = '\\u0800'.repeat(256);
 const refs = {
   tenantId: unicode, subjectRef: unicode, familyId: unicode,
   sessionId: unicode, tokenDigest: 'hmac-sha256:v1:' + 'A'.repeat(241),
@@ -43,7 +43,6 @@ test('compact projection rejects missing references and conflicting stored hashe
   }, ['tenantId']), /Conflicting/);
 });
 
-
 test('mixed legacy and compact attributes hydrate only when both bindings agree', () => {
   const compact = compactMasRecordAttributes({
     tenantId: 'tenant-a', subjectRef: 'subject-a', status: 'active',
@@ -69,17 +68,25 @@ test('mixed legacy and compact attributes reject a legacy identity mismatch', ()
   }, { tenantId: 'tenant-a', subjectRef: 'subject-a' }), /Legacy identity binding mismatch/);
 });
 
-
 test('DynamoDB identity conditions accept either matching layout and consistent dual attributes only', async () => {
   const { buildMasIdentityCondition } = await import('../src/dynamodb-record-attributes.mjs');
   const expression = buildMasIdentityCondition(['tenantId', 'subjectRef', 'familyId']);
-  assert.match(expression, /attribute_not_exists\(#tenantId\) OR #tenantId = :tenantId/);
-  assert.match(expression, /attribute_not_exists\(#tenantRef\) OR #tenantRef = :tenantRef/);
-  assert.match(expression, /attribute_exists\(#tenantId\) OR attribute_exists\(#tenantRef\)/);
-  assert.match(expression, /attribute_not_exists\(#familyId\) OR #familyId = :familyId/);
-  assert.match(expression, /attribute_not_exists\(#familyRef\) OR #familyRef = :familyRef/);
+  assert.match(expression, /attribute_not_exists\\(#tenantId\\) OR #tenantId = :tenantId/);
+  assert.match(expression, /attribute_not_exists\\(#tenantRef\\) OR #tenantRef = :tenantRef/);
+  assert.match(expression, /attribute_exists\\(#tenantId\\) OR attribute_exists\\(#tenantRef\\)/);
+  assert.match(expression, /attribute_not_exists\\(#familyId\\) OR #familyId = :familyId/);
+  assert.match(expression, /attribute_not_exists\\(#familyRef\\) OR #familyRef = :familyRef/);
   assert.throws(() => buildMasIdentityCondition([]), /Identity fields/);
   assert.throws(() => buildMasIdentityCondition(['unknown']), /Unsupported identity/);
   assert.throws(() => buildMasIdentityCondition(['toString']), /Unsupported identity/);
   assert.throws(() => buildMasIdentityCondition(['tenantId', 'tenantId']), /Duplicate identity field/);
+});
+
+test('hydration rejects inherited object-prototype identity field names', () => {
+  assert.throws(() => hydrateMasRecordAttributes({}, {
+    toString: 'tenant-a',
+  }), /Invalid trusted identity context/);
+  assert.throws(() => hydrateMasRecordAttributes({}, {
+    constructor: 'tenant-a',
+  }), /Invalid trusted identity context/);
 });
