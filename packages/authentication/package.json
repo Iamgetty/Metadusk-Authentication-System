@@ -20,7 +20,9 @@
     "./dynamodb-key-encoding": "./src/dynamodb-key-encoding.mjs",
     "./dynamodb-key-layout": "./src/dynamodb-key-layout.mjs",
     "./dynamodb-record-attributes": "./src/dynamodb-record-attributes.mjs",
-    "./dii-compatible-runtime-bootstrap": "./src/dii-compatible-runtime-bootstrap.mjs"
+    "./dii-compatible-runtime-bootstrap": "./src/dii-compatible-runtime-bootstrap.mjs",
+    "./access-token-jwt-profile": "./src/access-token-jwt-profile.mjs",
+    "./dii-session-validation-service": "./src/dii-session-validation-service.mjs"
   },
   "scripts": {
     "test": "node --test"
