@@ -67,3 +67,14 @@ test('rejects malformed identity and unsupported record types', () => {
   assert.throws(() => masDynamoDbRecordKeyCandidates('session', { tenantId: '', subjectRef: 's', sessionId: 'id' }), /tenantId/);
   assert.throws(() => masDynamoDbRecordKeyCandidates('unknown', base), /Unsupported/);
 });
+
+test('rejects unpaired UTF-16 surrogates instead of hashing replacement characters', () => {
+  for (const malformed of ['\\ud800', '\\udc00', 'valid-\\ud800-tail', 'valid-\\udc00-tail']) {
+    assert.throws(() => masDynamoDbRecordKeyCandidates('session', {
+      tenantId: 'tenant-a', subjectRef: 'subject-a', sessionId: malformed,
+    }), /well-formed Unicode/);
+  }
+  assert.doesNotThrow(() => masDynamoDbRecordKeyCandidates('session', {
+    tenantId: 'tenant-a', subjectRef: 'subject-a', sessionId: 'valid-\\ud83d\\ude00',
+  }));
+});
