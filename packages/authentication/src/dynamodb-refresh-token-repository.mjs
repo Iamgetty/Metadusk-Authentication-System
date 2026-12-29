@@ -96,8 +96,6 @@ export class DynamoDbRefreshTokenRepository {
     const initial = digest(input?.initialDigestRecord, record);
     const { tenantId, subjectRef, sessionId } = record;
     const identityRefs = compactMasRecordAttributes({ tenantId, subjectRef }, ['tenantId', 'subjectRef']);
-    const familyIdentityRefs = compactMasRecordAttributes({ tenantId, subjectRef, familyId }, ['tenantId', 'subjectRef', 'familyId']);
-    const predecessorIdentityRefs = compactMasRecordAttributes({ tenantId, subjectRef, familyId, tokenDigest: currentTokenDigest }, ['tenantId', 'subjectRef', 'familyId', 'tokenDigest']);
     const [epochState, sessionState] = await Promise.all([
       this.documentClient.send(new GetCommand({ TableName: this.tableName, Key: epochKey(tenantId, subjectRef), ConsistentRead: true })),
       this.documentClient.send(new GetCommand({ TableName: this.tableName, Key: sessionKey(tenantId, subjectRef, sessionId), ConsistentRead: true })),
