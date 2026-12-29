@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { PostgresRefreshTokenRepository } from '../src/postgres-refresh-token-repository.mjs';
 
 const digest = (n) => 'sha256:' + String(n).padStart(64,'0');
+const keyedDigest = (n) => 'hmac-sha256:v1:' + String(n).padStart(32,'A');
 const fixture = () => {
   let connected=0;
   const pool={query:async()=>({rowCount:0,rows:[]}),connect:async()=>{connected++;return {query:async()=>({rowCount:0,rows:[]}),release(){}};}};
@@ -14,8 +15,8 @@ test('rejects non-digest refresh-token material before opening a transaction',as
   const f=fixture();
   await assert.rejects(()=>f.repository.rotateToken({
     tenantId:'tenant-a',subjectRef:'subject-a',familyId:'family-a',
-    currentTokenDigest:'raw-refresh-token',successorTokenDigest:digest(2),
-    expectedVersion:1,rotatedAt:'2026-12-27T12:30:00.000Z',
+    currentTokenDigest:'raw-refresh-token',successorTokenDigest:keyedDigest(2),
+    expectedVersion:1,idempotencyRef:'rotation-ref-0001',rotatedAt:'2026-12-27T12:30:00.000Z',
   }),/SHA-256 digest/);
   assert.equal(f.connected,0);
 });
@@ -41,14 +42,14 @@ test('PostgreSQL integration: rotation is atomic, replay compromises family, and
   const sessionRepo=new sessions.PostgresSessionRepository({pool});
   const repository=new PostgresRefreshTokenRepository({pool});
   try {
-    await sessionRepo.createSession({sessionId,tenantId,subjectRef,clientId,status:'active',version:1,createdAt:now,expiresAt:expiry});
+    await sessionRepo.createSession({sessionId,tenantId,subjectRef,clientId,status:'active',version:1,subjectEpoch:0,createdAt:now,expiresAt:expiry});
     await repository.createTokenFamily({tenantId,familyId,subjectRef,clientId,sessionId,initialTokenDigest:first,createdAt:now,expiresAt:expiry});
-    const rotated=await repository.rotateToken({tenantId,subjectRef,familyId,currentTokenDigest:first,
-      successorTokenDigest:second,expectedVersion:1,rotatedAt:new Date().toISOString()});
+    const rotated=await repository.rotateToken({tenantId,subjectRef,familyId,currentTokenDigest:keyedDigest(1),
+      successorTokenDigest:keyedDigest(2),expectedVersion:1,idempotencyRef:'rotation-ref-0002',rotatedAt:new Date().toISOString()});
     assert.equal(rotated.outcome,'rotated');
     assert.equal(rotated.familyVersion,2);
-    const replay=await repository.rotateToken({tenantId,subjectRef,familyId,currentTokenDigest:first,
-      successorTokenDigest:third,expectedVersion:1,rotatedAt:new Date().toISOString()});
+    const replay=await repository.rotateToken({tenantId,subjectRef,familyId,currentTokenDigest:keyedDigest(1),
+      successorTokenDigest:keyedDigest(3),expectedVersion:1,idempotencyRef:'rotation-ref-0003',rotatedAt:new Date().toISOString()});
     assert.equal(replay.outcome,'compromised');
     assert.equal((await repository.findTokenFamily({tenantId,familyId})).status,'compromised');
     assert.equal((await sessionRepo.findSession({tenantId,sessionId})).status,'revoked');
@@ -79,8 +80,8 @@ test('PostgreSQL integration: DII lifecycle fence prevents a refresh rotation',{
     await pool.query(`INSERT INTO mas_auth.dii_subject_revocation_fences
       (tenant_id,subject_ref,source_status_version,source_event_id,revoked_at,reason_code)
       VALUES ($1,$2,2,$3,NOW(),'test.suspension')`,[tenantId,subjectRef,'event_'+suffix]);
-    const result=await repository.rotateToken({tenantId,subjectRef,familyId,currentTokenDigest:first,
-      successorTokenDigest:second,expectedVersion:1,rotatedAt:new Date().toISOString()});
+    const result=await repository.rotateToken({tenantId,subjectRef,familyId,currentTokenDigest:keyedDigest(4),
+      successorTokenDigest:keyedDigest(5),expectedVersion:1,idempotencyRef:'rotation-ref-0004',rotatedAt:new Date().toISOString()});
     assert.equal(result.outcome,'denied');
   } finally {
     await pool.query('DELETE FROM mas_auth.refresh_tokens WHERE tenant_id=$1',[tenantId]);
@@ -120,7 +121,7 @@ test('rotation uses a single transaction and advances exactly one family version
   })};
   const repository=new PostgresRefreshTokenRepository({pool});
   const result=await repository.rotateToken({tenantId:'tenant-a',subjectRef:'subject-a',familyId:'family-a',
-    currentTokenDigest:digest(10),successorTokenDigest:digest(11),expectedVersion:4,rotatedAt:'2026-12-27T12:30:00.000Z'});
+    currentTokenDigest:keyedDigest(10),successorTokenDigest:keyedDigest(11),expectedVersion:4,idempotencyRef:'rotation-ref-0010',rotatedAt:'2026-12-27T12:30:00.000Z'});
   assert.equal(result.outcome,'rotated');
   assert.equal(result.familyVersion,5);
   assert.equal(calls[0].sql,'BEGIN');
@@ -149,7 +150,7 @@ test('replayed consumed token compromises its family and revokes the session',as
   })};
   const repository=new PostgresRefreshTokenRepository({pool});
   const result=await repository.rotateToken({tenantId:'tenant-a',subjectRef:'subject-a',familyId:'family-a',
-    currentTokenDigest:digest(10),successorTokenDigest:digest(12),expectedVersion:4,rotatedAt:'2026-12-27T12:30:00.000Z'});
+    currentTokenDigest:keyedDigest(10),successorTokenDigest:keyedDigest(12),expectedVersion:4,idempotencyRef:'rotation-ref-0011',rotatedAt:'2026-12-27T12:30:00.000Z'});
   assert.equal(result.outcome,'compromised');
   assert.ok(calls.some(x=>x.sql.includes("status='compromised'")));
   assert.ok(calls.some(x=>x.sql.includes("status='reused'")));
