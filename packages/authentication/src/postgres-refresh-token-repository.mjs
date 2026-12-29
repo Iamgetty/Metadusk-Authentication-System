@@ -14,11 +14,7 @@ function digest(value, field) {
     throw new TypeError(field + ' must be a lowercase SHA-256 digest.');
   }
 }
-function keyedDigest(value, field) {
-  if (typeof value !== 'string' || !/^hmac-sha256:v[1-9][0-9]*:[A-Za-z0-9_-]{32,}$/.test(value)) {
-    throw new TypeError(field + ' must be a versioned keyed HMAC-SHA-256 digest.');
-  }
-}
+
 function iso(value, field) {
   if (typeof value !== 'string' || !Number.isFinite(Date.parse(value)) ||
       new Date(value).toISOString() !== value) throw new TypeError(field + ' must be canonical UTC ISO 8601.');
@@ -83,8 +79,8 @@ export class PostgresRefreshTokenRepository {
 
   async rotateToken(input={}) {
     const value=validateRefreshTokenRotation(input);
-    keyedDigest(value.currentTokenDigest,'currentTokenDigest');
-    keyedDigest(value.successorTokenDigest,'successorTokenDigest');
+    digest(value.currentTokenDigest,'currentTokenDigest');
+    digest(value.successorTokenDigest,'successorTokenDigest');
     const client=await this.pool.connect();
     try {
       await client.query('BEGIN');
