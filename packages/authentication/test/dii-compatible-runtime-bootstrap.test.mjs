@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, chmod, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { createDiiMasAuthenticationService } from '../src/dii-compatible-runtime-bootstrap.mjs';
 
 test('exports the DII loader contract and composes operator-provided durable dependencies', async () => {
@@ -54,4 +55,21 @@ test('fails closed when the operator dependency module is not configured', async
     createDiiMasAuthenticationService({ env: {}, stateAuthorityRuntime: {} }),
     /MAS_DII_AUTHENTICATION_DEPENDENCIES_MODULE is required/
   );
+});
+
+
+test('DII bootstrap accepts the real MAS DynamoDB session adapter contract without writes', async () => {
+  const modulePath = fileURLToPath(new URL('./fixtures/dii-mas-dynamodb-dependencies.mjs', import.meta.url));
+  const stateAuthorityRuntime = {
+    tenantId: 'tenant-test',
+    async healthCheck() { return true; },
+    identityRepository: { async findById() { return null; } },
+    subjectReferenceRegistry: { async resolve() { return null; } }
+  };
+  const service = await createDiiMasAuthenticationService({
+    env: { MAS_DII_AUTHENTICATION_DEPENDENCIES_MODULE: modulePath },
+    stateAuthorityRuntime
+  });
+  assert.equal(typeof service.authenticate, 'function');
+  assert.equal(await service.healthCheck(), true);
 });
