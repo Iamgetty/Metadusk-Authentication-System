@@ -142,10 +142,21 @@ export class DynamoDbDiiEvidenceKeyRegistry {
         ExpressionAttributeNames: { '#status': 'status', '#updatedAt': 'updatedAt', '#revokedAt': 'revokedAt' },
         ExpressionAttributeValues: { ':pending': 'pending', ':active': 'active', ':now': now, ':null': null },
       } },
-      { Put: {
-        TableName: this.tableName,
-        Item: { ...activeRecord(scope), entityType: 'dii_active_evidence_key', ...scope, keyId, updatedAt: now },
-      } },
+      ...(active.Item?.keyId ? [{
+        Update: {
+          TableName: this.tableName, Key: activeRecord(scope),
+          UpdateExpression: 'SET #keyId = :keyId, #entityType = :pointerType, #updatedAt = :now',
+          ConditionExpression: '#keyId = :previousKeyId',
+          ExpressionAttributeNames: { '#keyId': 'keyId', '#entityType': 'entityType', '#updatedAt': 'updatedAt' },
+          ExpressionAttributeValues: { ':keyId': keyId, ':pointerType': 'dii_active_evidence_key', ':updatedAt': now, ':previousKeyId': active.Item.keyId },
+        },
+      }] : [{
+        Put: {
+          TableName: this.tableName,
+          Item: { ...activeRecord(scope), entityType: 'dii_active_evidence_key', ...scope, keyId, updatedAt: now },
+          ConditionExpression: 'attribute_not_exists(pk) AND attribute_not_exists(sk)',
+        },
+      }]),
       { Put: {
         TableName: this.tableName, Item: {
           ...eventRecord(scope, keyId, 'activated', now),
