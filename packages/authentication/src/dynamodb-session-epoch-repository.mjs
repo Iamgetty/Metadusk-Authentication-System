@@ -116,7 +116,7 @@ export class DynamoDbSessionEpochRepository {
       TableName: this.tableName, Key: sessionKey(tenantId, subjectRef, sessionId), ConsistentRead: true,
     }));
     if (!response.Item || response.Item.entityType !== 'session') return null;
-    const storedSession = { ...hydrateMasRecordAttributes(strip(response.Item), { tenantId, subjectRef }) };
+    const storedSession = { ...hydrateMasRecordAttributes(strip(response.Item), { tenantId, subjectRef, sessionId }) };
     delete storedSession.revokedAt;
     delete storedSession.revocationReasonCode;
     const session = validateSessionEpochBinding(storedSession);
@@ -139,23 +139,23 @@ export class DynamoDbSessionEpochRepository {
         TableName: this.tableName,
         Key: sessionKey(input.tenantId, input.subjectRef, input.sessionId),
         UpdateExpression: 'SET #status = :revoked, #version = #version + :one, #revokedAt = :revokedAt, #reasonCode = :reasonCode',
-        ConditionExpression: '#entityType = :session AND #status = :active AND #version = :expectedVersion AND ((#tenantId = :tenantId AND #subjectRef = :subjectRef AND attribute_not_exists(#tenantRef) AND attribute_not_exists(#subjectHash)) OR (attribute_not_exists(#tenantId) AND attribute_not_exists(#subjectRef) AND #tenantRef = :tenantRef AND #subjectHash = :subjectHash))',
+        ConditionExpression: '#entityType = :session AND #status = :active AND #version = :expectedVersion AND #sessionId = :sessionId AND ((#tenantId = :tenantId AND #subjectRef = :subjectRef AND attribute_not_exists(#tenantRef) AND attribute_not_exists(#subjectHash)) OR (attribute_not_exists(#tenantId) AND attribute_not_exists(#subjectRef) AND #tenantRef = :tenantRef AND #subjectHash = :subjectHash))',
         ExpressionAttributeNames: {
           '#entityType': 'entityType', '#status': 'status', '#version': 'version',
           '#revokedAt': 'revokedAt', '#reasonCode': 'revocationReasonCode',
           '#tenantId': 'tenantId', '#subjectRef': 'subjectRef',
-          '#tenantRef': 'tenantRef', '#subjectHash': 'subjectHash',
+          '#tenantRef': 'tenantRef', '#subjectHash': 'subjectHash', '#sessionId': 'sessionId',
         },
         ExpressionAttributeValues: {
           ':session': 'session', ':active': 'active', ':revoked': 'revoked',
           ':one': 1, ':expectedVersion': input.expectedVersion,
           ':revokedAt': input.revokedAt, ':reasonCode': input.reasonCode,
-          ':tenantId': input.tenantId, ':subjectRef': input.subjectRef,
+          ':tenantId': input.tenantId, ':subjectRef': input.subjectRef, ':sessionId': input.sessionId,
           ':tenantRef': identityRefs.tenantRef, ':subjectHash': identityRefs.subjectHash,
         },
         ReturnValues: 'ALL_NEW',
       }));
-      const stored = { ...hydrateMasRecordAttributes(strip(response.Attributes), { tenantId: input.tenantId, subjectRef: input.subjectRef }) };
+      const stored = { ...hydrateMasRecordAttributes(strip(response.Attributes), { tenantId: input.tenantId, subjectRef: input.subjectRef, sessionId: input.sessionId }) };
       delete stored.revokedAt;
       delete stored.revocationReasonCode;
       return validateSessionEpochBinding(stored);
