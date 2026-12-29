@@ -1,5 +1,5 @@
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
-import { compactMasRecordAttributes, hydrateMasRecordAttributes } from './dynamodb-record-attributes.mjs';
+import { buildMasIdentityCondition, compactMasRecordAttributes, hydrateMasRecordAttributes } from './dynamodb-record-attributes.mjs';
 import { assertDynamoDbKeyByteLimits } from './dynamodb-key-byte-limits.mjs';
 import {
   DynamoDBDocumentClient, GetCommand, PutCommand, TransactWriteCommand, UpdateCommand,
@@ -89,7 +89,7 @@ export class DynamoDbSessionEpochRepository {
             ConditionCheck: {
               TableName: this.tableName,
               Key: epochKey(session.tenantId, session.subjectRef),
-              ConditionExpression: '#entityType = :epochType AND #epoch = :expectedEpoch AND ((#tenantId = :tenantId AND #subjectRef = :subjectRef AND attribute_not_exists(#tenantRef) AND attribute_not_exists(#subjectHash)) OR (attribute_not_exists(#tenantId) AND attribute_not_exists(#subjectRef) AND #tenantRef = :tenantRef AND #subjectHash = :subjectHash))',
+              ConditionExpression: `#entityType = :epochType AND #epoch = :expectedEpoch AND ${buildMasIdentityCondition(['tenantId', 'subjectRef'])}`,
               ExpressionAttributeNames: { '#entityType': 'entityType', '#epoch': 'epoch', '#tenantId': 'tenantId', '#subjectRef': 'subjectRef', '#tenantRef': 'tenantRef', '#subjectHash': 'subjectHash' },
               ExpressionAttributeValues: { ':epochType': 'subject_revocation_epoch', ':expectedEpoch': session.subjectEpoch, ':tenantId': session.tenantId, ':subjectRef': session.subjectRef, ':tenantRef': identityRefs.tenantRef, ':subjectHash': identityRefs.subjectHash },
             },
@@ -141,7 +141,7 @@ export class DynamoDbSessionEpochRepository {
         TableName: this.tableName,
         Key: sessionKey(input.tenantId, input.subjectRef, input.sessionId),
         UpdateExpression: 'SET #status = :revoked, #version = #version + :one, #revokedAt = :revokedAt, #reasonCode = :reasonCode',
-        ConditionExpression: '#entityType = :session AND #status = :active AND #version = :expectedVersion AND #sessionId = :sessionId AND ((#tenantId = :tenantId AND #subjectRef = :subjectRef AND attribute_not_exists(#tenantRef) AND attribute_not_exists(#subjectHash)) OR (attribute_not_exists(#tenantId) AND attribute_not_exists(#subjectRef) AND #tenantRef = :tenantRef AND #subjectHash = :subjectHash))',
+        ConditionExpression: `#entityType = :session AND #status = :active AND #version = :expectedVersion AND #sessionId = :sessionId AND ${buildMasIdentityCondition(['tenantId', 'subjectRef'])}`,
         ExpressionAttributeNames: {
           '#entityType': 'entityType', '#status': 'status', '#version': 'version',
           '#revokedAt': 'revokedAt', '#reasonCode': 'revocationReasonCode',
@@ -182,7 +182,7 @@ export class DynamoDbSessionEpochRepository {
         TableName: this.tableName,
         Key: epochKey(change.tenantId, change.subjectRef),
         UpdateExpression: 'SET #epoch = :nextEpoch, #updatedAt = :revokedAt, #lastReason = :reasonCode',
-        ConditionExpression: '#entityType = :epochType AND #epoch = :expectedEpoch AND ((#tenantId = :tenantId AND #subjectRef = :subjectRef AND attribute_not_exists(#tenantRef) AND attribute_not_exists(#subjectHash)) OR (attribute_not_exists(#tenantId) AND attribute_not_exists(#subjectRef) AND #tenantRef = :tenantRef AND #subjectHash = :subjectHash))',
+        ConditionExpression: `#entityType = :epochType AND #epoch = :expectedEpoch AND ${buildMasIdentityCondition(['tenantId', 'subjectRef'])}`,
         ExpressionAttributeNames: {
           '#entityType': 'entityType', '#epoch': 'epoch',
           '#updatedAt': 'updatedAt', '#lastReason': 'lastRevocationReason',
