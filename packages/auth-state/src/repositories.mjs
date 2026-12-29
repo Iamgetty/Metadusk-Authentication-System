@@ -256,9 +256,10 @@ export function validateSessionRecord(record) {
   id(record.tenantId, 'tenantId');
   id(record.subjectRef, 'subjectRef');
   id(record.clientId, 'clientId');
-  exactKeys(record, ['sessionId', 'tenantId', 'subjectRef', 'clientId', 'status', 'version', 'createdAt', 'expiresAt'], 'Session record');
+  exactKeys(record, ['sessionId', 'tenantId', 'subjectRef', 'clientId', 'status', 'version', 'subjectEpoch', 'createdAt', 'expiresAt'], 'Session record');
   if (record.status !== 'active') throw new TypeError('New sessions must begin active.');
   version(record.version, 'version');
+  if (!Number.isSafeInteger(record.subjectEpoch) || record.subjectEpoch < 0) throw new TypeError('Session subjectEpoch must be a non-negative safe integer.');
   timestamp(record.createdAt, 'createdAt');
   timestamp(record.expiresAt, 'expiresAt');
   if (Date.parse(record.expiresAt) <= Date.parse(record.createdAt)) {
@@ -272,10 +273,15 @@ export function validateSessionRecord(record) {
 
 export function validateRefreshTokenRotation(input) {
   tenantSubject(input, 'Refresh-token rotation');
-  exactKeys(input, ['tenantId', 'subjectRef', 'familyId', 'currentTokenDigest', 'successorTokenDigest', 'expectedVersion', 'rotatedAt'], 'Refresh-token rotation');
+  exactKeys(input, ['tenantId', 'subjectRef', 'familyId', 'currentTokenDigest', 'successorTokenDigest', 'expectedVersion', 'rotatedAt', 'idempotencyRef'], 'Refresh-token rotation');
   id(input.familyId, 'familyId');
   id(input.currentTokenDigest, 'currentTokenDigest');
   id(input.successorTokenDigest, 'successorTokenDigest');
+  id(input.idempotencyRef, 'idempotencyRef');
+  if (!/^hmac-sha256:v[1-9][0-9]*:[A-Za-z0-9_-]{32,}$/.test(input.currentTokenDigest) ||
+      !/^hmac-sha256:v[1-9][0-9]*:[A-Za-z0-9_-]{32,}$/.test(input.successorTokenDigest)) {
+    throw new TypeError('Refresh-token digests must be versioned keyed HMAC digests.');
+  }
   version(input.expectedVersion);
   timestamp(input.rotatedAt, 'rotatedAt');
   if (input.currentTokenDigest === input.successorTokenDigest) {
@@ -292,19 +298,24 @@ export function validateRefreshTokenRotation(input) {
     successorTokenDigest: input.successorTokenDigest,
     expectedVersion: input.expectedVersion,
     rotatedAt: input.rotatedAt,
+    idempotencyRef: input.idempotencyRef,
   });
 }
 
 export function validateSessionRevocation(input) {
   tenantSubject(input, 'Session revocation');
-  exactKeys(input, ['tenantId', 'subjectRef', 'sessionId', 'revokedAt'], 'Session revocation');
+  exactKeys(input, ['tenantId', 'subjectRef', 'sessionId', 'expectedVersion', 'revokedAt', 'reasonCode'], 'Session revocation');
   id(input.sessionId, 'sessionId');
+  version(input.expectedVersion);
+  id(input.reasonCode, 'reasonCode');
   timestamp(input.revokedAt, 'revokedAt');
   return Object.freeze({
     tenantId: input.tenantId,
     subjectRef: input.subjectRef,
     sessionId: input.sessionId,
+    expectedVersion: input.expectedVersion,
     revokedAt: input.revokedAt,
+    reasonCode: input.reasonCode,
   });
 }
 
@@ -342,23 +353,3 @@ export const AUTH_STATE_ENUMS = Object.freeze({
   sessionStatuses: Object.freeze([...SESSION_STATUSES]),
   refreshStatuses: Object.freeze([...REFRESH_STATUSES]),
 });
-
-
-/**
- * DII is authoritative for identity lifecycle; MAS applies the resulting
- * status to its own authentication state. A durable adapter MUST implement
- * applyDiiLifecycleEvent as one atomic, tenant-scoped transaction:
- * - deduplicate the DII event ID against its canonical payload;
- * - enforce monotonic statusVersion per tenant/client/principal;
- * - persist current identity status;
- * - revoke all subject sessions and refresh-token families on suspended or
- *   deleted status (never reactivate previously revoked credentials/sessions);
- * - append the supplied privacy-minimised audit event;
- * - return applied, duplicate or stale only after commit.
- *
- * The consumer never supplies bearer tokens or credential material.
- */
-export class DiiLifecycleRepository {
-  async applyDiiLifecycleEvent(_input) { notImplemented('DiiLifecycleRepository.applyDiiLifecycleEvent'); }
-  async healthCheck() { notImplemented('DiiLifecycleRepository.healthCheck'); }
-}
