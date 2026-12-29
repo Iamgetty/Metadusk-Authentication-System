@@ -131,6 +131,12 @@ test('family creation atomically checks epoch and session and creates family plu
   assert.equal(captured.input.TransactItems.length, 4);
   assert.equal(captured.input.TransactItems[0].ConditionCheck.ExpressionAttributeValues[':zero'], 4);
   assert.equal(captured.input.TransactItems[1].ConditionCheck.ExpressionAttributeValues[':zero'], 4);
+  for (const check of captured.input.TransactItems.slice(0, 2)) {
+    assert.match(check.ConditionCheck.ConditionExpression, /#tenantId = :tenantId/);
+    assert.match(check.ConditionCheck.ConditionExpression, /#subjectRef = :subjectRef/);
+    assert.match(check.ConditionCheck.ConditionExpression, /#tenantRef = :tenantRef/);
+    assert.match(check.ConditionCheck.ConditionExpression, /#subjectHash = :subjectHash/);
+  }
   const storedFamily = captured.input.TransactItems[2].Put.Item;
   // The adapter must recover sessionId from family reads to locate and validate the parent session.
   assert.equal(storedFamily.sessionId, record.sessionId);
@@ -162,6 +168,12 @@ test('rotation atomically consumes predecessor, creates one successor and record
   assert.equal(result.version, 2);
   const transaction = calls.find(command => command.constructor.name === 'TransactWriteCommand');
   assert.equal(transaction.input.TransactItems.length, 6);
+  for (const check of transaction.input.TransactItems.slice(0, 2)) {
+    assert.match(check.ConditionCheck.ConditionExpression, /#tenantId = :tenantId/);
+    assert.match(check.ConditionCheck.ConditionExpression, /#subjectRef = :subjectRef/);
+    assert.match(check.ConditionCheck.ConditionExpression, /#tenantRef = :tenantRef/);
+    assert.match(check.ConditionCheck.ConditionExpression, /#subjectHash = :subjectHash/);
+  }
   assert.match(transaction.input.TransactItems[3].Update.ConditionExpression, /#status = :active/);
   assert.match(transaction.input.TransactItems[4].Put.ConditionExpression, /attribute_not_exists/);
   const rotation = transaction.input.TransactItems[5].Put.Item;
