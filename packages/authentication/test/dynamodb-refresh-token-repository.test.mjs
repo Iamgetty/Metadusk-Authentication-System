@@ -28,7 +28,7 @@ function epochItem(epoch = 4, overrides = {}) {
 function sessionItem(subjectEpoch = 4, expiresAt = later, overrides = {}) {
   return {
     entityType: 'session',
-    ...compactMasRecordAttributes({ tenantId: 'tenant-a', subjectRef: 'subject-a', status: 'active', subjectEpoch, expiresAt }, ['tenantId', 'subjectRef']),
+    ...compactMasRecordAttributes({ tenantId: 'tenant-a', subjectRef: 'subject-a', sessionId: 'session-a', status: 'active', subjectEpoch, expiresAt }, ['tenantId', 'subjectRef']),
     ...overrides,
   };
 }
@@ -131,6 +131,9 @@ test('family creation atomically checks epoch and session and creates family plu
   assert.equal(captured.input.TransactItems.length, 4);
   assert.equal(captured.input.TransactItems[0].ConditionCheck.ExpressionAttributeValues[':zero'], 4);
   assert.equal(captured.input.TransactItems[1].ConditionCheck.ExpressionAttributeValues[':zero'], 4);
+  const sessionCheck = captured.input.TransactItems[1].ConditionCheck;
+  assert.match(sessionCheck.ConditionExpression, /#sessionId = :sessionId/);
+  assert.equal(sessionCheck.ExpressionAttributeValues[':sessionId'], record.sessionId);
   for (const check of captured.input.TransactItems.slice(0, 2)) {
     assert.match(check.ConditionCheck.ConditionExpression, /#tenantId = :tenantId/);
     assert.match(check.ConditionCheck.ConditionExpression, /#subjectRef = :subjectRef/);
@@ -178,6 +181,9 @@ test('rotation atomically consumes predecessor, creates one successor and record
   }
   assert.match(familyUpdate.ConditionExpression, /#familyRef = :familyRef/);
   assert.match(predecessorUpdate.ConditionExpression, /#tokenDigestHash = :tokenDigestHash/);
+  const sessionCheck = transaction.input.TransactItems[1].ConditionCheck;
+  assert.match(sessionCheck.ConditionExpression, /#sessionId = :sessionId/);
+  assert.equal(sessionCheck.ExpressionAttributeValues[':sessionId'], 'session-a');
   for (const check of transaction.input.TransactItems.slice(0, 2)) {
     assert.match(check.ConditionCheck.ConditionExpression, /#tenantId = :tenantId/);
     assert.match(check.ConditionCheck.ConditionExpression, /#subjectRef = :subjectRef/);
@@ -400,4 +406,29 @@ test('family revocation rejects a compact identity reference bound to another te
     compactMasRecordAttributes({ tenantId: 'tenant-a' }, ['tenantId']).tenantRef,
   );
   assert.notEqual(wrongFamily.tenantRef, captured.input.ExpressionAttributeValues[':tenantRef']);
+});
+
+
+
+test('family creation rejects a session row whose stored session id differs from its key', async () => {
+  let transactionCalls = 0;
+  const repository = new DynamoDbRefreshTokenRepository({
+    tableName: 'mas-test',
+    documentClient: { send: async command => {
+      if (command.constructor.name === 'GetCommand') {
+        if (command.input.Key.sk === 'REVOCATION_EPOCH') return { Item: epochItem() };
+        return { Item: sessionItem(4, later, { sessionId: 'session-other' }) };
+      }
+      transactionCalls += 1;
+      return {};
+    } },
+  });
+  const record = familyRecord();
+  const initialDigestRecord = {
+    tenantId: record.tenantId, subjectRef: record.subjectRef, familyId: record.familyId,
+    sessionId: record.sessionId, subjectEpoch: record.subjectEpoch, tokenDigest: digestA,
+    generation: 0, status: 'active', createdAt: at, expiresAt: later,
+  };
+  await assert.rejects(repository.createTokenFamily({ familyRecord: record, initialDigestRecord }), /Legacy identity binding mismatch: sessionId/);
+  assert.equal(transactionCalls, 0);
 });
