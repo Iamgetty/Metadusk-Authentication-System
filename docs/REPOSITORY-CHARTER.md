@@ -17,8 +17,8 @@ DII and MAS integrate through versioned, reviewed interfaces. DII must not store
 ## Persistence direction
 - MAS-owned durable authentication state is standardized on DynamoDB: enrollment intents, credentials, sessions, refresh-token families, session epochs and DII-response replay markers.
 - MAS must not require a separately running PostgreSQL service on RDS or EC2.
-- Existing PostgreSQL adapters are legacy compatibility/migration code, not permission to provision or connect a production PostgreSQL database. Retire each adapter only after its responsibility has a tested replacement and any data ownership/migration requirements are resolved.
-- DII identity, lifecycle, proofing and authorization remain authoritative in DII State Authority. Do not copy those records into MAS DynamoDB.
+- Existing PostgreSQL adapters are legacy compatibility/migration code, not permission to provision or connect a production PostgreSQL database. The active DynamoDB runtime does not import them or fall back to them. The PostgreSQL driver, integration tests and PostgreSQL CI service have been retired after the DynamoDB replacements passed CI; legacy adapter source and migration files remain non-default compatibility material pending final source retirement.
+- DII identity, lifecycle, proofing and authorization remain authoritative in DII State Authority. MAS checks current subject status through the DII State Authority integration; do not copy DII identity/lifecycle records into MAS DynamoDB.
 - Each data domain has one authoritative writer. No dual writes, silent fallback, or competing sources of truth.
 - DynamoDB resources must be explicitly provisioned and injected by an approved runtime composition; package imports and adapter constructors must not provision infrastructure.
 
