@@ -122,6 +122,8 @@ test('single-session revocation is a conditional versioned transition', async ()
   assert.match(captured.input.ConditionExpression, /#subjectRef = :subjectRef/);
   assert.match(captured.input.ConditionExpression, /#tenantRef = :tenantRef/);
   assert.match(captured.input.ConditionExpression, /#subjectHash = :subjectHash/);
+  assert.match(captured.input.ConditionExpression, /#sessionId = :sessionId/);
+  assert.equal(captured.input.ExpressionAttributeValues[':sessionId'], 'session-a');
   assert.match(captured.input.ConditionExpression, /attribute_not_exists\(#tenantRef\)/);
   assert.match(captured.input.ConditionExpression, /attribute_not_exists\(#tenantId\)/);
   assert.equal(captured.input.ExpressionAttributeValues[':tenantId'], 'tenant-a');
@@ -179,4 +181,24 @@ test('session creation rejects a compact subject epoch bound to another tenant b
     subjectEpoch: 7, createdAt: now, expiresAt: later,
   }), /Compact identity binding mismatch/);
   assert.equal(transactionCalls, 0);
+});
+
+
+
+test('session lookup fails closed when the stored session id disagrees with the requested key', async () => {
+  let calls = 0;
+  const repository = new DynamoDbSessionEpochRepository({
+    tableName: 'mas-local-test',
+    documentClient: { send: async command => {
+      calls += 1;
+      return { Item: {
+        pk: command.input.Key.pk, sk: command.input.Key.sk, entityType: 'session',
+        tenantId: 'tenant-a', subjectRef: 'subject-a', sessionId: 'session-other',
+        clientId: 'client-a', status: 'active', version: 1,
+        subjectEpoch: 7, createdAt: now, expiresAt: '2099-01-01T00:00:00.000Z',
+      } };
+    } },
+  });
+  assert.equal(await repository.findSession({ tenantId: 'tenant-a', subjectRef: 'subject-a', sessionId: 'session-a' }), null);
+  assert.equal(calls, 1);
 });
