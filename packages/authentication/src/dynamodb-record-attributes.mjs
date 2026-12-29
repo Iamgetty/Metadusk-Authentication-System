@@ -30,7 +30,7 @@ export function compactMasRecordAttributes(record, fields) {
   }
   const result = { ...record };
   for (const field of fields) {
-    const attribute = FIELDS[field];
+    const attribute = Object.hasOwn(FIELDS, field) ? FIELDS[field] : undefined;
     const value = result[field];
     if (!attribute || typeof value !== 'string' || !value) {
       throw new TypeError('A valid ' + field + ' reference is required.');
@@ -84,8 +84,11 @@ export const MAS_RECORD_REFERENCE_FIELDS = FIELDS;
  */
 export function buildMasIdentityCondition(fields) {
   if (!Array.isArray(fields) || fields.length === 0) throw new TypeError('Identity fields are required.');
+  const seen = new Set();
   return fields.map(field => {
-    const compact = FIELDS[field];
+    const compact = Object.hasOwn(FIELDS, field) ? FIELDS[field] : undefined;
+    if (seen.has(field)) throw new TypeError('Duplicate identity field: ' + field + '.');
+    seen.add(field);
     if (!compact) throw new TypeError('Unsupported identity field: ' + field + '.');
     return '((attribute_not_exists(#' + field + ') OR #' + field + ' = :' + field + ') AND ' +
       '(attribute_not_exists(#' + compact + ') OR #' + compact + ' = :' + compact + ') AND ' +
