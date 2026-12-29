@@ -156,3 +156,27 @@ test('session lookup hydrates compact tenant and subject references from trusted
   assert.equal(result.sessionId, 'session-a');
   assert.equal(result.status, 'active');
 });
+
+
+test('session creation rejects a compact subject epoch bound to another tenant before transaction', async () => {
+  let transactionCalls = 0;
+  const storedEpoch = compactMasRecordAttributes({
+    tenantId: 'tenant-b', subjectRef: 'subject-a', epoch: 7, updatedAt: now,
+  }, ['tenantId', 'subjectRef']);
+  const repository = new DynamoDbSessionEpochRepository({
+    tableName: 'mas-local-test',
+    documentClient: { send: async command => {
+      if (command.constructor.name === 'GetCommand') {
+        return { Item: { pk: 'p', sk: 'e', entityType: 'subject_revocation_epoch', ...storedEpoch } };
+      }
+      transactionCalls += 1;
+      return {};
+    } },
+  });
+  await assert.rejects(repository.createSession({
+    tenantId: 'tenant-a', subjectRef: 'subject-a', sessionId: 'session-a',
+    clientId: 'client-a', status: 'active', version: 1,
+    subjectEpoch: 7, createdAt: now, expiresAt: later,
+  }), /Compact identity binding mismatch/);
+  assert.equal(transactionCalls, 0);
+});
