@@ -96,6 +96,8 @@ export class DynamoDbRefreshTokenRepository {
     const initial = digest(input?.initialDigestRecord, record);
     const { tenantId, subjectRef, sessionId } = record;
     const identityRefs = compactMasRecordAttributes({ tenantId, subjectRef }, ['tenantId', 'subjectRef']);
+    const familyIdentityRefs = compactMasRecordAttributes({ tenantId, subjectRef, familyId }, ['tenantId', 'subjectRef', 'familyId']);
+    const predecessorIdentityRefs = compactMasRecordAttributes({ tenantId, subjectRef, familyId, tokenDigest: currentTokenDigest }, ['tenantId', 'subjectRef', 'familyId', 'tokenDigest']);
     const [epochState, sessionState] = await Promise.all([
       this.documentClient.send(new GetCommand({ TableName: this.tableName, Key: epochKey(tenantId, subjectRef), ConsistentRead: true })),
       this.documentClient.send(new GetCommand({ TableName: this.tableName, Key: sessionKey(tenantId, subjectRef, sessionId), ConsistentRead: true })),
@@ -237,18 +239,18 @@ export class DynamoDbRefreshTokenRepository {
           Update: {
             TableName: this.tableName, Key: fKey,
             UpdateExpression: 'SET #version = #version + :one, #generation = #generation + :one, #updatedAt = :rotatedAt',
-            ConditionExpression: '#entityType = :family AND #status = :active AND #version = :expectedVersion AND #generation = :expectedGeneration AND #expiresAt > :now',
-            ExpressionAttributeNames: { '#entityType': 'entityType', '#status': 'status', '#version': 'version', '#generation': 'generation', '#updatedAt': 'updatedAt', '#expiresAt': 'expiresAt' },
-            ExpressionAttributeValues: { ':family': 'refresh_family', ':active': 'active', ':one': 1, ':expectedVersion': expectedVersion, ':expectedGeneration': expectedVersion - 1, ':rotatedAt': rotatedAt, ':now': rotatedAt },
+            ConditionExpression: '#entityType = :family AND #status = :active AND #version = :expectedVersion AND #generation = :expectedGeneration AND #expiresAt > :now AND ((#tenantId = :tenantId AND #subjectRef = :subjectRef AND #familyId = :familyId AND attribute_not_exists(#tenantRef) AND attribute_not_exists(#subjectHash) AND attribute_not_exists(#familyRef)) OR (attribute_not_exists(#tenantId) AND attribute_not_exists(#subjectRef) AND attribute_not_exists(#familyId) AND #tenantRef = :tenantRef AND #subjectHash = :subjectHash AND #familyRef = :familyRef))',
+            ExpressionAttributeNames: { '#entityType': 'entityType', '#status': 'status', '#version': 'version', '#generation': 'generation', '#updatedAt': 'updatedAt', '#expiresAt': 'expiresAt', '#tenantId': 'tenantId', '#subjectRef': 'subjectRef', '#familyId': 'familyId', '#tenantRef': 'tenantRef', '#subjectHash': 'subjectHash', '#familyRef': 'familyRef' },
+            ExpressionAttributeValues: { ':family': 'refresh_family', ':active': 'active', ':one': 1, ':expectedVersion': expectedVersion, ':expectedGeneration': expectedVersion - 1, ':rotatedAt': rotatedAt, ':now': rotatedAt, ':tenantId': tenantId, ':subjectRef': subjectRef, ':familyId': familyId, ':tenantRef': familyIdentityRefs.tenantRef, ':subjectHash': familyIdentityRefs.subjectHash, ':familyRef': familyIdentityRefs.familyRef },
           },
         },
         {
           Update: {
             TableName: this.tableName, Key: currentKey,
             UpdateExpression: 'SET #status = :consumed, #consumedAt = :rotatedAt',
-            ConditionExpression: '#entityType = :digest AND #status = :active AND #generation = :expectedGeneration',
-            ExpressionAttributeNames: { '#entityType': 'entityType', '#status': 'status', '#generation': 'generation', '#consumedAt': 'consumedAt' },
-            ExpressionAttributeValues: { ':digest': 'refresh_digest', ':active': 'active', ':consumed': 'consumed', ':expectedGeneration': expectedVersion - 1, ':rotatedAt': rotatedAt },
+            ConditionExpression: '#entityType = :digest AND #status = :active AND #generation = :expectedGeneration AND ((#tenantId = :tenantId AND #subjectRef = :subjectRef AND #familyId = :familyId AND #tokenDigest = :tokenDigest AND attribute_not_exists(#tenantRef) AND attribute_not_exists(#subjectHash) AND attribute_not_exists(#familyRef) AND attribute_not_exists(#tokenDigestHash)) OR (attribute_not_exists(#tenantId) AND attribute_not_exists(#subjectRef) AND attribute_not_exists(#familyId) AND attribute_not_exists(#tokenDigest) AND #tenantRef = :tenantRef AND #subjectHash = :subjectHash AND #familyRef = :familyRef AND #tokenDigestHash = :tokenDigestHash))',
+            ExpressionAttributeNames: { '#entityType': 'entityType', '#status': 'status', '#generation': 'generation', '#consumedAt': 'consumedAt', '#tenantId': 'tenantId', '#subjectRef': 'subjectRef', '#familyId': 'familyId', '#tokenDigest': 'tokenDigest', '#tenantRef': 'tenantRef', '#subjectHash': 'subjectHash', '#familyRef': 'familyRef', '#tokenDigestHash': 'tokenDigestHash' },
+            ExpressionAttributeValues: { ':digest': 'refresh_digest', ':active': 'active', ':consumed': 'consumed', ':expectedGeneration': expectedVersion - 1, ':rotatedAt': rotatedAt, ':tenantId': tenantId, ':subjectRef': subjectRef, ':familyId': familyId, ':tokenDigest': currentTokenDigest, ':tenantRef': predecessorIdentityRefs.tenantRef, ':subjectHash': predecessorIdentityRefs.subjectHash, ':familyRef': predecessorIdentityRefs.familyRef, ':tokenDigestHash': predecessorIdentityRefs.tokenDigestHash },
           },
         },
         {
