@@ -155,14 +155,14 @@ export class DynamoDbDiiEvidenceAdministrationRepository {
         { Update: {
           TableName: this.tableName, Key: key,
           UpdateExpression: 'SET #status = :revoked, #revokedAt = :revokedAt',
-          ConditionExpression: '#status = :active AND attribute_not_exists(#revokedAt) AND #organisationId = :organisationId AND #evidenceRef = :evidenceRef',
+          ConditionExpression: '#status = :active AND (#revokedAt = :null OR attribute_not_exists(#revokedAt)) AND #organisationId = :organisationId AND #evidenceRef = :evidenceRef',
           ExpressionAttributeNames: {
             '#status': 'status', '#revokedAt': 'revokedAt',
             '#organisationId': 'organisationId', '#evidenceRef': 'evidenceRef',
             ...(type === 'subject-link' ? { '#subjectRef': 'subjectRef' } : {}),
           },
           ExpressionAttributeValues: {
-            ':active': 'active', ':revoked': 'revoked', ':revokedAt': revokedAt,
+            ':active': 'active', ':revoked': 'revoked', ':revokedAt': revokedAt, ':null': null,
             ':organisationId': organisationId, ':evidenceRef': evidenceRef,
             ...(type === 'subject-link' ? { ':subjectRef': subjectRef } : {}),
           },
