@@ -1,6 +1,7 @@
 import { createMasDynamoDbDiiEvidenceRuntime } from './create-mas-dynamodb-dii-evidence-runtime.mjs';
 import { createMasDynamoDbIdentityRegistrationRuntime } from './create-mas-dynamodb-identity-registration-runtime.mjs';
 import { createMasDynamoDbSessionRefreshRuntime } from './create-mas-dynamodb-session-refresh-runtime.mjs';
+import { DynamoDbDiiResponseReplayLedger } from './dynamodb-dii-response-replay-ledger.mjs';
 
 /**
  * Unified MAS DynamoDB composition for session/refresh persistence and
@@ -13,6 +14,10 @@ import { createMasDynamoDbSessionRefreshRuntime } from './create-mas-dynamodb-se
  */
 export function createMasDynamoDbRuntime(options = {}) {
   const sessionRefresh = createMasDynamoDbSessionRefreshRuntime(options);
+  const diiResponseReplayLedger = new DynamoDbDiiResponseReplayLedger({
+    documentClient: options.documentClient, tableName: options.tableName,
+    ...(options.clock ? { clock: options.clock } : {}),
+  });
   const evidence = createMasDynamoDbDiiEvidenceRuntime(options);
   const registrationConfigured = options.identityRegistrar !== undefined ||
     options.createIdentityRequestBinding !== undefined;
@@ -21,7 +26,7 @@ export function createMasDynamoDbRuntime(options = {}) {
     : null;
   const healthCheck = async () => {
     const checks = await Promise.all([
-      sessionRefresh.healthCheck(), evidence.healthCheck(),
+      sessionRefresh.healthCheck(), evidence.healthCheck(), diiResponseReplayLedger.healthCheck(),
       ...(registration ? [registration.healthCheck()] : []),
     ]);
     return checks.every(value => value === true);
@@ -29,6 +34,7 @@ export function createMasDynamoDbRuntime(options = {}) {
   return Object.freeze({
     sessionRepository: sessionRefresh.sessionRepository,
     refreshTokenRepository: sessionRefresh.refreshTokenRepository,
+    diiResponseReplayLedger,
     evidenceKeyRegistry: evidence.keyRegistry,
     evidenceKmsKeyBindingRepository: evidence.kmsKeyBindingRepository,
     evidenceAdministrationService: evidence.evidenceAdministrationService,
