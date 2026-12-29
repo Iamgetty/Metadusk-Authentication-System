@@ -57,7 +57,7 @@ export function hydrateMasRecordAttributes(stored, identity) {
   }
   const result = { ...stored };
   for (const [field, value] of Object.entries(identity)) {
-    const attribute = FIELDS[field];
+    const attribute = Object.hasOwn(FIELDS, field) ? FIELDS[field] : undefined;
     if (!attribute || typeof value !== 'string' || !value) {
       throw new TypeError('Invalid trusted identity context for ' + field + '.');
     }
