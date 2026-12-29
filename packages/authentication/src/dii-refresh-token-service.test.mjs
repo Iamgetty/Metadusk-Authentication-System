@@ -12,6 +12,7 @@ function harness(resolve) {
   const stateAuthorityRuntime = {
     tenantId: 'tenant-a',
     subjectReferenceRegistry: { resolve },
+    async healthCheck() { return true; },
   };
   return { calls, service: createDiiMasRefreshTokenService({ refreshTokenRepository: repository, stateAuthorityRuntime }) };
 }
