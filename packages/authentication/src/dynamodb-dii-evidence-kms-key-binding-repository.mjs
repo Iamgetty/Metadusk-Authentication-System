@@ -26,7 +26,7 @@ function bindingKey(scope, keyId) { return { pk: partition(scope), sk: 'EVIDENCE
 function eventKey(scope, keyId, action, at) { return { pk: partition(scope), sk: 'KMS_BINDING_EVENT#' + at + '#' + keyId + '#' + action }; }
 function arn(value) {
   const result = required(value, 'kmsKeyArn', 512);
-  if (!/^arn:aws[a-zA-Z-]*:kms:[a-z0-9-]+:[0-9]{12}:key\\/[A-Za-z0-9-]+$/.test(result)) throw new TypeError('kmsKeyArn must be a full AWS KMS key ARN.');
+  if (!/^arn:aws[a-zA-Z-]*:kms:[a-z0-9-]+:[0-9]{12}:key\/[A-Za-z0-9-]+$/.test(result)) throw new TypeError('kmsKeyArn must be a full AWS KMS key ARN.');
   return result;
 }
 function timestamp(clock) {
