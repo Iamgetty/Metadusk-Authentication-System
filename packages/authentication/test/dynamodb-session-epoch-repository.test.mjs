@@ -29,8 +29,8 @@ test('session creation transaction is conditional on the exact current subject e
   assert.match(epochCheck.ConditionExpression, /#subjectRef = :subjectRef/);
   assert.match(epochCheck.ConditionExpression, /#tenantRef = :tenantRef/);
   assert.match(epochCheck.ConditionExpression, /#subjectHash = :subjectHash/);
-  assert.match(epochCheck.ConditionExpression, /attribute_not_exists\\(#tenantRef\\)/);
-  assert.match(epochCheck.ConditionExpression, /attribute_not_exists\\(#tenantId\\)/);
+  assert.match(epochCheck.ConditionExpression, /attribute_not_exists\(#tenantRef\)/);
+  assert.match(epochCheck.ConditionExpression, /attribute_not_exists\(#tenantId\)/);
   assert.equal(epochCheck.ExpressionAttributeValues[':expectedEpoch'], 7);
   assert.equal(epochCheck.ExpressionAttributeValues[':tenantId'], 'tenant-a');
   assert.equal(epochCheck.ExpressionAttributeValues[':subjectRef'], 'subject-a');
