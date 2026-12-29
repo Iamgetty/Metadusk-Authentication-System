@@ -13,7 +13,7 @@ function fixture(overrides = {}) {
     createdAt: '2026-12-28T22:00:00.000Z', expiresAt: '2026-12-28T23:00:00.000Z',
   };
   const request = {
-    tenantId: 'tenant-01', sessionId: 'session-01',
+    tenantId: 'tenant-01', subjectRef: 'subject-01', sessionId: 'session-01',
     audience: 'dii-api', resource: 'account:profile', requestedScopes: ['profile:read', 'profile:write'],
   };
   const decision = {
@@ -25,7 +25,10 @@ function fixture(overrides = {}) {
   };
   let sessionReads = 0;
   const service = createMasAccessTokenIssuanceService({
-    sessionRepository: { async findSession() {
+    sessionRepository: { async findSession(key) {
+      assert.equal(key.tenantId, 'tenant-01');
+      assert.equal(key.subjectRef, 'subject-01');
+      assert.equal(key.sessionId, 'session-01');
       sessionReads += 1;
       return { ...session, ...overrides.session, ...(sessionReads > 1 ? overrides.sessionAfterAuthorization : {}) };
     } },
@@ -73,6 +76,11 @@ test('caps token expiry at durable session expiry and configured token lifetime'
   assert.equal(result.expiresAt, '2026-12-28T22:30:10.000Z');
 });
 
+test('fails closed when the session subject does not match the requested subject', async () => {
+  const f = fixture({ session: { subjectRef: 'subject-other' } });
+  await assert.rejects(f.service.issueAccessToken(f.request), /session/);
+});
+
 test('fails closed for inactive or expired sessions', async () => {
   for (const session of [
     { status: 'revoked' },
@@ -105,7 +113,7 @@ test('rechecks durable session version after the DII network decision', async ()
 
 test('rejects caller-supplied context expansion and malformed scope sets', async () => {
   const f = fixture();
-  await assert.rejects(f.service.issueAccessToken({ ...f.request, subjectRef: 'attacker-subject' }), /unsupported fields/);
+  await assert.rejects(f.service.issueAccessToken({ ...f.request, unexpectedContext: 'attacker-value' }), /unsupported fields/);
   await assert.rejects(f.service.issueAccessToken({ ...f.request, requestedScopes: ['profile:read', 'profile:read'] }), /unique list/);
   await assert.rejects(f.service.issueAccessToken({ ...f.request, requestedScopes: ['profile read'] }), /unique list/);
 });
