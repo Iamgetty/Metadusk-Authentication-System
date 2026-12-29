@@ -9,6 +9,20 @@ function id(value, field) {
   if (typeof value !== 'string' || !value || value.length > 256 || value.trim() !== value) {
     throw new TypeError(field + ' must be a non-empty trimmed identifier.');
   }
+  // Buffer.from replaces unpaired UTF-16 surrogates with U+FFFD; reject them
+  // before legacy key encoding so distinct identifiers cannot collide.
+  for (let index = 0; index < value.length; index += 1) {
+    const unit = value.charCodeAt(index);
+    if (unit >= 0xd800 && unit <= 0xdbff) {
+      const next = value.charCodeAt(index + 1);
+      if (!(next >= 0xdc00 && next <= 0xdfff)) {
+        throw new TypeError(field + ' must contain well-formed Unicode.');
+      }
+      index += 1;
+    } else if (unit >= 0xdc00 && unit <= 0xdfff) {
+      throw new TypeError(field + ' must contain well-formed Unicode.');
+    }
+  }
 }
 function utc(value, field) {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}T/.test(value) ||
