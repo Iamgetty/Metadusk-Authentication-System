@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DynamoDbSessionEpochRepository } from '../src/dynamodb-session-epoch-repository.mjs';
+import { compactMasRecordAttributes } from '../src/dynamodb-record-attributes.mjs';
 
 const now = '2026-12-20T10:00:00.000Z';
 const later = '2026-12-20T11:00:00.000Z';
@@ -24,7 +25,15 @@ test('session creation transaction is conditional on the exact current subject e
   assert.equal(captured.input.TransactItems.length, 2);
   const epochCheck = captured.input.TransactItems[0].ConditionCheck;
   assert.match(epochCheck.ConditionExpression, /#epoch = :expectedEpoch/);
+  assert.match(epochCheck.ConditionExpression, /#tenantId = :tenantId/);
+  assert.match(epochCheck.ConditionExpression, /#subjectRef = :subjectRef/);
+  assert.match(epochCheck.ConditionExpression, /#tenantRef = :tenantRef/);
+  assert.match(epochCheck.ConditionExpression, /#subjectHash = :subjectHash/);
+  assert.match(epochCheck.ConditionExpression, /attribute_not_exists\(#tenantRef\)/);
+  assert.match(epochCheck.ConditionExpression, /attribute_not_exists\(#tenantId\)/);
   assert.equal(epochCheck.ExpressionAttributeValues[':expectedEpoch'], 7);
+  assert.equal(epochCheck.ExpressionAttributeValues[':tenantId'], 'tenant-a');
+  assert.equal(epochCheck.ExpressionAttributeValues[':subjectRef'], 'subject-a');
   assert.match(captured.input.TransactItems[1].Put.ConditionExpression, /attribute_not_exists/);
 });
 
@@ -63,6 +72,12 @@ test('subject revocation compare-and-sets and increments the epoch', async () =>
   assert.equal(result.epoch, 8);
   assert.equal(captured.constructor.name, 'UpdateCommand');
   assert.match(captured.input.ConditionExpression, /#epoch = :expectedEpoch/);
+  assert.match(captured.input.ConditionExpression, /#tenantId = :tenantId/);
+  assert.match(captured.input.ConditionExpression, /#subjectRef = :subjectRef/);
+  assert.match(captured.input.ConditionExpression, /#tenantRef = :tenantRef/);
+  assert.match(captured.input.ConditionExpression, /#subjectHash = :subjectHash/);
+  assert.match(captured.input.ConditionExpression, /attribute_not_exists\(#tenantRef\)/);
+  assert.match(captured.input.ConditionExpression, /attribute_not_exists\(#tenantId\)/);
   assert.equal(captured.input.ExpressionAttributeValues[':nextEpoch'], 8);
 });
 
@@ -103,4 +118,87 @@ test('single-session revocation is a conditional versioned transition', async ()
   assert.equal(result.version, 2);
   assert.equal(captured.constructor.name, 'UpdateCommand');
   assert.match(captured.input.ConditionExpression, /#version = :expectedVersion/);
+  assert.match(captured.input.ConditionExpression, /#tenantId = :tenantId/);
+  assert.match(captured.input.ConditionExpression, /#subjectRef = :subjectRef/);
+  assert.match(captured.input.ConditionExpression, /#tenantRef = :tenantRef/);
+  assert.match(captured.input.ConditionExpression, /#subjectHash = :subjectHash/);
+  assert.match(captured.input.ConditionExpression, /#sessionId = :sessionId/);
+  assert.equal(captured.input.ExpressionAttributeValues[':sessionId'], 'session-a');
+  assert.match(captured.input.ConditionExpression, /attribute_not_exists\(#tenantRef\)/);
+  assert.match(captured.input.ConditionExpression, /attribute_not_exists\(#tenantId\)/);
+  assert.equal(captured.input.ExpressionAttributeValues[':tenantId'], 'tenant-a');
+  assert.equal(captured.input.ExpressionAttributeValues[':subjectRef'], 'subject-a');
+});
+
+
+test('session lookup hydrates compact tenant and subject references from trusted request context', async () => {
+  const session = {
+    tenantId: 'tenant-a', subjectRef: 'subject-a', sessionId: 'session-a',
+    clientId: 'client-a', status: 'active', version: 1,
+    subjectEpoch: 7, createdAt: now, expiresAt: '2099-01-01T00:00:00.000Z',
+  };
+  const storedSession = compactMasRecordAttributes(session, ['tenantId', 'subjectRef']);
+  const storedEpoch = compactMasRecordAttributes({
+    tenantId: 'tenant-a', subjectRef: 'subject-a', epoch: 7, updatedAt: now,
+  }, ['tenantId', 'subjectRef']);
+  const repository = new DynamoDbSessionEpochRepository({
+    tableName: 'mas-local-test',
+    documentClient: { send: async command => {
+      if (command.input.Key.sk.startsWith('SESSION#')) {
+        return { Item: { pk: command.input.Key.pk, sk: command.input.Key.sk, entityType: 'session', ...storedSession } };
+      }
+      return { Item: { pk: command.input.Key.pk, sk: command.input.Key.sk, entityType: 'subject_revocation_epoch', ...storedEpoch } };
+    } },
+  });
+  const result = await repository.findSession({
+    tenantId: 'tenant-a', subjectRef: 'subject-a', sessionId: 'session-a',
+  });
+  assert.equal(result.tenantId, 'tenant-a');
+  assert.equal(result.subjectRef, 'subject-a');
+  assert.equal(result.sessionId, 'session-a');
+  assert.equal(result.status, 'active');
+});
+
+
+test('session creation rejects a compact subject epoch bound to another tenant before transaction', async () => {
+  let transactionCalls = 0;
+  const storedEpoch = compactMasRecordAttributes({
+    tenantId: 'tenant-b', subjectRef: 'subject-a', epoch: 7, updatedAt: now,
+  }, ['tenantId', 'subjectRef']);
+  const repository = new DynamoDbSessionEpochRepository({
+    tableName: 'mas-local-test',
+    documentClient: { send: async command => {
+      if (command.constructor.name === 'GetCommand') {
+        return { Item: { pk: 'p', sk: 'e', entityType: 'subject_revocation_epoch', ...storedEpoch } };
+      }
+      transactionCalls += 1;
+      return {};
+    } },
+  });
+  await assert.rejects(repository.createSession({
+    tenantId: 'tenant-a', subjectRef: 'subject-a', sessionId: 'session-a',
+    clientId: 'client-a', status: 'active', version: 1,
+    subjectEpoch: 7, createdAt: now, expiresAt: later,
+  }), /Compact identity binding mismatch/);
+  assert.equal(transactionCalls, 0);
+});
+
+
+
+test('session lookup fails closed when the stored session id disagrees with the requested key', async () => {
+  let calls = 0;
+  const repository = new DynamoDbSessionEpochRepository({
+    tableName: 'mas-local-test',
+    documentClient: { send: async command => {
+      calls += 1;
+      return { Item: {
+        pk: command.input.Key.pk, sk: command.input.Key.sk, entityType: 'session',
+        tenantId: 'tenant-a', subjectRef: 'subject-a', sessionId: 'session-other',
+        clientId: 'client-a', status: 'active', version: 1,
+        subjectEpoch: 7, createdAt: now, expiresAt: '2099-01-01T00:00:00.000Z',
+      } };
+    } },
+  });
+  assert.equal(await repository.findSession({ tenantId: 'tenant-a', subjectRef: 'subject-a', sessionId: 'session-a' }), null);
+  assert.equal(calls, 1);
 });

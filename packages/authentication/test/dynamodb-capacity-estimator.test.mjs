@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { estimateDynamoDbItemBytes, estimateRefreshRotationCapacity } from '../src/dynamodb-capacity-estimator.mjs';
+import { compactMasRecordAttributes } from '../src/dynamodb-record-attributes.mjs';
 
 const id = 'A'.repeat(256);
 const encoded = 'A'.repeat(342); // base64url length for 256 ASCII bytes
@@ -69,4 +70,26 @@ test('max-accepted ASCII refresh rotation fixture produces reproducible per-item
 
 test('item sizes use UTF-8 byte lengths, not JavaScript character counts', () => {
   assert.equal(estimateDynamoDbItemBytes({ value: '😀' }), 9);
+});
+
+
+test('compact projection brings the maximum-bound rotation below the 25-WCU ceiling', () => {
+  const f = fixtures();
+  const family = compactMasRecordAttributes(f.family, ['tenantId', 'subjectRef', 'familyId']);
+  const predecessor = compactMasRecordAttributes(f.predecessor, ['tenantId', 'subjectRef', 'familyId', 'sessionId', 'tokenDigest']);
+  const successor = compactMasRecordAttributes(f.successor, ['tenantId', 'subjectRef', 'familyId', 'sessionId', 'tokenDigest']);
+  const operation = compactMasRecordAttributes(f.operation, [
+    'tenantId', 'subjectRef', 'familyId', 'idempotencyRef',
+    'predecessorDigestRef', 'successorDigestRef',
+  ]);
+  const result = estimateRefreshRotationCapacity({
+    writeItems: [family, predecessor, successor, operation],
+    conditionCheckItems: [f.epochItem, f.sessionItem],
+    strongReadItems: [f.operation, f.predecessor, f.family, f.epochItem, f.sessionItem],
+  });
+  assert.deepEqual(result.writes.map(x => x.bytes), [1667, 1843, 1807, 1850]);
+  assert.deepEqual(result.writes.map(x => x.transactionalWcu), [4, 4, 4, 4]);
+  assert.equal(result.totalTransactionalWcu, 16);
+  assert.equal(result.totalTransactionalRcu, 4);
+  assert.equal(result.totalStrongReadRcu, 5);
 });

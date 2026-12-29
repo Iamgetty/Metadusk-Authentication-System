@@ -16,7 +16,10 @@
     "./dii-mas-identity-registrar": "./src/dii-mas-identity-registrar.mjs",
     "./mas-dii-rfc9421-transport": "./src/mas-dii-rfc9421-transport.mjs",
     "./dynamodb-refresh-token-repository": "./src/dynamodb-refresh-token-repository.mjs",
-    "./dynamodb-capacity-estimator": "./src/dynamodb-capacity-estimator.mjs"
+    "./dynamodb-capacity-estimator": "./src/dynamodb-capacity-estimator.mjs",
+    "./dynamodb-key-encoding": "./src/dynamodb-key-encoding.mjs",
+    "./dynamodb-key-layout": "./src/dynamodb-key-layout.mjs",
+    "./dynamodb-record-attributes": "./src/dynamodb-record-attributes.mjs"
   },
   "scripts": {
     "test": "node --test"

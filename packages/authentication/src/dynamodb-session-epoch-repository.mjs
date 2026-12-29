@@ -1,4 +1,6 @@
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
+import { buildMasIdentityCondition, compactMasRecordAttributes, hydrateMasRecordAttributes } from './dynamodb-record-attributes.mjs';
+import { assertDynamoDbKeyByteLimits } from './dynamodb-key-byte-limits.mjs';
 import {
   DynamoDBDocumentClient, GetCommand, PutCommand, TransactWriteCommand, UpdateCommand,
 } from '@aws-sdk/lib-dynamodb';
@@ -16,10 +18,10 @@ function subjectPartition(tenantId, subjectRef) {
   return 'TENANT#' + encoded(tenantId) + '#SUBJECT#' + encoded(subjectRef);
 }
 function epochKey(tenantId, subjectRef) {
-  return { pk: subjectPartition(tenantId, subjectRef), sk: 'REVOCATION_EPOCH' };
+  return assertDynamoDbKeyByteLimits({ pk: subjectPartition(tenantId, subjectRef), sk: 'REVOCATION_EPOCH' });
 }
 function sessionKey(tenantId, subjectRef, sessionId) {
-  return { pk: subjectPartition(tenantId, subjectRef), sk: 'SESSION#' + encoded(sessionId) };
+  return assertDynamoDbKeyByteLimits({ pk: subjectPartition(tenantId, subjectRef), sk: 'SESSION#' + encoded(sessionId) });
 }
 function strip(item) {
   const { pk: _pk, sk: _sk, entityType: _entityType, ...record } = item;
@@ -48,7 +50,7 @@ export class DynamoDbSessionEpochRepository {
       TableName: this.tableName, Key: epochKey(tenantId, subjectRef), ConsistentRead: true,
     }));
     if (!response.Item || response.Item.entityType !== 'subject_revocation_epoch') return null;
-    const stored = strip(response.Item);
+    const stored = { ...hydrateMasRecordAttributes(strip(response.Item), { tenantId, subjectRef }) };
     delete stored.lastRevocationReason;
     return validateSubjectRevocationEpoch(stored);
   }
@@ -58,7 +60,7 @@ export class DynamoDbSessionEpochRepository {
     try {
       await this.documentClient.send(new PutCommand({
         TableName: this.tableName,
-        Item: { ...epochKey(tenantId, subjectRef), entityType: 'subject_revocation_epoch', ...value },
+        Item: { ...epochKey(tenantId, subjectRef), entityType: 'subject_revocation_epoch', ...compactMasRecordAttributes(value, ['tenantId', 'subjectRef']) },
         ConditionExpression: 'attribute_not_exists(pk) AND attribute_not_exists(sk)',
       }));
       return value;
@@ -79,6 +81,7 @@ export class DynamoDbSessionEpochRepository {
     });
     if (currentEpoch.epoch !== session.subjectEpoch) throw new Error('MAS session creation rejected: subject epoch is stale.');
     const key = sessionKey(session.tenantId, session.subjectRef, session.sessionId);
+    const identityRefs = compactMasRecordAttributes({ tenantId: session.tenantId, subjectRef: session.subjectRef }, ['tenantId', 'subjectRef']);
     try {
       await this.documentClient.send(new TransactWriteCommand({
         TransactItems: [
@@ -86,15 +89,15 @@ export class DynamoDbSessionEpochRepository {
             ConditionCheck: {
               TableName: this.tableName,
               Key: epochKey(session.tenantId, session.subjectRef),
-              ConditionExpression: '#entityType = :epochType AND #epoch = :expectedEpoch',
-              ExpressionAttributeNames: { '#entityType': 'entityType', '#epoch': 'epoch' },
-              ExpressionAttributeValues: { ':epochType': 'subject_revocation_epoch', ':expectedEpoch': session.subjectEpoch },
+              ConditionExpression: `#entityType = :epochType AND #epoch = :expectedEpoch AND ${buildMasIdentityCondition(['tenantId', 'subjectRef'])}`,
+              ExpressionAttributeNames: { '#entityType': 'entityType', '#epoch': 'epoch', '#tenantId': 'tenantId', '#subjectRef': 'subjectRef', '#tenantRef': 'tenantRef', '#subjectHash': 'subjectHash' },
+              ExpressionAttributeValues: { ':epochType': 'subject_revocation_epoch', ':expectedEpoch': session.subjectEpoch, ':tenantId': session.tenantId, ':subjectRef': session.subjectRef, ':tenantRef': identityRefs.tenantRef, ':subjectHash': identityRefs.subjectHash },
             },
           },
           {
             Put: {
               TableName: this.tableName,
-              Item: { ...key, entityType: 'session', ...session },
+              Item: { ...key, entityType: 'session', ...compactMasRecordAttributes(session, ['tenantId', 'subjectRef']) },
               ConditionExpression: 'attribute_not_exists(pk) AND attribute_not_exists(sk)',
             },
           },
@@ -113,7 +116,9 @@ export class DynamoDbSessionEpochRepository {
       TableName: this.tableName, Key: sessionKey(tenantId, subjectRef, sessionId), ConsistentRead: true,
     }));
     if (!response.Item || response.Item.entityType !== 'session') return null;
-    const storedSession = strip(response.Item);
+    let storedSession;
+    try { storedSession = { ...hydrateMasRecordAttributes(strip(response.Item), { tenantId, subjectRef, sessionId }) }; }
+    catch { return null; }
     delete storedSession.revokedAt;
     delete storedSession.revocationReasonCode;
     const session = validateSessionEpochBinding(storedSession);
@@ -128,24 +133,31 @@ export class DynamoDbSessionEpochRepository {
     if (!Number.isSafeInteger(input.expectedVersion) || input.expectedVersion < 1) throw new TypeError('expectedVersion is invalid.');
     if (typeof input.revokedAt !== 'string' || !Number.isFinite(Date.parse(input.revokedAt)) ||
         new Date(input.revokedAt).toISOString() !== input.revokedAt) throw new TypeError('revokedAt is invalid.');
+    const identityRefs = compactMasRecordAttributes({
+      tenantId: input.tenantId, subjectRef: input.subjectRef,
+    }, ['tenantId', 'subjectRef']);
     try {
       const response = await this.documentClient.send(new UpdateCommand({
         TableName: this.tableName,
         Key: sessionKey(input.tenantId, input.subjectRef, input.sessionId),
         UpdateExpression: 'SET #status = :revoked, #version = #version + :one, #revokedAt = :revokedAt, #reasonCode = :reasonCode',
-        ConditionExpression: '#entityType = :session AND #status = :active AND #version = :expectedVersion',
+        ConditionExpression: `#entityType = :session AND #status = :active AND #version = :expectedVersion AND #sessionId = :sessionId AND ${buildMasIdentityCondition(['tenantId', 'subjectRef'])}`,
         ExpressionAttributeNames: {
           '#entityType': 'entityType', '#status': 'status', '#version': 'version',
           '#revokedAt': 'revokedAt', '#reasonCode': 'revocationReasonCode',
+          '#tenantId': 'tenantId', '#subjectRef': 'subjectRef',
+          '#tenantRef': 'tenantRef', '#subjectHash': 'subjectHash', '#sessionId': 'sessionId',
         },
         ExpressionAttributeValues: {
           ':session': 'session', ':active': 'active', ':revoked': 'revoked',
           ':one': 1, ':expectedVersion': input.expectedVersion,
           ':revokedAt': input.revokedAt, ':reasonCode': input.reasonCode,
+          ':tenantId': input.tenantId, ':subjectRef': input.subjectRef, ':sessionId': input.sessionId,
+          ':tenantRef': identityRefs.tenantRef, ':subjectHash': identityRefs.subjectHash,
         },
         ReturnValues: 'ALL_NEW',
       }));
-      const stored = strip(response.Attributes);
+      const stored = { ...hydrateMasRecordAttributes(strip(response.Attributes), { tenantId: input.tenantId, subjectRef: input.subjectRef, sessionId: input.sessionId }) };
       delete stored.revokedAt;
       delete stored.revocationReasonCode;
       return validateSessionEpochBinding(stored);
@@ -162,15 +174,20 @@ export class DynamoDbSessionEpochRepository {
       tenantId: change.tenantId, subjectRef: change.subjectRef, updatedAt: change.revokedAt,
     });
     if (currentEpoch.epoch !== change.expectedEpoch) throw new Error('MAS subject epoch version conflict.');
+    const identityRefs = compactMasRecordAttributes({
+      tenantId: change.tenantId, subjectRef: change.subjectRef,
+    }, ['tenantId', 'subjectRef']);
     try {
       const response = await this.documentClient.send(new UpdateCommand({
         TableName: this.tableName,
         Key: epochKey(change.tenantId, change.subjectRef),
         UpdateExpression: 'SET #epoch = :nextEpoch, #updatedAt = :revokedAt, #lastReason = :reasonCode',
-        ConditionExpression: '#entityType = :epochType AND #epoch = :expectedEpoch',
+        ConditionExpression: `#entityType = :epochType AND #epoch = :expectedEpoch AND ${buildMasIdentityCondition(['tenantId', 'subjectRef'])}`,
         ExpressionAttributeNames: {
           '#entityType': 'entityType', '#epoch': 'epoch',
           '#updatedAt': 'updatedAt', '#lastReason': 'lastRevocationReason',
+          '#tenantId': 'tenantId', '#subjectRef': 'subjectRef',
+          '#tenantRef': 'tenantRef', '#subjectHash': 'subjectHash',
         },
         ExpressionAttributeValues: {
           ':epochType': 'subject_revocation_epoch',
@@ -178,10 +195,12 @@ export class DynamoDbSessionEpochRepository {
           ':nextEpoch': change.nextEpoch,
           ':revokedAt': change.revokedAt,
           ':reasonCode': change.reasonCode,
+          ':tenantId': change.tenantId, ':subjectRef': change.subjectRef,
+          ':tenantRef': identityRefs.tenantRef, ':subjectHash': identityRefs.subjectHash,
         },
         ReturnValues: 'ALL_NEW',
       }));
-      const stored = strip(response.Attributes);
+      const stored = { ...hydrateMasRecordAttributes(strip(response.Attributes), { tenantId: change.tenantId, subjectRef: change.subjectRef }) };
       delete stored.lastRevocationReason;
       return validateSubjectRevocationEpoch(stored);
     } catch (error) {
