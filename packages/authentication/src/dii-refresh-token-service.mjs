@@ -21,7 +21,8 @@ export function createDiiMasRefreshTokenService({
   if (!stateAuthorityRuntime ||
       typeof stateAuthorityRuntime.tenantId !== 'string' ||
       !stateAuthorityRuntime.subjectReferenceRegistry ||
-      typeof stateAuthorityRuntime.subjectReferenceRegistry.resolve !== 'function') {
+      typeof stateAuthorityRuntime.subjectReferenceRegistry.resolve !== 'function' ||
+      typeof stateAuthorityRuntime.healthCheck !== 'function') {
     throw new TypeError('A DII State Authority subject-reference runtime is required.');
   }
 
@@ -43,6 +44,11 @@ export function createDiiMasRefreshTokenService({
   }
 
   return Object.freeze({
+    async healthCheck() {
+      try { return await stateAuthorityRuntime.healthCheck() === true; }
+      catch { return false; }
+    },
+
     async createTokenFamily(input) {
       const record = input?.familyRecord;
       if (!record || !(await isActive(record.tenantId, record.subjectRef))) {
