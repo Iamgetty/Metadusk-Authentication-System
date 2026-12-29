@@ -46,6 +46,19 @@ export class DynamoDbSessionEpochRepository {
     this.tableName = tableName;
   }
 
+  /** Read-only readiness probe; checks table reachability without writing sentinel data. */
+  async healthCheck() {
+    try {
+      await this.documentClient.send(new GetCommand({
+        TableName: this.tableName,
+        Key: { pk: '__MAS_HEALTHCHECK__', sk: '__MAS_HEALTHCHECK__' },
+      }));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   async findSubjectEpoch({ tenantId, subjectRef }) {
     required(tenantId, 'tenantId');
     required(subjectRef, 'subjectRef');
