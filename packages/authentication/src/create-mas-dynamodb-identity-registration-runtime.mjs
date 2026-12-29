@@ -1,4 +1,3 @@
-import { GetCommand } from '@aws-sdk/lib-dynamodb';
 import { createMasIdentityRegistrationRuntime } from './create-mas-identity-registration-runtime.mjs';
 import { DynamoDbEnrollmentIntentRepository } from './dynamodb-enrollment-intent-repository.mjs';
 
@@ -33,16 +32,7 @@ export function createMasDynamoDbIdentityRegistrationRuntime({
     ...(createPasswordVerifier ? { createPasswordVerifier } : {}),
     ...(verifyPassword ? { verifyPassword } : {}),
   });
-  const healthCheck = async () => {
-    try {
-      await documentClient.send(new GetCommand({
-        TableName: tableName,
-        Key: { pk: '__MAS_HEALTHCHECK__', sk: '__MAS_HEALTHCHECK__' },
-        ConsistentRead: true,
-      }));
-      return true;
-    } catch { return false; }
-  };
+  const healthCheck = () => enrollmentIntentRepository.healthCheck();
   return Object.freeze({
     enrollmentIntentRepository,
     identityRegistrationService,
