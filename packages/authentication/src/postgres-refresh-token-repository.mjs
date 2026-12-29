@@ -14,6 +14,7 @@ function digest(value, field) {
     throw new TypeError(field + ' must be a lowercase SHA-256 digest.');
   }
 }
+
 function iso(value, field) {
   if (typeof value !== 'string' || !Number.isFinite(Date.parse(value)) ||
       new Date(value).toISOString() !== value) throw new TypeError(field + ' must be canonical UTC ISO 8601.');

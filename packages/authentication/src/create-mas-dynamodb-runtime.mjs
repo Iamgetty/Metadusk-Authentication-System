@@ -1,0 +1,58 @@
+import { createMasDynamoDbDiiEvidenceRuntime } from './create-mas-dynamodb-dii-evidence-runtime.mjs';
+import { createMasDynamoDbIdentityRegistrationRuntime } from './create-mas-dynamodb-identity-registration-runtime.mjs';
+import { createMasDynamoDbSessionRefreshRuntime } from './create-mas-dynamodb-session-refresh-runtime.mjs';
+import { DynamoDbDiiResponseReplayLedger } from './dynamodb-dii-response-replay-ledger.mjs';
+import { createDiiMasRefreshTokenService } from './dii-refresh-token-service.mjs';
+
+/**
+ * Unified MAS DynamoDB composition for session/refresh persistence and
+ * MAS-owned DII evidence. When registration ports are supplied, it also
+ * composes durable DynamoDB enrollment and credential persistence.
+ *
+ * DII identity, lifecycle, proofing and authorization remain authoritative in
+ * DII State Authority. All infrastructure and signing dependencies are
+ * explicitly injected; this factory has no PostgreSQL fallback.
+ */
+export function createMasDynamoDbRuntime(options = {}) {
+  const sessionRefresh = createMasDynamoDbSessionRefreshRuntime(options);
+  const diiResponseReplayLedger = new DynamoDbDiiResponseReplayLedger({
+    documentClient: options.documentClient, tableName: options.tableName,
+    ...(options.clock ? { clock: options.clock } : {}),
+  });
+  const evidence = createMasDynamoDbDiiEvidenceRuntime(options);
+  const refreshTokenService = options.stateAuthorityRuntime
+    ? createDiiMasRefreshTokenService({
+        refreshTokenRepository: sessionRefresh.refreshTokenRepository,
+        stateAuthorityRuntime: options.stateAuthorityRuntime,
+      })
+    : null;
+  const refreshTokenRepository = refreshTokenService ?? sessionRefresh.refreshTokenRepository;
+  const registrationConfigured = options.identityRegistrar !== undefined ||
+    options.createIdentityRequestBinding !== undefined;
+  const registration = registrationConfigured
+    ? createMasDynamoDbIdentityRegistrationRuntime(options)
+    : null;
+  const healthCheck = async () => {
+    const checks = await Promise.all([
+      sessionRefresh.healthCheck(), evidence.healthCheck(), diiResponseReplayLedger.healthCheck(),
+      ...(refreshTokenService ? [refreshTokenService.healthCheck()] : []),
+      ...(registration ? [registration.healthCheck()] : []),
+    ]);
+    return checks.every(value => value === true);
+  };
+  return Object.freeze({
+    sessionRepository: sessionRefresh.sessionRepository,
+    refreshTokenRepository,
+    ...(refreshTokenService ? { refreshTokenService } : {}),
+    diiResponseReplayLedger,
+    evidenceKeyRegistry: evidence.keyRegistry,
+    evidenceKmsKeyBindingRepository: evidence.kmsKeyBindingRepository,
+    evidenceAdministrationService: evidence.evidenceAdministrationService,
+    subjectTrustProvider: evidence.subjectTrustProvider,
+    ...(registration ? {
+      enrollmentIntentRepository: registration.enrollmentIntentRepository,
+      identityRegistrationService: registration.identityRegistrationService,
+    } : {}),
+    healthCheck,
+  });
+}

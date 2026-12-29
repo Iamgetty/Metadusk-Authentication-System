@@ -30,7 +30,24 @@
     "./postgres-refresh-token-repository": "./src/postgres-refresh-token-repository.mjs",
     "./access-token-jwt-profile": "./src/access-token-jwt-profile.mjs",
     "./access-token-issuance-service": "./src/access-token-issuance-service.mjs",
-    "./dii-session-validation-service": "./src/dii-session-validation-service.mjs"
+    "./dii-session-validation-service": "./src/dii-session-validation-service.mjs",
+    "./dynamodb-dii-response-replay-ledger": "./src/dynamodb-dii-response-replay-ledger.mjs",
+    "./dynamodb-dii-evidence-repository": "./src/dynamodb-dii-evidence-repository.mjs",
+    "./dynamodb-dii-evidence-administration-repository": "./src/dynamodb-dii-evidence-administration-repository.mjs",
+    "./dynamodb-dii-evidence-key-registry": "./src/dynamodb-dii-evidence-key-registry.mjs",
+    "./dynamodb-dii-evidence-kms-key-binding-repository": "./src/dynamodb-dii-evidence-kms-key-binding-repository.mjs",
+    "./create-mas-dynamodb-dii-evidence-runtime": "./src/create-mas-dynamodb-dii-evidence-runtime.mjs",
+    "./dynamodb-refresh-token-repository": "./src/dynamodb-refresh-token-repository.mjs",
+    "./dynamodb-session-epoch-repository": "./src/dynamodb-session-epoch-repository.mjs",
+    "./dynamodb-capacity-estimator": "./src/dynamodb-capacity-estimator.mjs",
+    "./dynamodb-key-byte-limits": "./src/dynamodb-key-byte-limits.mjs",
+    "./dynamodb-key-encoding": "./src/dynamodb-key-encoding.mjs",
+    "./dynamodb-key-layout": "./src/dynamodb-key-layout.mjs",
+    "./dynamodb-record-attributes": "./src/dynamodb-record-attributes.mjs",
+    "./create-mas-dynamodb-session-refresh-runtime": "./src/create-mas-dynamodb-session-refresh-runtime.mjs",
+    "./create-mas-dynamodb-runtime": "./src/create-mas-dynamodb-runtime.mjs",
+    "./create-mas-dynamodb-identity-registration-runtime": "./src/create-mas-dynamodb-identity-registration-runtime.mjs",
+    "./dii-refresh-token-service": "./src/dii-refresh-token-service.mjs"
   },
   "scripts": {
     "test": "node --test"
@@ -40,7 +57,6 @@
     "@metadusk/mas-auth-state": "0.1.0",
     "@aws-sdk/client-dynamodb": "3.1192.0",
     "@aws-sdk/lib-dynamodb": "3.1192.0",
-    "@misskey-dev/node-http-message-signatures": "1.1.3",
-    "pg": "^8.23.1"
+    "@misskey-dev/node-http-message-signatures": "1.1.3"
   }
 }

@@ -78,6 +78,17 @@ export class DynamoDbEnrollmentIntentRepository extends EnrollmentIntentReposito
     this.tableName = tableName;
   }
 
+  async healthCheck() {
+    try {
+      await this.documentClient.send(new GetCommand({
+        TableName: this.tableName,
+        Key: { pk: '__MAS_HEALTHCHECK__', sk: '__MAS_HEALTHCHECK__' },
+        ConsistentRead: true,
+      }));
+      return true;
+    } catch { return false; }
+  }
+
   async reserveEnrollmentIntent(record) {
     const valid = validateEnrollmentIntentRecord(record);
     const key = validateEnrollmentIntentKey({

@@ -91,7 +91,7 @@ test('challenge consumption is explicitly bound to tenant, subject and purpose',
 test('session records reject bearer token material and require expiry', () => {
   const session = {
     sessionId: 'session-1', tenantId: 'tenant-a', subjectRef: 'subject-a',
-    clientId: 'client-a', status: 'active', version: 1, createdAt: now, expiresAt: later,
+    clientId: 'client-a', status: 'active', version: 1, subjectEpoch: 0, createdAt: now, expiresAt: later,
   };
   assert.equal(validateSessionRecord(session).sessionId, 'session-1');
   assert.throws(() => validateSessionRecord({ ...session, refreshToken: 'bearer-value' }));
@@ -103,8 +103,8 @@ test('session records reject bearer token material and require expiry', () => {
 test('refresh rotation is tenant-bound, versioned and accepts digests only', () => {
   const input = {
     tenantId: 'tenant-a', subjectRef: 'subject-a', familyId: 'family-1',
-    currentTokenDigest: 'sha256:old', successorTokenDigest: 'sha256:new',
-    expectedVersion: 3, rotatedAt: later,
+    currentTokenDigest: 'hmac-sha256:v1:' + 'A'.repeat(43), successorTokenDigest: 'hmac-sha256:v1:' + 'B'.repeat(43),
+    expectedVersion: 3, rotatedAt: later, idempotencyRef: 'rotation-request-1',
   };
   assert.deepEqual(validateRefreshTokenRotation(input), input);
   assert.throws(() => validateRefreshTokenRotation({ ...input, successorTokenDigest: 'sha256:old' }));
@@ -116,7 +116,7 @@ test('refresh rotation is tenant-bound, versioned and accepts digests only', () 
 test('session revocation and authenticator mutations require tenant and expected version', () => {
   const revoke = {
     tenantId: 'tenant-a', subjectRef: 'subject-a', sessionId: 'session-1',
-    revokedAt: later,
+    expectedVersion: 1, revokedAt: later, reasonCode: 'user_request',
   };
   assert.deepEqual(validateSessionRevocation(revoke), revoke);
   const mutation = {
