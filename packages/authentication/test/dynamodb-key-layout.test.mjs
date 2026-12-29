@@ -78,3 +78,19 @@ test('rejects unpaired UTF-16 surrogates instead of hashing replacement characte
     tenantId: 'tenant-a', subjectRef: 'subject-a', sessionId: 'valid-\ud83d\ude00',
   }));
 });
+
+
+test('rejects malformed UTF-16 in every identity component used by bounded keys', () => {
+  const malformed = 'prefix-\\ud800-suffix';
+  const cases = [
+    ['session', { tenantId: malformed, subjectRef: 'subject-a', sessionId: 'session-a' }],
+    ['session', { tenantId: 'tenant-a', subjectRef: malformed, sessionId: 'session-a' }],
+    ['refresh-family', { tenantId: 'tenant-a', subjectRef: 'subject-a', familyId: malformed }],
+    ['refresh-rotation', {
+      tenantId: 'tenant-a', subjectRef: 'subject-a', familyId: 'family-a', idempotencyRef: malformed,
+    }],
+  ];
+  for (const [type, identity] of cases) {
+    assert.throws(() => masDynamoDbRecordKeyCandidates(type, identity), /well-formed Unicode/);
+  }
+});
