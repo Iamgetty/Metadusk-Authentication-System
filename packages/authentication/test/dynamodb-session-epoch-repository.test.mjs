@@ -22,7 +22,7 @@ test('session creation transaction is conditional on the exact current subject e
   };
   assert.deepEqual(await repository.createSession(session), session);
   assert.equal(captured.constructor.name, 'TransactWriteCommand');
-  assert.equal(captured.input.TransactItems.length, 2);
+  assert.equal(captured.input.TransactItems.length, 3);
   const epochCheck = captured.input.TransactItems[0].ConditionCheck;
   assert.match(epochCheck.ConditionExpression, /#epoch = :expectedEpoch/);
   assert.match(epochCheck.ConditionExpression, /#tenantId = :tenantId/);
@@ -201,4 +201,79 @@ test('session lookup fails closed when the stored session id disagrees with the 
   });
   assert.equal(await repository.findSession({ tenantId: 'tenant-a', subjectRef: 'subject-a', sessionId: 'session-a' }), null);
   assert.equal(calls, 1);
+});
+
+
+test('session creation atomically writes a tenant-scoped locator beside the subject session', async () => {
+  let transaction;
+  const repository = new DynamoDbSessionEpochRepository({
+    tableName: 'mas-local-test',
+    documentClient: { send: async command => {
+      if (command.constructor.name === 'GetCommand') return { Item: {
+        pk: 'epoch', sk: 'REVOCATION_EPOCH', entityType: 'subject_revocation_epoch',
+        tenantId: 'tenant-a', subjectRef: 'subject-a', epoch: 7, updatedAt: now,
+      } };
+      transaction = command;
+      return {};
+    } },
+  });
+  await repository.createSession({
+    tenantId: 'tenant-a', subjectRef: 'subject-a', sessionId: 'session-locator-a',
+    clientId: 'client-a', status: 'active', version: 1,
+    subjectEpoch: 7, createdAt: now, expiresAt: '2099-01-01T00:00:00.000Z',
+  });
+  assert.equal(transaction.input.TransactItems.length, 3);
+  const locatorPut = transaction.input.TransactItems[2].Put;
+  assert.equal(locatorPut.Item.entityType, 'session_locator');
+  assert.match(locatorPut.Key?.pk ?? locatorPut.Item.pk, /^TENANT#/);
+  assert.match(locatorPut.Item.sk, /^SESSION#/);
+  assert.match(locatorPut.ConditionExpression, /attribute_not_exists/);
+  assert.equal(locatorPut.Item.subjectRef, undefined);
+  assert.equal(typeof locatorPut.Item.subjectHash, 'string');
+});
+
+test('tenant/session lookup resolves the trusted subject locator then validates the durable session epoch', async () => {
+  const session = {
+    tenantId: 'tenant-a', subjectRef: 'subject-a', sessionId: 'session-locator-b',
+    clientId: 'client-a', status: 'active', version: 1,
+    subjectEpoch: 7, createdAt: now, expiresAt: '2099-01-01T00:00:00.000Z',
+  };
+  const storedLocator = compactMasRecordAttributes({
+    tenantId: session.tenantId, subjectRef: session.subjectRef, sessionId: session.sessionId,
+  }, ['tenantId', 'subjectRef', 'sessionId']);
+  const storedSession = compactMasRecordAttributes(session, ['tenantId', 'subjectRef']);
+  const storedEpoch = compactMasRecordAttributes({
+    tenantId: session.tenantId, subjectRef: session.subjectRef, epoch: 7, updatedAt: now,
+  }, ['tenantId', 'subjectRef']);
+  const calls = [];
+  const repository = new DynamoDbSessionEpochRepository({
+    tableName: 'mas-local-test',
+    documentClient: { send: async command => {
+      calls.push(command.input.Key);
+      if (calls.length === 1) return { Item: {
+        ...command.input.Key, entityType: 'session_locator', ...storedLocator,
+      } };
+      if (command.input.Key.sk.startsWith('SESSION#')) return { Item: {
+        ...command.input.Key, entityType: 'session', ...storedSession,
+      } };
+      return { Item: {
+        ...command.input.Key, entityType: 'subject_revocation_epoch', ...storedEpoch,
+      } };
+    } },
+  });
+  const found = await repository.findSession({ tenantId: session.tenantId, sessionId: session.sessionId });
+  assert.equal(found.subjectRef, 'subject-a');
+  assert.equal(found.sessionId, session.sessionId);
+  assert.equal(calls.length, 3);
+  assert.match(calls[0].pk, /^TENANT#/);
+  assert.match(calls[0].sk, /^SESSION#/);
+  assert.match(calls[1].pk, /#SUBJECT#/);
+});
+
+test('tenant/session lookup fails closed when the locator is missing or has the wrong entity type', async () => {
+  const repository = new DynamoDbSessionEpochRepository({
+    tableName: 'mas-local-test',
+    documentClient: { send: async () => ({ Item: { entityType: 'session', subjectRef: 'subject-a' } }) },
+  });
+  assert.equal(await repository.findSession({ tenantId: 'tenant-a', sessionId: 'missing' }), null);
 });
