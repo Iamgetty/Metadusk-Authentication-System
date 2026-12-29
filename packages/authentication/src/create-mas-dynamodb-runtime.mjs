@@ -23,10 +23,10 @@ export function createMasDynamoDbRuntime(options = {}) {
   const refreshTokenService = options.stateAuthorityRuntime
     ? createDiiMasRefreshTokenService({
         refreshTokenRepository: sessionRefresh.refreshTokenRepository,
-    ...(refreshTokenService ? { refreshTokenService } : {}),
         stateAuthorityRuntime: options.stateAuthorityRuntime,
       })
     : null;
+  const refreshTokenRepository = refreshTokenService ?? sessionRefresh.refreshTokenRepository;
   const registrationConfigured = options.identityRegistrar !== undefined ||
     options.createIdentityRequestBinding !== undefined;
   const registration = registrationConfigured
@@ -42,7 +42,8 @@ export function createMasDynamoDbRuntime(options = {}) {
   };
   return Object.freeze({
     sessionRepository: sessionRefresh.sessionRepository,
-    refreshTokenRepository: sessionRefresh.refreshTokenRepository,
+    refreshTokenRepository,
+    ...(refreshTokenService ? { refreshTokenService } : {}),
     diiResponseReplayLedger,
     evidenceKeyRegistry: evidence.keyRegistry,
     evidenceKmsKeyBindingRepository: evidence.kmsKeyBindingRepository,
