@@ -109,8 +109,9 @@ export class MasAccessTokenIssuanceService {
   }
 
   async issueAccessToken(input = {}) {
-    exactKeys(input, ['tenantId', 'sessionId', 'audience', 'resource', 'requestedScopes'], 'Access-token request');
+    exactKeys(input, ['tenantId', 'subjectRef', 'sessionId', 'audience', 'resource', 'requestedScopes'], 'Access-token request');
     text(input.tenantId, 'tenantId', 256);
+    text(input.subjectRef, 'subjectRef', 256);
     text(input.sessionId, 'sessionId', 256);
     text(input.audience, 'audience');
     text(input.resource, 'resource');
@@ -125,10 +126,11 @@ export class MasAccessTokenIssuanceService {
 
     const session = await this.sessionRepository.findSession({
       tenantId: input.tenantId,
+      subjectRef: input.subjectRef,
       sessionId: input.sessionId,
     });
-    if (!session || session.tenantId !== input.tenantId || session.sessionId !== input.sessionId ||
-        session.status !== 'active') {
+    if (!session || session.tenantId !== input.tenantId || session.subjectRef !== input.subjectRef ||
+        session.sessionId !== input.sessionId || session.status !== 'active') {
       throw new Error('An active durable MAS session is required.');
     }
     text(session.subjectRef, 'session.subjectRef');
@@ -158,6 +160,7 @@ export class MasAccessTokenIssuanceService {
     // mutation observed during that call cannot result in a newly signed token.
     const currentSession = await this.sessionRepository.findSession({
       tenantId: input.tenantId,
+      subjectRef: input.subjectRef,
       sessionId: input.sessionId,
     });
     if (!currentSession || currentSession.status !== 'active' ||
