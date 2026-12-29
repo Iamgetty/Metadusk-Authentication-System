@@ -72,6 +72,19 @@ export class DynamoDbSessionEpochRepository {
     }
   }
 
+  /** Read-only readiness probe; it verifies table reachability without creating sentinel data. */
+  async healthCheck() {
+    try {
+      await this.documentClient.send(new GetCommand({
+        TableName: this.tableName,
+        Key: { pk: '__MAS_HEALTHCHECK__', sk: '__MAS_HEALTHCHECK__' },
+      }));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   async createSession(input) {
     const session = validateSessionEpochBinding(input);
     if (session.status !== 'active') throw new TypeError('New sessions must begin active.');
