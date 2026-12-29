@@ -13,9 +13,8 @@ const policy = Object.freeze({
   maxTokenLifetimeSeconds: 600,
 });
 const { publicKey, privateKey } = generateKeyPairSync('ed25519');
-const { publicKey: unrelatedPublicKey } = generateKeyPairSync('ed25519');
 
-function createService({ sessionStatus = 'active' } = {}) {
+function createService({ sessionStatus = 'active', publicKeyHealthy = true } = {}) {
   const session = {
     tenantId: 'tenant-test',
     sessionId: 'session-test',
@@ -56,7 +55,7 @@ function createService({ sessionStatus = 'active' } = {}) {
     async getPublicKey(kid) {
       return kid === 'mas-test-key' ? publicKey : null;
     },
-    async healthCheck() { return true; },
+    async healthCheck() { return publicKeyHealthy; },
   };
   const accessTokenVerifier = {
     verifyAccessToken(token) {
@@ -136,7 +135,7 @@ test('rejects an expired token under the explicit MAS verification policy', asyn
   assert.equal(await service.authenticate(token), null);
 });
 
-test('health check fails closed when the trusted public key cannot be resolved', async () => {
-  const service = createService();
-  assert.equal(await service.healthCheck(), true);
+test('health check fails closed when the trusted public-key provider is unhealthy', async () => {
+  const service = createService({ publicKeyHealthy: false });
+  assert.equal(await service.healthCheck(), false);
 });
