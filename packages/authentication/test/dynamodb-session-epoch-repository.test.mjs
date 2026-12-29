@@ -202,3 +202,29 @@ test('session lookup fails closed when the stored session id disagrees with the 
   assert.equal(await repository.findSession({ tenantId: 'tenant-a', subjectRef: 'subject-a', sessionId: 'session-a' }), null);
   assert.equal(calls, 1);
 });
+
+
+test('health check performs a read-only table reachability probe and fails closed', async () => {
+  let calls = 0;
+  const repository = new DynamoDbSessionEpochRepository({
+    tableName: 'mas-local-test',
+    documentClient: { send: async command => {
+      calls += 1;
+      assert.equal(command.constructor.name, 'GetCommand');
+      assert.equal(command.input.TableName, 'mas-local-test');
+      assert.deepEqual(command.input.Key, {
+        pk: '__MAS_HEALTHCHECK__',
+        sk: '__MAS_HEALTHCHECK__',
+      });
+      return {};
+    } },
+  });
+  assert.equal(await repository.healthCheck(), true);
+  assert.equal(calls, 1);
+
+  const unavailable = new DynamoDbSessionEpochRepository({
+    tableName: 'mas-local-test',
+    documentClient: { send: async () => { throw new Error('unavailable'); } },
+  });
+  assert.equal(await unavailable.healthCheck(), false);
+});
