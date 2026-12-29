@@ -114,9 +114,9 @@ export class DynamoDbRefreshTokenRepository {
         {
           ConditionCheck: {
             TableName: this.tableName, Key: epochKey(tenantId, subjectRef),
-            ConditionExpression: `#entityType = :epochType AND #epoch = :zero AND ${buildMasIdentityCondition(['tenantId', 'subjectRef'])}`,
+            ConditionExpression: `#entityType = :epochType AND #epoch = :expectedEpoch AND ${buildMasIdentityCondition(['tenantId', 'subjectRef'])}`,
             ExpressionAttributeNames: { '#entityType': 'entityType', '#epoch': 'epoch', '#tenantId': 'tenantId', '#subjectRef': 'subjectRef', '#tenantRef': 'tenantRef', '#subjectHash': 'subjectHash' },
-            ExpressionAttributeValues: { ':epochType': 'subject_revocation_epoch', ':zero': record.subjectEpoch, ':tenantId': tenantId, ':subjectRef': subjectRef, ':tenantRef': identityRefs.tenantRef, ':subjectHash': identityRefs.subjectHash },
+            ExpressionAttributeValues: { ':epochType': 'subject_revocation_epoch', ':expectedEpoch': record.subjectEpoch, ':tenantId': tenantId, ':subjectRef': subjectRef, ':tenantRef': identityRefs.tenantRef, ':subjectHash': identityRefs.subjectHash },
           },
         },
         {
