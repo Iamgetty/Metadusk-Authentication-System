@@ -1,7 +1,8 @@
 import { dirname, isAbsolute, resolve } from 'node:path';
 import { lstatSync, realpathSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
-import { createMasDiiAuthenticationRuntime } from './create-mas-dii-authentication-runtime.mjs';
+import { verifyMasAccessToken } from './access-token-jwt-profile.mjs';
+import { createDiiMasAuthenticationService as createDiiSessionValidator } from './dii-session-validation-service.mjs';
 
 const MODULE_ENV = 'MAS_DII_AUTHENTICATION_DEPENDENCIES_MODULE';
 
@@ -32,11 +33,49 @@ function assertTrustedModulePath(modulePath) {
   return resolved;
 }
 
+function composeDiiAuthenticationRuntime({
+  sessionRepository, publicKeyProvider, verificationPolicy, stateAuthorityRuntime, clock = () => new Date(),
+} = {}) {
+  if (!sessionRepository || typeof sessionRepository.findSession !== 'function' ||
+      typeof sessionRepository.healthCheck !== 'function') {
+    throw new TypeError('A durable, health-checked MAS session repository is required.');
+  }
+  if (!publicKeyProvider || typeof publicKeyProvider.getPublicKey !== 'function' ||
+      typeof publicKeyProvider.healthCheck !== 'function') {
+    throw new TypeError('A health-checked MAS public-key provider is required.');
+  }
+  if (!verificationPolicy || typeof verificationPolicy.issuer !== 'string' ||
+      !verificationPolicy.issuer.trim() || typeof verificationPolicy.audience !== 'string' ||
+      !verificationPolicy.audience.trim() ||
+      !Number.isSafeInteger(verificationPolicy.clockSkewSeconds) || verificationPolicy.clockSkewSeconds < 0 ||
+      !Number.isSafeInteger(verificationPolicy.maxTokenLifetimeSeconds) || verificationPolicy.maxTokenLifetimeSeconds < 1) {
+    throw new TypeError('Explicit MAS issuer, audience, clock-skew and token-lifetime policy is required.');
+  }
+  if (typeof clock !== 'function') throw new TypeError('A clock function is required.');
+  const accessTokenVerifier = Object.freeze({
+    verifyAccessToken(token) {
+      return verifyMasAccessToken({
+        token, keyProvider: publicKeyProvider, policy: verificationPolicy,
+        clock: () => {
+          const instant = clock();
+          if (!(instant instanceof Date) || !Number.isFinite(instant.getTime())) {
+            throw new TypeError('Clock must return a valid Date.');
+          }
+          return Math.floor(instant.getTime() / 1000);
+        },
+      });
+    },
+    async healthCheck() {
+      try { return await publicKeyProvider.healthCheck() === true; }
+      catch { return false; }
+    },
+  });
+  return createDiiSessionValidator({ sessionRepository, accessTokenVerifier, stateAuthorityRuntime, clock });
+}
+
 /**
- * DII-compatible MAS runtime entry point.
- *
- * The operator-supplied dependency module owns construction of the durable
- * session repository, public-key provider and explicit verification policy.
+ * DII-compatible MAS runtime entry point. The operator dependency module
+ * constructs durable persistence, public-key trust and explicit token policy.
  * It is trusted deployment code, never request or tenant input.
  */
 export async function createDiiMasAuthenticationService({ env = process.env, stateAuthorityRuntime } = {}) {
@@ -55,10 +94,7 @@ export async function createDiiMasAuthenticationService({ env = process.env, sta
   if (!dependencies || typeof dependencies !== 'object') {
     throw new TypeError('MAS dependency module must return a dependency object.');
   }
-  const service = createMasDiiAuthenticationRuntime({
-    ...dependencies,
-    stateAuthorityRuntime,
-  });
+  const service = composeDiiAuthenticationRuntime({ ...dependencies, stateAuthorityRuntime });
   if (await service.healthCheck() !== true) {
     throw new Error('MAS DII authentication runtime failed its initial dependency health check.');
   }
