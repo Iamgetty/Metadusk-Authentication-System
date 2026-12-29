@@ -128,7 +128,7 @@ export function createDiiMasAuthenticationService({
 
     return Object.freeze({
       identity: Object.freeze(identity),
-      authTime: claims.iat,
+      authTime: new Date(claims.iat * 1000).toISOString(),
       sessionId: session.sessionId,
       tenantId: session.tenantId,
       clientId: session.clientId,
