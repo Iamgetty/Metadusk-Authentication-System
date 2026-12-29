@@ -278,9 +278,11 @@ export function validateRefreshTokenRotation(input) {
   id(input.currentTokenDigest, 'currentTokenDigest');
   id(input.successorTokenDigest, 'successorTokenDigest');
   id(input.idempotencyRef, 'idempotencyRef');
-  if (!/^hmac-sha256:v[1-9][0-9]*:[A-Za-z0-9_-]{32,}$/.test(input.currentTokenDigest) ||
-      !/^hmac-sha256:v[1-9][0-9]*:[A-Za-z0-9_-]{32,}$/.test(input.successorTokenDigest)) {
-    throw new TypeError('Refresh-token digests must be versioned keyed HMAC digests.');
+  const validDigest = value =>
+    /^sha256:[a-f0-9]{64}$/.test(value) ||
+    /^hmac-sha256:v[1-9][0-9]*:[A-Za-z0-9_-]{32,}$/.test(value);
+  if (!validDigest(input.currentTokenDigest) || !validDigest(input.successorTokenDigest)) {
+    throw new TypeError('Refresh-token digests must be SHA-256 or versioned keyed HMAC digests.');
   }
   version(input.expectedVersion);
   timestamp(input.rotatedAt, 'rotatedAt');
