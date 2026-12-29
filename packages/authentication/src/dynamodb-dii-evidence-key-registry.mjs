@@ -148,7 +148,7 @@ export class DynamoDbDiiEvidenceKeyRegistry {
           UpdateExpression: 'SET #keyId = :keyId, #entityType = :pointerType, #updatedAt = :now',
           ConditionExpression: '#keyId = :previousKeyId',
           ExpressionAttributeNames: { '#keyId': 'keyId', '#entityType': 'entityType', '#updatedAt': 'updatedAt' },
-          ExpressionAttributeValues: { ':keyId': keyId, ':pointerType': 'dii_active_evidence_key', ':updatedAt': now, ':previousKeyId': active.Item.keyId },
+          ExpressionAttributeValues: { ':keyId': keyId, ':pointerType': 'dii_active_evidence_key', ':now': now, ':previousKeyId': active.Item.keyId },
         },
       }] : [{
         Put: {
