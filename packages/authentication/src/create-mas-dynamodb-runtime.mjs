@@ -2,6 +2,7 @@ import { createMasDynamoDbDiiEvidenceRuntime } from './create-mas-dynamodb-dii-e
 import { createMasDynamoDbIdentityRegistrationRuntime } from './create-mas-dynamodb-identity-registration-runtime.mjs';
 import { createMasDynamoDbSessionRefreshRuntime } from './create-mas-dynamodb-session-refresh-runtime.mjs';
 import { DynamoDbDiiResponseReplayLedger } from './dynamodb-dii-response-replay-ledger.mjs';
+import { createDiiMasRefreshTokenService } from './dii-refresh-token-service.mjs';
 
 /**
  * Unified MAS DynamoDB composition for session/refresh persistence and
@@ -19,6 +20,13 @@ export function createMasDynamoDbRuntime(options = {}) {
     ...(options.clock ? { clock: options.clock } : {}),
   });
   const evidence = createMasDynamoDbDiiEvidenceRuntime(options);
+  const refreshTokenService = options.stateAuthorityRuntime
+    ? createDiiMasRefreshTokenService({
+        refreshTokenRepository: sessionRefresh.refreshTokenRepository,
+    ...(refreshTokenService ? { refreshTokenService } : {}),
+        stateAuthorityRuntime: options.stateAuthorityRuntime,
+      })
+    : null;
   const registrationConfigured = options.identityRegistrar !== undefined ||
     options.createIdentityRequestBinding !== undefined;
   const registration = registrationConfigured
@@ -27,6 +35,7 @@ export function createMasDynamoDbRuntime(options = {}) {
   const healthCheck = async () => {
     const checks = await Promise.all([
       sessionRefresh.healthCheck(), evidence.healthCheck(), diiResponseReplayLedger.healthCheck(),
+      ...(refreshTokenService ? [refreshTokenService.healthCheck()] : []),
       ...(registration ? [registration.healthCheck()] : []),
     ]);
     return checks.every(value => value === true);
