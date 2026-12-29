@@ -101,7 +101,7 @@ export class DynamoDbRefreshTokenRepository {
       this.documentClient.send(new GetCommand({ TableName: this.tableName, Key: sessionKey(tenantId, subjectRef, sessionId), ConsistentRead: true })),
     ]);
     const storedEpoch = hydrateIdentityRecord(epochState.Item, 'subject_revocation_epoch', { tenantId, subjectRef });
-    const storedSession = hydrateIdentityRecord(sessionState.Item, 'session', { tenantId, subjectRef });
+    const storedSession = hydrateIdentityRecord(sessionState.Item, 'session', { tenantId, subjectRef, sessionId });
     if (storedEpoch?.epoch !== record.subjectEpoch ||
         storedSession?.status !== 'active' ||
         storedSession.subjectEpoch !== record.subjectEpoch ||
@@ -186,7 +186,7 @@ export class DynamoDbRefreshTokenRepository {
         this.documentClient.send(new GetCommand({ TableName: this.tableName, Key: sessionKey(tenantId, subjectRef, storedFamily.sessionId), ConsistentRead: true })),
       ]);
       const currentEpoch = hydrateIdentityRecord(epochNow.Item, 'subject_revocation_epoch', { tenantId, subjectRef });
-      const currentSession = hydrateIdentityRecord(sessionNow.Item, 'session', { tenantId, subjectRef });
+      const currentSession = hydrateIdentityRecord(sessionNow.Item, 'session', { tenantId, subjectRef, sessionId: storedFamily.sessionId });
       if (currentEpoch?.epoch !== storedFamily.subjectEpoch ||
           currentSession?.status !== 'active' ||
           currentSession.subjectEpoch !== storedFamily.subjectEpoch ||
@@ -213,7 +213,7 @@ export class DynamoDbRefreshTokenRepository {
       })),
     ]);
     const currentEpoch = hydrateIdentityRecord(epochState.Item, 'subject_revocation_epoch', { tenantId, subjectRef });
-    const session = hydrateIdentityRecord(sessionResponse.Item, 'session', { tenantId, subjectRef });
+    const session = hydrateIdentityRecord(sessionResponse.Item, 'session', { tenantId, subjectRef, sessionId: familyRecord.sessionId });
     if (currentEpoch?.epoch !== familyRecord.subjectEpoch || !session || session.status !== 'active' ||
         session.subjectEpoch !== familyRecord.subjectEpoch) return Object.freeze({ outcome: 'revoked', familyId });
     if (Date.parse(session.expiresAt ?? 0) <= Date.parse(rotatedAt)) return Object.freeze({ outcome: 'expired', familyId });
@@ -301,7 +301,7 @@ export class DynamoDbRefreshTokenRepository {
           this.documentClient.send(new GetCommand({ TableName: this.tableName, Key: sessionKey(tenantId, subjectRef, storedFamily.sessionId), ConsistentRead: true })),
         ]);
         const currentEpoch = hydrateIdentityRecord(epochNow.Item, 'subject_revocation_epoch', { tenantId, subjectRef });
-        const currentSession = hydrateIdentityRecord(sessionNow.Item, 'session', { tenantId, subjectRef });
+        const currentSession = hydrateIdentityRecord(sessionNow.Item, 'session', { tenantId, subjectRef, sessionId: storedFamily.sessionId });
         if (currentEpoch?.epoch !== storedFamily.subjectEpoch ||
             currentSession?.status !== 'active' ||
             currentSession.subjectEpoch !== storedFamily.subjectEpoch ||
@@ -374,7 +374,9 @@ export class DynamoDbRefreshTokenRepository {
       this.documentClient.send(new GetCommand({ TableName: this.tableName, Key: sessionKey(tenantId, subjectRef, result.sessionId), ConsistentRead: true })),
     ]);
     const currentEpoch = hydrateIdentityRecord(epochResponse.Item, 'subject_revocation_epoch', { tenantId, subjectRef });
-    const currentSession = hydrateIdentityRecord(sessionResponse.Item, 'session', { tenantId, subjectRef });
+    let currentSession;
+    try { currentSession = hydrateIdentityRecord(sessionResponse.Item, 'session', { tenantId, subjectRef, sessionId: result.sessionId }); }
+    catch { return null; }
     if (currentEpoch?.epoch !== result.subjectEpoch || currentSession?.status !== 'active' ||
         currentSession.subjectEpoch !== result.subjectEpoch || Date.parse(currentSession.expiresAt ?? 0) <= Date.now()) return null;
     return Object.freeze(result);
