@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { PostgresRefreshTokenRepository } from '../src/postgres-refresh-token-repository.mjs';
 
 const digest = (n) => 'sha256:' + String(n).padStart(64,'0');
-const keyedDigest = (n) => 'hmac-sha256:v1:' + String(n).padStart(32,'A');
+const keyedDigest = (n) => digest(n);
 const fixture = () => {
   let connected=0;
   const pool={query:async()=>({rowCount:0,rows:[]}),connect:async()=>{connected++;return {query:async()=>({rowCount:0,rows:[]}),release(){}};}};
@@ -17,7 +17,7 @@ test('rejects non-digest refresh-token material before opening a transaction',as
     tenantId:'tenant-a',subjectRef:'subject-a',familyId:'family-a',
     currentTokenDigest:'raw-refresh-token',successorTokenDigest:keyedDigest(2),
     expectedVersion:1,idempotencyRef:'rotation-ref-0001',rotatedAt:'2026-12-27T12:30:00.000Z',
-  }),/keyed HMAC/);
+  }),/SHA-256 or versioned keyed HMAC/);
   assert.equal(f.connected,0);
 });
 
