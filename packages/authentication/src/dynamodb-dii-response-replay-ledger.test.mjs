@@ -11,6 +11,7 @@ const valid = Object.freeze({
 });
 
 function harness({ now = 1_800_000_000_000 } = {}) {
+  let currentTime = now;
   const records = new Map();
   const calls = [];
   const documentClient = {
@@ -39,10 +40,11 @@ function harness({ now = 1_800_000_000_000 } = {}) {
   return {
     ledger: new DynamoDbDiiResponseReplayLedger({
       documentClient, tableName: 'metadusk-mas-session-state',
-      clock: () => new Date(now),
+      clock: () => new Date(currentTime),
     }),
     calls,
     records,
+    setNow(value) { currentTime = value; },
   };
 }
 
@@ -69,6 +71,7 @@ test('expired signatures are rejected without a write', async () => {
 test('an expired marker can be atomically replaced by a fresh signature', async () => {
   const h = harness();
   await h.ledger.consume(valid);
+  h.setNow((valid.expiresAt + 1) * 1000);
   const replacement = { ...valid, expiresAt: valid.expiresAt + 120, correlationId: 'd'.repeat(24) };
   assert.equal(await h.ledger.consume(replacement), true);
   assert.equal(await h.ledger.consume(replacement), false);
