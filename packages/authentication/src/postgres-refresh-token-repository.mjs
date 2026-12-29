@@ -10,6 +10,11 @@ function exactKeys(value, allowed, label) {
   if (unexpected.length) throw new TypeError(label+' contains unsupported fields: '+unexpected.join(', ')+'.');
 }
 function digest(value, field) {
+  if (typeof value !== 'string' || !/^sha256:[a-f0-9]{64}$/.test(value)) {
+    throw new TypeError(field + ' must be a lowercase SHA-256 digest.');
+  }
+}
+function keyedDigest(value, field) {
   if (typeof value !== 'string' || !/^hmac-sha256:v[1-9][0-9]*:[A-Za-z0-9_-]{32,}$/.test(value)) {
     throw new TypeError(field + ' must be a versioned keyed HMAC-SHA-256 digest.');
   }
@@ -78,8 +83,8 @@ export class PostgresRefreshTokenRepository {
 
   async rotateToken(input={}) {
     const value=validateRefreshTokenRotation(input);
-    digest(value.currentTokenDigest,'currentTokenDigest');
-    digest(value.successorTokenDigest,'successorTokenDigest');
+    keyedDigest(value.currentTokenDigest,'currentTokenDigest');
+    keyedDigest(value.successorTokenDigest,'successorTokenDigest');
     const client=await this.pool.connect();
     try {
       await client.query('BEGIN');
