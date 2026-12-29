@@ -43,7 +43,8 @@
     "./dynamodb-key-byte-limits": "./src/dynamodb-key-byte-limits.mjs",
     "./dynamodb-key-encoding": "./src/dynamodb-key-encoding.mjs",
     "./dynamodb-key-layout": "./src/dynamodb-key-layout.mjs",
-    "./dynamodb-record-attributes": "./src/dynamodb-record-attributes.mjs"
+    "./dynamodb-record-attributes": "./src/dynamodb-record-attributes.mjs",
+    "./create-mas-dynamodb-session-refresh-runtime": "./src/create-mas-dynamodb-session-refresh-runtime.mjs"
   },
   "scripts": {
     "test": "node --test"
