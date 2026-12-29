@@ -1,20 +1,30 @@
 import { createMasDynamoDbDiiEvidenceRuntime } from './create-mas-dynamodb-dii-evidence-runtime.mjs';
+import { createMasDynamoDbIdentityRegistrationRuntime } from './create-mas-dynamodb-identity-registration-runtime.mjs';
 import { createMasDynamoDbSessionRefreshRuntime } from './create-mas-dynamodb-session-refresh-runtime.mjs';
 
 /**
- * Unified MAS DynamoDB runtime for session/refresh persistence and MAS-owned
- * DII evidence administration/trust. DII identity and lifecycle authority
- * remains in DII State Authority. All infrastructure and signing dependencies
- * are explicitly injected; this factory has no PostgreSQL fallback.
+ * Unified MAS DynamoDB composition for session/refresh persistence and
+ * MAS-owned DII evidence. When registration ports are supplied, it also
+ * composes durable DynamoDB enrollment and credential persistence.
+ *
+ * DII identity, lifecycle, proofing and authorization remain authoritative in
+ * DII State Authority. All infrastructure and signing dependencies are
+ * explicitly injected; this factory has no PostgreSQL fallback.
  */
 export function createMasDynamoDbRuntime(options = {}) {
   const sessionRefresh = createMasDynamoDbSessionRefreshRuntime(options);
   const evidence = createMasDynamoDbDiiEvidenceRuntime(options);
+  const registrationConfigured = options.identityRegistrar !== undefined ||
+    options.createIdentityRequestBinding !== undefined;
+  const registration = registrationConfigured
+    ? createMasDynamoDbIdentityRegistrationRuntime(options)
+    : null;
   const healthCheck = async () => {
-    const [sessionsReady, evidenceReady] = await Promise.all([
+    const checks = await Promise.all([
       sessionRefresh.healthCheck(), evidence.healthCheck(),
+      ...(registration ? [registration.healthCheck()] : []),
     ]);
-    return sessionsReady === true && evidenceReady === true;
+    return checks.every(value => value === true);
   };
   return Object.freeze({
     sessionRepository: sessionRefresh.sessionRepository,
@@ -23,6 +33,10 @@ export function createMasDynamoDbRuntime(options = {}) {
     evidenceKmsKeyBindingRepository: evidence.kmsKeyBindingRepository,
     evidenceAdministrationService: evidence.evidenceAdministrationService,
     subjectTrustProvider: evidence.subjectTrustProvider,
+    ...(registration ? {
+      enrollmentIntentRepository: registration.enrollmentIntentRepository,
+      identityRegistrationService: registration.identityRegistrationService,
+    } : {}),
     healthCheck,
   });
 }
