@@ -168,6 +168,16 @@ test('rotation atomically consumes predecessor, creates one successor and record
   assert.equal(result.version, 2);
   const transaction = calls.find(command => command.constructor.name === 'TransactWriteCommand');
   assert.equal(transaction.input.TransactItems.length, 6);
+  const familyUpdate = transaction.input.TransactItems[2].Update;
+  const predecessorUpdate = transaction.input.TransactItems[3].Update;
+  for (const mutation of [familyUpdate, predecessorUpdate]) {
+    assert.match(mutation.ConditionExpression, /#tenantId = :tenantId/);
+    assert.match(mutation.ConditionExpression, /#subjectRef = :subjectRef/);
+    assert.match(mutation.ConditionExpression, /#tenantRef = :tenantRef/);
+    assert.match(mutation.ConditionExpression, /#subjectHash = :subjectHash/);
+  }
+  assert.match(familyUpdate.ConditionExpression, /#familyRef = :familyRef/);
+  assert.match(predecessorUpdate.ConditionExpression, /#tokenDigestHash = :tokenDigestHash/);
   for (const check of transaction.input.TransactItems.slice(0, 2)) {
     assert.match(check.ConditionCheck.ConditionExpression, /#tenantId = :tenantId/);
     assert.match(check.ConditionCheck.ConditionExpression, /#subjectRef = :subjectRef/);
