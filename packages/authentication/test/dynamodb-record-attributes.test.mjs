@@ -42,3 +42,29 @@ test('compact projection rejects missing references and conflicting stored hashe
     tenantId: 'tenant-b', tenantRef: stored.tenantRef,
   }, ['tenantId']), /Conflicting/);
 });
+
+
+test('mixed legacy and compact attributes hydrate only when both bindings agree', () => {
+  const compact = compactMasRecordAttributes({
+    tenantId: 'tenant-a', subjectRef: 'subject-a', status: 'active',
+  }, ['tenantId', 'subjectRef']);
+  const mixed = {
+    ...compact, tenantId: 'tenant-a', subjectRef: 'subject-a',
+  };
+  assert.deepEqual(hydrateMasRecordAttributes(mixed, {
+    tenantId: 'tenant-a', subjectRef: 'subject-a',
+  }), { tenantId: 'tenant-a', subjectRef: 'subject-a', status: 'active' });
+  assert.throws(() => hydrateMasRecordAttributes({
+    ...mixed,
+    tenantRef: compactMasRecordAttributes({ tenantId: 'tenant-b' }, ['tenantId']).tenantRef,
+  }, { tenantId: 'tenant-a', subjectRef: 'subject-a' }), /Conflicting compact identity binding/);
+});
+
+test('mixed legacy and compact attributes reject a legacy identity mismatch', () => {
+  const compact = compactMasRecordAttributes({
+    tenantId: 'tenant-a', subjectRef: 'subject-a',
+  }, ['tenantId', 'subjectRef']);
+  assert.throws(() => hydrateMasRecordAttributes({
+    ...compact, tenantId: 'tenant-b',
+  }, { tenantId: 'tenant-a', subjectRef: 'subject-a' }), /Legacy identity binding mismatch/);
+});
