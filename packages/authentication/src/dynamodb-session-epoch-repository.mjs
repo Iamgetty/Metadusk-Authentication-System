@@ -23,6 +23,9 @@ function epochKey(tenantId, subjectRef) {
 function sessionKey(tenantId, subjectRef, sessionId) {
   return assertDynamoDbKeyByteLimits({ pk: subjectPartition(tenantId, subjectRef), sk: 'SESSION#' + encoded(sessionId) });
 }
+function sessionLocatorKey(tenantId, sessionId) {
+  return assertDynamoDbKeyByteLimits({ pk: 'TENANT#' + encoded(tenantId), sk: 'SESSION#' + encoded(sessionId) });
+}
 function strip(item) {
   const { pk: _pk, sk: _sk, entityType: _entityType, ...record } = item;
   return record;
@@ -101,6 +104,19 @@ export class DynamoDbSessionEpochRepository {
               ConditionExpression: 'attribute_not_exists(pk) AND attribute_not_exists(sk)',
             },
           },
+          {
+            Put: {
+              TableName: this.tableName,
+              Item: {
+                ...sessionLocatorKey(session.tenantId, session.sessionId),
+                entityType: 'session_locator',
+                ...compactMasRecordAttributes({
+                  tenantId: session.tenantId, subjectRef: session.subjectRef, sessionId: session.sessionId,
+                }, ['tenantId', 'subjectRef', 'sessionId']),
+              },
+              ConditionExpression: 'attribute_not_exists(pk) AND attribute_not_exists(sk)',
+            },
+          },
         ],
       }));
       return session;
@@ -111,7 +127,22 @@ export class DynamoDbSessionEpochRepository {
   }
 
   async findSession({ tenantId, subjectRef, sessionId }) {
-    for (const [field, value] of Object.entries({ tenantId, subjectRef, sessionId })) required(value, field);
+    required(tenantId, 'tenantId');
+    required(sessionId, 'sessionId');
+    if (subjectRef === undefined) {
+      const locatorResponse = await this.documentClient.send(new GetCommand({
+        TableName: this.tableName, Key: sessionLocatorKey(tenantId, sessionId), ConsistentRead: true,
+      }));
+      const locator = locatorResponse.Item;
+      if (!locator || locator.entityType !== 'session_locator') return null;
+      try {
+        const hydrated = hydrateMasRecordAttributes(strip(locator), { tenantId, sessionId });
+        if (hydrated.tenantId !== tenantId || hydrated.sessionId !== sessionId ||
+            typeof hydrated.subjectRef !== 'string' || hydrated.subjectRef.length === 0) return null;
+        subjectRef = hydrated.subjectRef;
+      } catch { return null; }
+    }
+    required(subjectRef, 'subjectRef');
     const response = await this.documentClient.send(new GetCommand({
       TableName: this.tableName, Key: sessionKey(tenantId, subjectRef, sessionId), ConsistentRead: true,
     }));
