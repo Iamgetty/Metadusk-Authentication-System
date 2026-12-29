@@ -33,7 +33,10 @@
     "./dii-session-validation-service": "./src/dii-session-validation-service.mjs",
     "./dynamodb-dii-response-replay-ledger": "./src/dynamodb-dii-response-replay-ledger.mjs",
     "./dynamodb-dii-evidence-repository": "./src/dynamodb-dii-evidence-repository.mjs",
-    "./dynamodb-dii-evidence-administration-repository": "./src/dynamodb-dii-evidence-administration-repository.mjs"
+    "./dynamodb-dii-evidence-administration-repository": "./src/dynamodb-dii-evidence-administration-repository.mjs",
+    "./dynamodb-dii-evidence-key-registry": "./src/dynamodb-dii-evidence-key-registry.mjs",
+    "./dynamodb-dii-evidence-kms-key-binding-repository": "./src/dynamodb-dii-evidence-kms-key-binding-repository.mjs",
+    "./create-mas-dynamodb-dii-evidence-runtime": "./src/create-mas-dynamodb-dii-evidence-runtime.mjs"
   },
   "scripts": {
     "test": "node --test"
