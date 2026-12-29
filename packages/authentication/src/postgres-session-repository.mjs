@@ -107,8 +107,8 @@ export class PostgresSessionRepository {
     const result = await this.pool.query(
       `UPDATE mas_auth.sessions SET status='revoked',revoked_at=$4,
          version=version+1
-       WHERE tenant_id=$1 AND subject_ref=$2 AND session_id=$3 AND status='active'`,
-      [value.tenantId,value.subjectRef,value.sessionId,value.revokedAt],
+       WHERE tenant_id=$1 AND subject_ref=$2 AND session_id=$3 AND status='active' AND version=$5`,
+      [value.tenantId,value.subjectRef,value.sessionId,value.revokedAt,value.expectedVersion],
     );
     return Object.freeze({ revoked: result.rowCount === 1, affected: result.rowCount });
   }
