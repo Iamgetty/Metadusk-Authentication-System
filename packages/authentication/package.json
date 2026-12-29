@@ -22,7 +22,8 @@
     "./dynamodb-record-attributes": "./src/dynamodb-record-attributes.mjs",
     "./dii-compatible-runtime-bootstrap": "./src/dii-compatible-runtime-bootstrap.mjs",
     "./access-token-jwt-profile": "./src/access-token-jwt-profile.mjs",
-    "./dii-session-validation-service": "./src/dii-session-validation-service.mjs"
+    "./dii-session-validation-service": "./src/dii-session-validation-service.mjs",
+    "./create-production-dii-mas-dependencies": "./src/create-production-dii-mas-dependencies.mjs"
   },
   "scripts": {
     "test": "node --test"
