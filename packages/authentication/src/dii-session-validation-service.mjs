@@ -85,6 +85,7 @@ export function createDiiMasAuthenticationService({
     try {
       session = await sessionRepository.findSession({
         tenantId: claims.tenant_id,
+        subjectRef: claims.sub,
         sessionId: claims.sid,
       });
     } catch {

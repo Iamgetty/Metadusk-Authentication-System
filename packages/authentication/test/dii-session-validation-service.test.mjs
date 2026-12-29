@@ -64,8 +64,18 @@ function fixture(overrides = {}) {
 }
 
 test('authenticates only a verified active MAS session and active DII person identity', async () => {
-  const { service } = fixture();
+  const { service, sessionRepository } = fixture();
+  let lookup;
+  sessionRepository.findSession = async (key) => {
+    lookup = key;
+    return session;
+  };
   const result = await service.authenticate('header.payload.signature');
+  assert.deepEqual(lookup, {
+    tenantId: claims.tenant_id,
+    subjectRef: claims.sub,
+    sessionId: claims.sid,
+  });
   assert.equal(result.identity.id, identity.id);
   assert.equal(result.authTime, new Date(claims.iat * 1000).toISOString());
   assert.equal(result.sessionId, session.sessionId);
