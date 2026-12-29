@@ -433,3 +433,27 @@ test('family creation rejects a session row whose stored session id differs from
   await assert.rejects(repository.createTokenFamily({ familyRecord: record, initialDigestRecord }), /Legacy identity binding mismatch: sessionId/);
   assert.equal(transactionCalls, 0);
 });
+
+
+test('refresh repository rejects malformed UTF-16 identifiers before legacy key encoding', async () => {
+  let sends = 0;
+  const repository = new DynamoDbRefreshTokenRepository({
+    tableName: 'mas-test',
+    documentClient: { send: async () => { sends += 1; return {}; } },
+  });
+  const record = familyRecord();
+  const initialDigestRecord = {
+    tenantId: '\ud800', subjectRef: record.subjectRef, familyId: record.familyId,
+    sessionId: record.sessionId, subjectEpoch: record.subjectEpoch, tokenDigest: digestA,
+    generation: 0, status: 'active', createdAt: at, expiresAt: later,
+  };
+  await assert.rejects(repository.createTokenFamily({
+    familyRecord: { ...record, tenantId: '\ud800' }, initialDigestRecord,
+  }), /tenantId must contain well-formed Unicode/);
+  await assert.rejects(repository.rotateToken({
+    tenantId: 'tenant-a', subjectRef: '\udc00', familyId: 'family-a',
+    currentTokenDigest: digestA, successorTokenDigest: digestB,
+    expectedVersion: 1, rotatedAt: at, idempotencyRef: 'request-unicode',
+  }), /subjectRef must contain well-formed Unicode/);
+  assert.equal(sends, 0);
+});
