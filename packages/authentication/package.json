@@ -32,7 +32,8 @@
     "./access-token-issuance-service": "./src/access-token-issuance-service.mjs",
     "./dii-session-validation-service": "./src/dii-session-validation-service.mjs",
     "./dynamodb-dii-response-replay-ledger": "./src/dynamodb-dii-response-replay-ledger.mjs",
-    "./dynamodb-dii-evidence-repository": "./src/dynamodb-dii-evidence-repository.mjs"
+    "./dynamodb-dii-evidence-repository": "./src/dynamodb-dii-evidence-repository.mjs",
+    "./dynamodb-dii-evidence-administration-repository": "./src/dynamodb-dii-evidence-administration-repository.mjs"
   },
   "scripts": {
     "test": "node --test"
