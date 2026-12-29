@@ -1,5 +1,5 @@
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
-import { compactMasRecordAttributes, hydrateMasRecordAttributes } from './dynamodb-record-attributes.mjs';
+import { buildMasIdentityCondition, compactMasRecordAttributes, hydrateMasRecordAttributes } from './dynamodb-record-attributes.mjs';
 import { assertDynamoDbKeyByteLimits } from './dynamodb-key-byte-limits.mjs';
 import {
   DynamoDBDocumentClient, GetCommand, PutCommand, TransactWriteCommand, UpdateCommand,
@@ -114,7 +114,7 @@ export class DynamoDbRefreshTokenRepository {
         {
           ConditionCheck: {
             TableName: this.tableName, Key: epochKey(tenantId, subjectRef),
-            ConditionExpression: '#entityType = :epochType AND #epoch = :zero AND ((#tenantId = :tenantId AND #subjectRef = :subjectRef AND attribute_not_exists(#tenantRef) AND attribute_not_exists(#subjectHash)) OR (attribute_not_exists(#tenantId) AND attribute_not_exists(#subjectRef) AND #tenantRef = :tenantRef AND #subjectHash = :subjectHash))',
+            ConditionExpression: `#entityType = :epochType AND #epoch = :zero AND ${buildMasIdentityCondition(['tenantId', 'subjectRef'])}`,
             ExpressionAttributeNames: { '#entityType': 'entityType', '#epoch': 'epoch', '#tenantId': 'tenantId', '#subjectRef': 'subjectRef', '#tenantRef': 'tenantRef', '#subjectHash': 'subjectHash' },
             ExpressionAttributeValues: { ':epochType': 'subject_revocation_epoch', ':zero': record.subjectEpoch, ':tenantId': tenantId, ':subjectRef': subjectRef, ':tenantRef': identityRefs.tenantRef, ':subjectHash': identityRefs.subjectHash },
           },
@@ -122,7 +122,7 @@ export class DynamoDbRefreshTokenRepository {
         {
           ConditionCheck: {
             TableName: this.tableName, Key: sessionKey(tenantId, subjectRef, sessionId),
-            ConditionExpression: '#entityType = :session AND #status = :active AND #subjectEpoch = :zero AND #expiresAt >= :familyExpiresAt AND #expiresAt > :createdAt AND #sessionId = :sessionId AND ((#tenantId = :tenantId AND #subjectRef = :subjectRef AND attribute_not_exists(#tenantRef) AND attribute_not_exists(#subjectHash)) OR (attribute_not_exists(#tenantId) AND attribute_not_exists(#subjectRef) AND #tenantRef = :tenantRef AND #subjectHash = :subjectHash))',
+            ConditionExpression: `#entityType = :session AND #status = :active AND #subjectEpoch = :zero AND #expiresAt >= :familyExpiresAt AND #expiresAt > :createdAt AND #sessionId = :sessionId AND ${buildMasIdentityCondition(['tenantId', 'subjectRef'])}`,
             ExpressionAttributeNames: { '#entityType': 'entityType', '#status': 'status', '#subjectEpoch': 'subjectEpoch', '#expiresAt': 'expiresAt', '#tenantId': 'tenantId', '#subjectRef': 'subjectRef', '#tenantRef': 'tenantRef', '#subjectHash': 'subjectHash', '#sessionId': 'sessionId' },
             ExpressionAttributeValues: { ':session': 'session', ':active': 'active', ':zero': record.subjectEpoch, ':createdAt': record.createdAt, ':familyExpiresAt': record.expiresAt, ':tenantId': tenantId, ':subjectRef': subjectRef, ':tenantRef': identityRefs.tenantRef, ':subjectHash': identityRefs.subjectHash, ':sessionId': sessionId },
           },
@@ -222,7 +222,7 @@ export class DynamoDbRefreshTokenRepository {
         {
           ConditionCheck: {
             TableName: this.tableName, Key: epochKey(tenantId, subjectRef),
-            ConditionExpression: '#entityType = :epochType AND #epoch = :familyEpoch AND ((#tenantId = :tenantId AND #subjectRef = :subjectRef AND attribute_not_exists(#tenantRef) AND attribute_not_exists(#subjectHash)) OR (attribute_not_exists(#tenantId) AND attribute_not_exists(#subjectRef) AND #tenantRef = :tenantRef AND #subjectHash = :subjectHash))',
+            ConditionExpression: `#entityType = :epochType AND #epoch = :familyEpoch AND ${buildMasIdentityCondition(['tenantId', 'subjectRef'])}`,
             ExpressionAttributeNames: { '#entityType': 'entityType', '#epoch': 'epoch', '#tenantId': 'tenantId', '#subjectRef': 'subjectRef', '#tenantRef': 'tenantRef', '#subjectHash': 'subjectHash' },
             ExpressionAttributeValues: { ':epochType': 'subject_revocation_epoch', ':familyEpoch': familyRecord.subjectEpoch, ':tenantId': tenantId, ':subjectRef': subjectRef, ':tenantRef': identityRefs.tenantRef, ':subjectHash': identityRefs.subjectHash },
           },
@@ -230,7 +230,7 @@ export class DynamoDbRefreshTokenRepository {
         {
           ConditionCheck: {
             TableName: this.tableName, Key: sessionKey(tenantId, subjectRef, familyRecord.sessionId),
-            ConditionExpression: '#entityType = :session AND #status = :active AND #subjectEpoch = :epoch AND #expiresAt > :now AND #sessionId = :sessionId AND ((#tenantId = :tenantId AND #subjectRef = :subjectRef AND attribute_not_exists(#tenantRef) AND attribute_not_exists(#subjectHash)) OR (attribute_not_exists(#tenantId) AND attribute_not_exists(#subjectRef) AND #tenantRef = :tenantRef AND #subjectHash = :subjectHash))',
+            ConditionExpression: `#entityType = :session AND #status = :active AND #subjectEpoch = :epoch AND #expiresAt > :now AND #sessionId = :sessionId AND ${buildMasIdentityCondition(['tenantId', 'subjectRef'])}`,
             ExpressionAttributeNames: { '#entityType': 'entityType', '#status': 'status', '#subjectEpoch': 'subjectEpoch', '#expiresAt': 'expiresAt', '#tenantId': 'tenantId', '#subjectRef': 'subjectRef', '#tenantRef': 'tenantRef', '#subjectHash': 'subjectHash', '#sessionId': 'sessionId' },
             ExpressionAttributeValues: { ':session': 'session', ':active': 'active', ':epoch': familyRecord.subjectEpoch, ':now': rotatedAt, ':tenantId': tenantId, ':subjectRef': subjectRef, ':tenantRef': identityRefs.tenantRef, ':subjectHash': identityRefs.subjectHash, ':sessionId': familyRecord.sessionId },
           },
@@ -239,7 +239,7 @@ export class DynamoDbRefreshTokenRepository {
           Update: {
             TableName: this.tableName, Key: fKey,
             UpdateExpression: 'SET #version = #version + :one, #generation = #generation + :one, #updatedAt = :rotatedAt',
-            ConditionExpression: '#entityType = :family AND #status = :active AND #version = :expectedVersion AND #generation = :expectedGeneration AND #expiresAt > :now AND ((#tenantId = :tenantId AND #subjectRef = :subjectRef AND #familyId = :familyId AND attribute_not_exists(#tenantRef) AND attribute_not_exists(#subjectHash) AND attribute_not_exists(#familyRef)) OR (attribute_not_exists(#tenantId) AND attribute_not_exists(#subjectRef) AND attribute_not_exists(#familyId) AND #tenantRef = :tenantRef AND #subjectHash = :subjectHash AND #familyRef = :familyRef))',
+            ConditionExpression: `#entityType = :family AND #status = :active AND #version = :expectedVersion AND #generation = :expectedGeneration AND #expiresAt > :now AND ${buildMasIdentityCondition(['tenantId', 'subjectRef', 'familyId'])}`,
             ExpressionAttributeNames: { '#entityType': 'entityType', '#status': 'status', '#version': 'version', '#generation': 'generation', '#updatedAt': 'updatedAt', '#expiresAt': 'expiresAt', '#tenantId': 'tenantId', '#subjectRef': 'subjectRef', '#familyId': 'familyId', '#tenantRef': 'tenantRef', '#subjectHash': 'subjectHash', '#familyRef': 'familyRef' },
             ExpressionAttributeValues: { ':family': 'refresh_family', ':active': 'active', ':one': 1, ':expectedVersion': expectedVersion, ':expectedGeneration': expectedVersion - 1, ':rotatedAt': rotatedAt, ':now': rotatedAt, ':tenantId': tenantId, ':subjectRef': subjectRef, ':familyId': familyId, ':tenantRef': familyIdentityRefs.tenantRef, ':subjectHash': familyIdentityRefs.subjectHash, ':familyRef': familyIdentityRefs.familyRef },
           },
@@ -248,7 +248,7 @@ export class DynamoDbRefreshTokenRepository {
           Update: {
             TableName: this.tableName, Key: currentKey,
             UpdateExpression: 'SET #status = :consumed, #consumedAt = :rotatedAt',
-            ConditionExpression: '#entityType = :digest AND #status = :active AND #generation = :expectedGeneration AND ((#tenantId = :tenantId AND #subjectRef = :subjectRef AND #familyId = :familyId AND #tokenDigest = :tokenDigest AND attribute_not_exists(#tenantRef) AND attribute_not_exists(#subjectHash) AND attribute_not_exists(#familyRef) AND attribute_not_exists(#tokenDigestHash)) OR (attribute_not_exists(#tenantId) AND attribute_not_exists(#subjectRef) AND attribute_not_exists(#familyId) AND attribute_not_exists(#tokenDigest) AND #tenantRef = :tenantRef AND #subjectHash = :subjectHash AND #familyRef = :familyRef AND #tokenDigestHash = :tokenDigestHash))',
+            ConditionExpression: `#entityType = :digest AND #status = :active AND #generation = :expectedGeneration AND ${buildMasIdentityCondition(['tenantId', 'subjectRef', 'familyId', 'tokenDigest'])}`,
             ExpressionAttributeNames: { '#entityType': 'entityType', '#status': 'status', '#generation': 'generation', '#consumedAt': 'consumedAt', '#tenantId': 'tenantId', '#subjectRef': 'subjectRef', '#familyId': 'familyId', '#tokenDigest': 'tokenDigest', '#tenantRef': 'tenantRef', '#subjectHash': 'subjectHash', '#familyRef': 'familyRef', '#tokenDigestHash': 'tokenDigestHash' },
             ExpressionAttributeValues: { ':digest': 'refresh_digest', ':active': 'active', ':consumed': 'consumed', ':expectedGeneration': expectedVersion - 1, ':rotatedAt': rotatedAt, ':tenantId': tenantId, ':subjectRef': subjectRef, ':familyId': familyId, ':tokenDigest': currentTokenDigest, ':tenantRef': predecessorIdentityRefs.tenantRef, ':subjectHash': predecessorIdentityRefs.subjectHash, ':familyRef': predecessorIdentityRefs.familyRef, ':tokenDigestHash': predecessorIdentityRefs.tokenDigestHash },
           },
@@ -332,7 +332,7 @@ export class DynamoDbRefreshTokenRepository {
         TableName: this.tableName,
         Key: familyKey(input.tenantId, input.subjectRef, input.familyId),
         UpdateExpression: 'SET #status = :revoked, #version = #version + :one, #revokedAt = :revokedAt, #reasonCode = :reasonCode',
-        ConditionExpression: '#entityType = :family AND #status = :active AND #version = :expectedVersion AND ((#tenantId = :tenantId AND #subjectRef = :subjectRef AND #familyId = :familyId AND attribute_not_exists(#tenantRef) AND attribute_not_exists(#subjectHash) AND attribute_not_exists(#familyRef)) OR (attribute_not_exists(#tenantId) AND attribute_not_exists(#subjectRef) AND attribute_not_exists(#familyId) AND #tenantRef = :tenantRef AND #subjectHash = :subjectHash AND #familyRef = :familyRef))',
+        ConditionExpression: `#entityType = :family AND #status = :active AND #version = :expectedVersion AND ${buildMasIdentityCondition(['tenantId', 'subjectRef', 'familyId'])}`,
         ExpressionAttributeNames: {
           '#entityType': 'entityType', '#status': 'status', '#version': 'version',
           '#revokedAt': 'revokedAt', '#reasonCode': 'revocationReasonCode',
