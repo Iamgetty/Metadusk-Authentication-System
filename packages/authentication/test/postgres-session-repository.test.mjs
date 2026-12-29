@@ -9,6 +9,7 @@ const record = (overrides = {}) => ({
   clientId: 'client_0123456789',
   status: 'active',
   version: 1,
+  subjectEpoch: 0,
   createdAt: '2026-12-27T12:00:00.000Z',
   expiresAt: '2026-12-27T13:00:00.000Z',
   ...overrides,
@@ -107,7 +108,9 @@ test('session revocation is scoped by tenant, subject and session', async () => 
     tenantId: 'tenant-a',
     subjectRef: 'subject_0123456789',
     sessionId: 'session_0123456789',
+    expectedVersion: 1,
     revokedAt: '2026-12-27T12:30:00.000Z',
+    reasonCode: 'user_request',
   });
   assert.deepEqual(result, { revoked: true, affected: 1 });
   assert.match(calls[0].sql, /tenant_id=\$1 AND subject_ref=\$2 AND session_id=\$3/);
