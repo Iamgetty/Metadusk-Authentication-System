@@ -81,6 +81,7 @@ export class DynamoDbSessionEpochRepository {
     });
     if (currentEpoch.epoch !== session.subjectEpoch) throw new Error('MAS session creation rejected: subject epoch is stale.');
     const key = sessionKey(session.tenantId, session.subjectRef, session.sessionId);
+    const identityRefs = compactMasRecordAttributes({ tenantId: session.tenantId, subjectRef: session.subjectRef }, ['tenantId', 'subjectRef']);
     try {
       await this.documentClient.send(new TransactWriteCommand({
         TransactItems: [
@@ -88,9 +89,9 @@ export class DynamoDbSessionEpochRepository {
             ConditionCheck: {
               TableName: this.tableName,
               Key: epochKey(session.tenantId, session.subjectRef),
-              ConditionExpression: '#entityType = :epochType AND #epoch = :expectedEpoch',
-              ExpressionAttributeNames: { '#entityType': 'entityType', '#epoch': 'epoch' },
-              ExpressionAttributeValues: { ':epochType': 'subject_revocation_epoch', ':expectedEpoch': session.subjectEpoch },
+              ConditionExpression: '#entityType = :epochType AND #epoch = :expectedEpoch AND ((#tenantId = :tenantId AND #subjectRef = :subjectRef AND attribute_not_exists(#tenantRef) AND attribute_not_exists(#subjectHash)) OR (attribute_not_exists(#tenantId) AND attribute_not_exists(#subjectRef) AND #tenantRef = :tenantRef AND #subjectHash = :subjectHash))',
+              ExpressionAttributeNames: { '#entityType': 'entityType', '#epoch': 'epoch', '#tenantId': 'tenantId', '#subjectRef': 'subjectRef', '#tenantRef': 'tenantRef', '#subjectHash': 'subjectHash' },
+              ExpressionAttributeValues: { ':epochType': 'subject_revocation_epoch', ':expectedEpoch': session.subjectEpoch, ':tenantId': session.tenantId, ':subjectRef': session.subjectRef, ':tenantRef': identityRefs.tenantRef, ':subjectHash': identityRefs.subjectHash },
             },
           },
           {

@@ -348,3 +348,34 @@ test('family revocation condition-checks the tenant, subject and family identity
   assert.match(captured.input.ConditionExpression, /attribute_not_exists\(#tenantId\)/);
   assert.equal(captured.input.ExpressionAttributeValues[':tenantRef'], compactMasRecordAttributes({ tenantId: 'tenant-a' }, ['tenantId']).tenantRef);
 });
+
+
+test('family revocation rejects a compact identity reference bound to another tenant', async () => {
+  const wrongFamily = compactMasRecordAttributes({
+    ...familyRecord(), tenantId: 'tenant-b',
+  }, ['tenantId', 'subjectRef', 'familyId']);
+  let captured;
+  const repository = new DynamoDbRefreshTokenRepository({
+    tableName: 'mas-test',
+    documentClient: { send: async command => {
+      captured = command;
+      const expectedTenantRef = command.input.ExpressionAttributeValues[':tenantRef'];
+      if (wrongFamily.tenantRef !== expectedTenantRef) {
+        const error = new Error('Conditional identity mismatch.');
+        error.name = 'ConditionalCheckFailedException';
+        throw error;
+      }
+      throw new Error('The mismatched compact identity must never be accepted.');
+    } },
+  });
+  await assert.rejects(repository.revokeTokenFamily({
+    tenantId: 'tenant-a', subjectRef: 'subject-a', familyId: 'family-a',
+    expectedVersion: 1, revokedAt: later, reasonCode: 'user_request',
+  }), /version conflict/);
+  assert.equal(captured.constructor.name, 'UpdateCommand');
+  assert.equal(
+    captured.input.ExpressionAttributeValues[':tenantRef'],
+    compactMasRecordAttributes({ tenantId: 'tenant-a' }, ['tenantId']).tenantRef,
+  );
+  assert.notEqual(wrongFamily.tenantRef, captured.input.ExpressionAttributeValues[':tenantRef']);
+});

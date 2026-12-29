@@ -25,7 +25,15 @@ test('session creation transaction is conditional on the exact current subject e
   assert.equal(captured.input.TransactItems.length, 2);
   const epochCheck = captured.input.TransactItems[0].ConditionCheck;
   assert.match(epochCheck.ConditionExpression, /#epoch = :expectedEpoch/);
+  assert.match(epochCheck.ConditionExpression, /#tenantId = :tenantId/);
+  assert.match(epochCheck.ConditionExpression, /#subjectRef = :subjectRef/);
+  assert.match(epochCheck.ConditionExpression, /#tenantRef = :tenantRef/);
+  assert.match(epochCheck.ConditionExpression, /#subjectHash = :subjectHash/);
+  assert.match(epochCheck.ConditionExpression, /attribute_not_exists\(#tenantRef\)/);
+  assert.match(epochCheck.ConditionExpression, /attribute_not_exists\(#tenantId\)/);
   assert.equal(epochCheck.ExpressionAttributeValues[':expectedEpoch'], 7);
+  assert.equal(epochCheck.ExpressionAttributeValues[':tenantId'], 'tenant-a');
+  assert.equal(epochCheck.ExpressionAttributeValues[':subjectRef'], 'subject-a');
   assert.match(captured.input.TransactItems[1].Put.ConditionExpression, /attribute_not_exists/);
 });
 
@@ -147,4 +155,28 @@ test('session lookup hydrates compact tenant and subject references from trusted
   assert.equal(result.subjectRef, 'subject-a');
   assert.equal(result.sessionId, 'session-a');
   assert.equal(result.status, 'active');
+});
+
+
+test('session creation rejects a compact subject epoch bound to another tenant before transaction', async () => {
+  let transactionCalls = 0;
+  const storedEpoch = compactMasRecordAttributes({
+    tenantId: 'tenant-b', subjectRef: 'subject-a', epoch: 7, updatedAt: now,
+  }, ['tenantId', 'subjectRef']);
+  const repository = new DynamoDbSessionEpochRepository({
+    tableName: 'mas-local-test',
+    documentClient: { send: async command => {
+      if (command.constructor.name === 'GetCommand') {
+        return { Item: { pk: 'p', sk: 'e', entityType: 'subject_revocation_epoch', ...storedEpoch } };
+      }
+      transactionCalls += 1;
+      return {};
+    } },
+  });
+  await assert.rejects(repository.createSession({
+    tenantId: 'tenant-a', subjectRef: 'subject-a', sessionId: 'session-a',
+    clientId: 'client-a', status: 'active', version: 1,
+    subjectEpoch: 7, createdAt: now, expiresAt: later,
+  }), /Compact identity binding mismatch/);
+  assert.equal(transactionCalls, 0);
 });
