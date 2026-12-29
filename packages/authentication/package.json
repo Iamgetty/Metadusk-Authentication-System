@@ -45,7 +45,8 @@
     "./dynamodb-key-layout": "./src/dynamodb-key-layout.mjs",
     "./dynamodb-record-attributes": "./src/dynamodb-record-attributes.mjs",
     "./create-mas-dynamodb-session-refresh-runtime": "./src/create-mas-dynamodb-session-refresh-runtime.mjs",
-    "./create-mas-dynamodb-runtime": "./src/create-mas-dynamodb-runtime.mjs"
+    "./create-mas-dynamodb-runtime": "./src/create-mas-dynamodb-runtime.mjs",
+    "./create-mas-dynamodb-identity-registration-runtime": "./src/create-mas-dynamodb-identity-registration-runtime.mjs"
   },
   "scripts": {
     "test": "node --test"
