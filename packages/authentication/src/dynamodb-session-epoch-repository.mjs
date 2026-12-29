@@ -116,7 +116,9 @@ export class DynamoDbSessionEpochRepository {
       TableName: this.tableName, Key: sessionKey(tenantId, subjectRef, sessionId), ConsistentRead: true,
     }));
     if (!response.Item || response.Item.entityType !== 'session') return null;
-    const storedSession = { ...hydrateMasRecordAttributes(strip(response.Item), { tenantId, subjectRef, sessionId }) };
+    let storedSession;
+    try { storedSession = { ...hydrateMasRecordAttributes(strip(response.Item), { tenantId, subjectRef, sessionId }) }; }
+    catch { return null; }
     delete storedSession.revokedAt;
     delete storedSession.revocationReasonCode;
     const session = validateSessionEpochBinding(storedSession);
