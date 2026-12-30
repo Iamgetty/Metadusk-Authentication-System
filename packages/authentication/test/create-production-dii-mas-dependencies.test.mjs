@@ -114,3 +114,18 @@ test('uses the built-in trusted-file JWKS provider when no custom provider modul
     await rm(directory, { recursive: true, force: true });
   }
 });
+
+test('requires the public JWKS file before constructing the DynamoDB session adapter', async () => {
+  let storageConstructed = false;
+  await assert.rejects(
+    createMasDiiAuthenticationDependencies({
+      env: { ...policyEnv },
+      createSessionRepository() {
+        storageConstructed = true;
+        throw new Error('DynamoDB adapter must not be constructed for invalid key configuration.');
+      },
+    }),
+    /MAS_DII_PUBLIC_JWKS_FILE/
+  );
+  assert.equal(storageConstructed, false);
+});
