@@ -98,9 +98,9 @@ export class DynamoDbTotpStepUpRepository {
     const aRefs=compactMasRecordAttributes({tenantId:i.tenantId,subjectRef:i.subjectRef,authenticatorId:i.authenticatorId},['tenantId','subjectRef','authenticatorId']);
     const cNames={ '#entityType':'entityType','#status':'status','#consumedAt':'consumedAt','#factorType':'factorType','#purpose':'purpose',
       '#clientId':'clientId','#authenticationRequestRef':'authenticationRequestRef','#expiresAt':'expiresAt',
-      '#tenantRef':'tenantRef','#subjectHash':'subjectHash' };
+      '#tenantId':'tenantId','#subjectRef':'subjectRef','#tenantRef':'tenantRef','#subjectHash':'subjectHash' };
     const aNames={ '#entityType':'entityType','#status':'status','#type':'type','#version':'version','#lastStep':'lastAcceptedTimeStep',
-      '#lastVerifiedAt':'lastVerifiedAt','#tenantRef':'tenantRef','#subjectHash':'subjectHash','#authenticatorRef':'authenticatorRef' };
+      '#lastVerifiedAt':'lastVerifiedAt','#tenantId':'tenantId','#subjectRef':'subjectRef','#authenticatorId':'authenticatorId','#tenantRef':'tenantRef','#subjectHash':'subjectHash','#authenticatorRef':'authenticatorRef' };
     const audit={pk:subjectPk(i.tenantId,i.subjectRef),sk:'AUDIT#TOTP_STEP_UP#'+enc(i.challengeId)};
     try {
       await this.documentClient.send(new TransactWriteCommand({TransactItems:[
@@ -108,12 +108,12 @@ export class DynamoDbTotpStepUpRepository {
           UpdateExpression:'SET #status=:consumed,#consumedAt=:now',
           ConditionExpression:'#entityType=:challenge AND #status=:pending AND #factorType=:totp AND #purpose=:purpose AND #clientId=:clientId AND #authenticationRequestRef=:requestRef AND #expiresAt>:now AND '+buildMasIdentityCondition(['tenantId','subjectRef']),
           ExpressionAttributeNames:cNames,ExpressionAttributeValues:{':challenge':'totp_challenge',':pending':'pending',':consumed':'consumed',':totp':'totp',':purpose':i.purpose,
-            ':clientId':i.clientId,':requestRef':i.authenticationRequestRef,':now':i.consumedAt,':tenantRef':tRefs.tenantRef,':subjectHash':tRefs.subjectHash} }},
+            ':clientId':i.clientId,':requestRef':i.authenticationRequestRef,':now':i.consumedAt,':tenantId':i.tenantId,':subjectRef':i.subjectRef,':tenantRef':tRefs.tenantRef,':subjectHash':tRefs.subjectHash} }},
         { Update:{TableName:this.tableName,Key:authKey(i.tenantId,i.subjectRef,i.authenticatorId),
           UpdateExpression:'SET #lastStep=:step,#version=#version+:one,#lastVerifiedAt=:now',
           ConditionExpression:'#entityType=:auth AND #status=:active AND #type=:totp AND #version=:version AND (attribute_not_exists(#lastStep) OR #lastStep<:step) AND '+buildMasIdentityCondition(['tenantId','subjectRef','authenticatorId']),
           ExpressionAttributeNames:aNames,ExpressionAttributeValues:{':auth':'totp_authenticator',':active':'active',':totp':'totp',':version':i.expectedAuthenticatorVersion,
-            ':one':1,':step':i.acceptedTimeStep,':now':i.consumedAt,':tenantRef':aRefs.tenantRef,':subjectHash':aRefs.subjectHash,':authenticatorRef':aRefs.authenticatorRef} }},
+            ':one':1,':step':i.acceptedTimeStep,':now':i.consumedAt,':tenantId':i.tenantId,':subjectRef':i.subjectRef,':authenticatorId':i.authenticatorId,':tenantRef':aRefs.tenantRef,':subjectHash':aRefs.subjectHash,':authenticatorRef':aRefs.authenticatorRef} }},
         { Put:{TableName:this.tableName,Item:{...audit,entityType:'audit_event',
           ...compactMasRecordAttributes(e,['tenantId','subjectRef','authenticatorId'])},ConditionExpression:'attribute_not_exists(pk) AND attribute_not_exists(sk)'} },
       ]}));
