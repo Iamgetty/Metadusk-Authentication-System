@@ -55,7 +55,8 @@
     "./aws-kms-mas-totp-envelope-encryption": "./src/aws-kms-mas-totp-envelope-encryption.mjs",
     "./dynamodb-totp-step-up-repository": "./src/dynamodb-totp-step-up-repository.mjs",
     "./mas-totp-secret-provider": "./src/mas-totp-secret-provider.mjs",
-    "./create-mas-dynamodb-totp-runtime": "./src/create-mas-dynamodb-totp-runtime.mjs"
+    "./create-mas-dynamodb-totp-runtime": "./src/create-mas-dynamodb-totp-runtime.mjs",
+    "./mas-totp-challenge-service": "./src/mas-totp-challenge-service.mjs"
   },
   "scripts": {
     "test": "node --test"
