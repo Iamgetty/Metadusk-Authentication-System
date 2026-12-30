@@ -1,6 +1,7 @@
 # MAS session and refresh-token lifecycle contract v0.1
 
-**Status:** Draft for MAS/DII security review; not an approved public API.
+**Status:** Internal lifecycle contract; refresh security policy decisions approved for source implementation. This remains a draft public API and does not authorize production exposure.
+**Approved policy:** `docs/security/MAS-PRODUCTION-REFRESH-TOKEN-POLICY.md`.
 **Schema:** `session-refresh-messages.schema.json`, JSON Schema Draft 2020-12.
 **Scope:** Internal session creation, refresh-token rotation, session revocation and refresh-family revocation.
 
@@ -21,16 +22,20 @@
 - Session creation is permitted only after MAS has completed the required authentication factors and received a current, context-matching DII authorization allow decision. The schema does not itself prove those prerequisites.
 - Tenant, immutable subject, client, audience/resource, policy version, authentication time and assurance context must be derived from trusted MAS/DII responses and bound to the operation. Do not trust caller-supplied claims.
 - Session records contain references and lifecycle metadata only. Do not persist access-token or refresh-token bearer values in session records.
-- Refresh tokens are high-entropy opaque bearer secrets. Persist only a cryptographic digest, bound to tenant, subject, client, session and family. The presented value is transient.
+- Refresh tokens contain at least 256 bits of CSPRNG entropy, use the opaque `masrt_` representation, and are persisted only as `sha256:v1:<base64url-digest>` values bound to tenant, subject, client, session and family. The presented value is transient.
 - Rotation is a single atomic durable operation: consume the current token, advance the family version, and store exactly one successor digest. Only return the successor bearer after the durable commit succeeds.
 - Concurrent use of the same refresh token must not produce two valid successors. Reuse of a consumed token must trigger the approved family-compromise policy, including family/session revocation and a security event.
-- A failed, timed-out or ambiguous rotation must never return a successor token. Retry semantics require idempotency design so a lost response cannot create an uncontrolled second successor.
+- A failed, timed-out or ambiguous rotation must never return a successor token. There is no client-visible retry grace period: after a lost successful response, the client must authenticate again. Internal reconciliation may confirm the original transaction but must not make the consumed bearer reusable.
 - Session and family revocation must be durable and visible across all MAS instances within an approved propagation objective. Cache invalidation alone is not authoritative.
 - Subject disablement or relevant DII authorization changes must trigger the approved session/family invalidation policy. The exact event or polling mechanism remains to be agreed.
 - Expired/inactive/unknown tokens and cross-tenant references fail closed with privacy-safe responses.
 - Audit events must not contain raw bearer tokens, password values, verifier strings, TOTP codes or WebAuthn assertions.
 
-## Important limitations and open decisions
+## Remaining API and implementation limitations
+
+The following policy decisions are closed by approval and are specified in `docs/security/MAS-PRODUCTION-REFRESH-TOKEN-POLICY.md`: 256-bit entropy, opaque `masrt_` token format, SHA-256 digest-only persistence, 30-day absolute and 7-day idle family expiry, 5-minute access-token lifetime, strict single-use rotation with no grace period, whole-family plus associated-session revocation on replay, 60-second clock tolerance, and durable tenant-scoped audit.
+
+The following public API and deployment decisions remain separate and are not implied by this policy approval:
 
 This contract does not define:
 - public login, logout or refresh endpoint paths or transport;
@@ -38,12 +43,12 @@ This contract does not define:
 - access-token claims, issuer, signing algorithm, key identifier, lifetime, JWKS or validation protocol;
 - introspection or immediate access-token revocation semantics;
 - DII authorization transport integrity, signed decision assertions or policy freshness limits;
-- idempotency key format, retry window or recovery of a committed rotation whose response was lost;
-- absolute/idle session lifetime, refresh-family lifetime, device binding or concurrent-session limits;
-- exact refresh-token entropy/encoding, digest algorithm, pepper/key custody or compromise response duration;
+- public API idempotency contract and safe internal reconciliation of a committed rotation whose response was lost;
+- device binding, concurrent-session limits and public session lifecycle semantics;
+- production rollout, retention and incident-response runbooks;
 - audit event schema, delivery guarantee or retention.
 
-These require separate reviewed contracts and cryptographic/operational decisions. The response's successor bearer is a one-time secret and must be disclosed only through the approved protected channel. No implementation may treat this draft as permission to expose a public endpoint.
+The response's successor bearer is a one-time secret and must be disclosed only through the approved protected channel. No implementation may treat this contract as permission to expose a public endpoint or activate production behavior.
 
 ## Persistence requirements
 
