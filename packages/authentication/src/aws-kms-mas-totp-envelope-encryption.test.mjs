@@ -24,7 +24,7 @@ function harness() {
         return { KeyId: keyArn, Plaintext: Buffer.from(dataKey), CiphertextBlob: Buffer.from(wrapped) };
       }
       if (command instanceof DecryptCommand) {
-        assert.deepEqual(command.input.EncryptionContext, storedContext);
+        if (JSON.stringify(command.input.EncryptionContext) !== JSON.stringify(storedContext)) throw new Error('EncryptionContext mismatch');
         assert.deepEqual(command.input.CiphertextBlob, wrapped);
         return { KeyId: keyArn, Plaintext: Buffer.from(dataKey) };
       }
