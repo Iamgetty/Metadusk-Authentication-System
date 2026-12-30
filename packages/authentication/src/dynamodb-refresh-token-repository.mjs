@@ -78,8 +78,9 @@ function family(value) {
   const absoluteExpiresAt = value.absoluteExpiresAt ?? computed.absoluteExpiresAt;
   const idleExpiresAt = value.idleExpiresAt ?? computed.idleExpiresAt;
   utc(absoluteExpiresAt, 'absoluteExpiresAt'); utc(idleExpiresAt, 'idleExpiresAt');
-  if (Date.parse(absoluteExpiresAt) <= Date.parse(value.createdAt) || Date.parse(idleExpiresAt) <= Date.parse(value.createdAt) ||
-      Date.parse(idleExpiresAt) > Date.parse(absoluteExpiresAt)) throw new TypeError('Refresh family expiry window is invalid.');
+  if (absoluteExpiresAt !== computed.absoluteExpiresAt || idleExpiresAt !== computed.idleExpiresAt) {
+    throw new TypeError('Refresh family expiry must match the approved 30-day absolute and 7-day idle policy.');
+  }
   const effectiveExpiry = new Date(Math.min(Date.parse(absoluteExpiresAt), Date.parse(idleExpiresAt))).toISOString();
   if (Date.parse(value.expiresAt) < Date.parse(effectiveExpiry)) throw new TypeError('Legacy effective expiry cannot exceed the approved family window.');
   return Object.freeze({ ...value, absoluteExpiresAt, idleExpiresAt, expiresAt: effectiveExpiry });
