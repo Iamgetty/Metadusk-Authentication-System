@@ -107,7 +107,6 @@ export function createMasDynamoDbRuntime(options = {}) {
     options.subjectLifecycleGuard,
     options.abuseGuard,
     options.riskPolicy,
-    options.auditSink,
   ];
   const passwordAuthConfigured = passwordAuthDependencies.some(value => value !== undefined);
   const passwordAuthenticationService = passwordAuthConfigured
