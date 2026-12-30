@@ -1,4 +1,4 @@
-import test from 'node:test';
+import { createHash } from 'node:crypto';\nimport test from 'node:test';
 import assert from 'node:assert/strict';
 import { DynamoDbTotpStepUpRepository } from './dynamodb-totp-step-up-repository.mjs';
 
