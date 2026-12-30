@@ -34,11 +34,11 @@ test('subject revocation is an epoch compare-and-set increment', () => {
   assert.throws(() => validateSubjectEpochIncrement({ ...value, rawToken: 'never-allowed' }));
 });
 
-test('replay is a typed fail-closed outcome without implicit account/session revocation', () => {
+test('replay is a typed fail-closed outcome governed by atomic family and session revocation', () => {
   const value = { outcome: 'replay_detected', tenantId: 'tenant-a', subjectRef: 'subject-a', familyId: 'family-a', detectedAt: later };
   assert.deepEqual(validateRefreshReplayOutcome(value), value);
   assert.throws(() => validateRefreshReplayOutcome({ ...value, outcome: 'success' }));
-  assert.equal(SESSION_REVOCATION_POLICY.replay, 'typed_fail_closed_no_automatic_revocation');
+  assert.equal(SESSION_REVOCATION_POLICY.replay, 'atomic_family_session_revocation_with_tenant_scoped_audit');
 });
 
 test('ambiguous rotation retries require exact committed-operation reconciliation', () => {
