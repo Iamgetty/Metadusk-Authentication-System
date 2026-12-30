@@ -83,11 +83,20 @@ export async function signMasAccessToken({ claims, keyProvider } = {}) {
   }
   const active = await keyProvider.getActiveSigningKey();
   requiredString(active?.kid, 'kid');
-  assertEd25519Key(active.privateKey, true);
   const header = { alg: 'EdDSA', typ: 'at+jwt', kid: active.kid };
   const signingInput = encodeJson(header) + '.' + encodeJson(claims);
-  const signature = cryptoSign(null, Buffer.from(signingInput, 'ascii'), active.privateKey);
-  return signingInput + '.' + signature.toString('base64url');
+  let signature;
+  if (typeof active.sign === 'function') {
+    if (active.publicKey) assertEd25519Key(active.publicKey, false);
+    signature = await active.sign(Buffer.from(signingInput, 'ascii'));
+  } else {
+    assertEd25519Key(active.privateKey, true);
+    signature = cryptoSign(null, Buffer.from(signingInput, 'ascii'), active.privateKey);
+  }
+  if (!(signature instanceof Uint8Array) || signature.length !== 64) {
+    throw new TypeError('MAS Ed25519 signer returned an invalid signature.');
+  }
+  return signingInput + '.' + Buffer.from(signature).toString('base64url');
 }
 
 /**
