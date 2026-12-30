@@ -21,5 +21,5 @@ test('rejects malformed stored records and does not create resources',async()=>{
     tableName:'mas-table',
   });
   assert.equal(await repository.findClientCredential({clientId:'client-a'}),null);
-  assert.throws(()=>repository.findClientCredential({clientId:''}),/clientId/);
+  await assert.rejects(repository.findClientCredential({clientId:''}),/clientId/);
 });
