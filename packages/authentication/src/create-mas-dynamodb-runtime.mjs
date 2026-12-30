@@ -48,6 +48,16 @@ export function createMasDynamoDbRuntime(options = {}) {
         createChallengeId: options.createTotpChallengeId,
       })
     : null;
+  const clientContextProvider = options.dummyClientSecretVerifier !== undefined
+    ? createMasBasicClientContextProvider({
+        clientCredentialRepository: new DynamoDbClientCredentialRepository({
+          documentClient: options.documentClient,
+          tableName: options.tableName,
+        }),
+        dummySecretVerifier: options.dummyClientSecretVerifier,
+        ...(options.verifyClientSecret ? { verifySecret: options.verifyClientSecret } : {}),
+      })
+    : null;
   const registrationConfigured = options.identityRegistrar !== undefined ||
     options.createIdentityRequestBinding !== undefined;
   const registration = registrationConfigured
@@ -59,6 +69,7 @@ export function createMasDynamoDbRuntime(options = {}) {
       ...(refreshTokenService ? [refreshTokenService.healthCheck()] : []),
       ...(registration ? [registration.healthCheck()] : []),
       ...(totpRuntime ? [totpRuntime.healthCheck()] : []),
+      ...(clientContextProvider ? [clientContextProvider.healthCheck()] : []),
     ]);
     return checks.every(value => value === true);
   };
