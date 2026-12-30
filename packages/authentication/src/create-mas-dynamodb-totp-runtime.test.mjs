@@ -19,7 +19,7 @@ test('composes shared durable TOTP ports and persists only encrypted enrollment 
     async decrypt(){return Buffer.from('totp-secret');},
   };
   const runtime=createMasDynamoDbTotpRuntime({
-    documentClient,tableName:'metadusk-mas-session-state',envelopeEncryption,
+    documentClient,tableName:'metadusk-mas-session-state',envelopeEncryption,challengeTtlSeconds:120,
   });
   assert.equal(runtime.challengeRepository,runtime.authenticatorRepository);
   assert.equal(runtime.transaction,runtime.repository);
