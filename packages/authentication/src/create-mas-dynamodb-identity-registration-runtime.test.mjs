@@ -14,6 +14,7 @@ test('DynamoDB identity-registration runtime explicitly composes durable enrollm
   });
   assert.ok(runtime.enrollmentIntentRepository instanceof DynamoDbEnrollmentIntentRepository);
   assert.equal(typeof runtime.identityRegistrationService.register, 'function');
+  assert.equal(typeof runtime.registrationService.register, 'function');
   assert.equal(await runtime.healthCheck(), true);
   assert.equal(calls.length, 1);
   assert.equal(calls[0].constructor.name, 'GetCommand');
