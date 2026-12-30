@@ -520,6 +520,7 @@ test('replay revocation reconciles an already-persisted audit event without retu
     documentClient: { send: async command => {
       reads += 1;
       if (command.constructor.name !== 'GetCommand') throw new Error('An existing audit event must not be rewritten.');
+      if (command.input.Key.sk.startsWith('FAMILY#')) return { Item: { entityType: 'refresh_family', ...compactMasRecordAttributes({ ...familyRecord(), status: 'revoked', version: 2 }, ['tenantId', 'subjectRef', 'familyId']) } };
       if (command.input.Key.sk.startsWith('SECURITY_EVENT#')) return { Item: { entityType: 'security_audit_outbox', ...priorEvent } };
       return {};
     } },
