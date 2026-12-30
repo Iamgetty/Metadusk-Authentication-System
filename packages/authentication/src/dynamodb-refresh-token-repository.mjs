@@ -1,6 +1,7 @@
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import { buildMasIdentityCondition, compactMasRecordAttributes, hydrateMasRecordAttributes } from './dynamodb-record-attributes.mjs';
 import { assertDynamoDbKeyByteLimits } from './dynamodb-key-byte-limits.mjs';
+import { isMasRefreshTokenDigest, createMasRefreshFamilyExpiry, advanceMasRefreshFamilyIdleExpiry } from './mas-refresh-token-policy.mjs';
 import {
   DynamoDBDocumentClient, GetCommand, PutCommand, TransactWriteCommand, UpdateCommand,
 } from '@aws-sdk/lib-dynamodb';
@@ -67,14 +68,22 @@ function familyMatches(record, expected) {
 }
 function family(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new TypeError('familyRecord must be an object.');
-  const keys = ['familyId', 'tenantId', 'subjectRef', 'sessionId', 'subjectEpoch', 'status', 'version', 'generation', 'createdAt', 'expiresAt'];
-  if (Object.keys(value).some(key => !keys.includes(key)) || keys.some(key => !Object.hasOwn(value, key))) throw new TypeError('familyRecord has an invalid shape.');
+  const keys = ['familyId', 'tenantId', 'subjectRef', 'sessionId', 'subjectEpoch', 'status', 'version', 'generation', 'createdAt', 'expiresAt', 'absoluteExpiresAt', 'idleExpiresAt'];
+  if (Object.keys(value).some(key => !keys.includes(key)) || ['familyId', 'tenantId', 'subjectRef', 'sessionId', 'subjectEpoch', 'status', 'version', 'generation', 'createdAt', 'expiresAt'].some(key => !Object.hasOwn(value, key))) throw new TypeError('familyRecord has an invalid shape.');
   for (const field of ['familyId', 'tenantId', 'subjectRef', 'sessionId']) id(value[field], field);
   if (!Number.isSafeInteger(value.subjectEpoch) || value.subjectEpoch < 0) throw new TypeError('subjectEpoch must be a non-negative safe integer.');
   if (value.status !== 'active' || value.version !== 1 || value.generation !== 0) throw new TypeError('New token families must be active at version 1 and generation 0.');
   utc(value.createdAt, 'createdAt'); utc(value.expiresAt, 'expiresAt');
-  if (Date.parse(value.expiresAt) <= Date.parse(value.createdAt)) throw new TypeError('Family expiry must follow creation.');
-  return Object.freeze({ ...value });
+  const computed = createMasRefreshFamilyExpiry({ createdAt: new Date(value.createdAt), sessionExpiresAt: new Date(value.expiresAt) });
+  const absoluteExpiresAt = value.absoluteExpiresAt ?? computed.absoluteExpiresAt;
+  const idleExpiresAt = value.idleExpiresAt ?? computed.idleExpiresAt;
+  utc(absoluteExpiresAt, 'absoluteExpiresAt'); utc(idleExpiresAt, 'idleExpiresAt');
+  if (absoluteExpiresAt !== computed.absoluteExpiresAt || idleExpiresAt !== computed.idleExpiresAt) {
+    throw new TypeError('Refresh family expiry must match the approved 30-day absolute and 7-day idle policy.');
+  }
+  const effectiveExpiry = new Date(Math.min(Date.parse(absoluteExpiresAt), Date.parse(idleExpiresAt))).toISOString();
+  if (Date.parse(value.expiresAt) < Date.parse(effectiveExpiry)) throw new TypeError('Legacy effective expiry cannot exceed the approved family window.');
+  return Object.freeze({ ...value, absoluteExpiresAt, idleExpiresAt, expiresAt: effectiveExpiry });
 }
 function digest(value, expectedFamily) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new TypeError('initialDigestRecord must be an object.');
@@ -82,14 +91,15 @@ function digest(value, expectedFamily) {
   if (Object.keys(value).some(key => !keys.includes(key)) || keys.some(key => !Object.hasOwn(value, key))) throw new TypeError('Digest record has an invalid shape.');
   for (const field of ['tenantId', 'subjectRef', 'familyId', 'sessionId', 'tokenDigest']) id(value[field], field);
   if (!Number.isSafeInteger(value.subjectEpoch) || value.subjectEpoch < 0) throw new TypeError('Digest subjectEpoch must be a non-negative safe integer.');
-  if (!/^hmac-sha256:v[1-9][0-9]*:[A-Za-z0-9_-]{32,}$/.test(value.tokenDigest)) throw new TypeError('Only versioned keyed digests are accepted.');
+  utc(value.createdAt, 'createdAt'); utc(value.expiresAt, 'expiresAt');
+  if (!isMasRefreshTokenDigest(value.tokenDigest)) throw new TypeError('Only versioned SHA-256 refresh-token digests are accepted.');
   if (value.tenantId !== expectedFamily.tenantId || value.subjectRef !== expectedFamily.subjectRef ||
       value.familyId !== expectedFamily.familyId || value.sessionId !== expectedFamily.sessionId ||
       value.subjectEpoch !== expectedFamily.subjectEpoch || value.generation !== 0 || value.status !== 'active' ||
-      value.createdAt !== expectedFamily.createdAt || value.expiresAt !== expectedFamily.expiresAt) {
+      value.createdAt !== expectedFamily.createdAt || Date.parse(value.expiresAt) < Date.parse(expectedFamily.expiresAt)) {
     throw new TypeError('Initial digest must match its family bindings.');
   }
-  return Object.freeze({ ...value });
+  return Object.freeze({ ...value, expiresAt: expectedFamily.expiresAt });
 }
 
 /**
@@ -120,7 +130,8 @@ export class DynamoDbRefreshTokenRepository {
         storedSession?.status !== 'active' ||
         storedSession.subjectEpoch !== record.subjectEpoch ||
         Date.parse(storedSession.expiresAt ?? 0) <= Date.parse(record.createdAt) ||
-        Date.parse(record.expiresAt) > Date.parse(storedSession.expiresAt)) {
+        Date.parse(record.absoluteExpiresAt) > Date.parse(storedSession.expiresAt) ||
+        Date.parse(record.idleExpiresAt) > Date.parse(storedSession.expiresAt)) {
       throw new Error('MAS refresh-family creation rejected: session or subject epoch is not active.');
     }
     try {
@@ -136,9 +147,9 @@ export class DynamoDbRefreshTokenRepository {
         {
           ConditionCheck: {
             TableName: this.tableName, Key: sessionKey(tenantId, subjectRef, sessionId),
-            ConditionExpression: `#entityType = :session AND #status = :active AND #subjectEpoch = :zero AND #expiresAt >= :familyExpiresAt AND #expiresAt > :createdAt AND #sessionId = :sessionId AND ${buildMasIdentityCondition(['tenantId', 'subjectRef'])}`,
+            ConditionExpression: `#entityType = :session AND #status = :active AND #subjectEpoch = :zero AND #expiresAt >= :familyAbsoluteExpiresAt AND #expiresAt > :createdAt AND #sessionId = :sessionId AND ${buildMasIdentityCondition(['tenantId', 'subjectRef'])}`,
             ExpressionAttributeNames: { '#entityType': 'entityType', '#status': 'status', '#subjectEpoch': 'subjectEpoch', '#expiresAt': 'expiresAt', '#tenantId': 'tenantId', '#subjectRef': 'subjectRef', '#tenantRef': 'tenantRef', '#subjectHash': 'subjectHash', '#sessionId': 'sessionId' },
-            ExpressionAttributeValues: { ':session': 'session', ':active': 'active', ':zero': record.subjectEpoch, ':createdAt': record.createdAt, ':familyExpiresAt': record.expiresAt, ':tenantId': tenantId, ':subjectRef': subjectRef, ':tenantRef': identityRefs.tenantRef, ':subjectHash': identityRefs.subjectHash, ':sessionId': sessionId },
+            ExpressionAttributeValues: { ':session': 'session', ':active': 'active', ':zero': record.subjectEpoch, ':createdAt': record.createdAt, ':familyAbsoluteExpiresAt': record.absoluteExpiresAt, ':tenantId': tenantId, ':subjectRef': subjectRef, ':tenantRef': identityRefs.tenantRef, ':subjectHash': identityRefs.subjectHash, ':sessionId': sessionId },
           },
         },
         { Put: { TableName: this.tableName, Item: { ...familyKey(tenantId, subjectRef, record.familyId), entityType: 'refresh_family', ...compactMasRecordAttributes(record, ['tenantId', 'subjectRef', 'familyId']) }, ConditionExpression: 'attribute_not_exists(pk) AND attribute_not_exists(sk)' } },
@@ -156,7 +167,7 @@ export class DynamoDbRefreshTokenRepository {
     if (!input || typeof input !== 'object' || Object.keys(input).some(key => !fields.includes(key)) || fields.some(key => !Object.hasOwn(input, key))) throw new TypeError('Refresh rotation input has an invalid shape.');
     for (const field of ['tenantId', 'subjectRef', 'familyId', 'currentTokenDigest', 'successorTokenDigest', 'idempotencyRef']) id(input[field], field);
     for (const field of ['currentTokenDigest', 'successorTokenDigest']) {
-      if (!/^hmac-sha256:v[1-9][0-9]*:[A-Za-z0-9_-]{32,}$/.test(input[field])) throw new TypeError(field + ' must be a versioned keyed digest.');
+      if (!isMasRefreshTokenDigest(input[field])) throw new TypeError(field + ' must be a versioned SHA-256 digest.');
     }
     if (input.currentTokenDigest === input.successorTokenDigest) throw new TypeError('Successor digest must differ from predecessor.');
     if (!Number.isSafeInteger(input.expectedVersion) || input.expectedVersion < 1) throw new TypeError('expectedVersion must be positive.');
@@ -231,6 +242,8 @@ export class DynamoDbRefreshTokenRepository {
     if (currentEpoch?.epoch !== familyRecord.subjectEpoch || !session || session.status !== 'active' ||
         session.subjectEpoch !== familyRecord.subjectEpoch) return Object.freeze({ outcome: 'revoked', familyId });
     if (Date.parse(session.expiresAt ?? 0) <= Date.parse(rotatedAt)) return Object.freeze({ outcome: 'expired', familyId });
+    const nextIdleExpiresAt = advanceMasRefreshFamilyIdleExpiry({ rotatedAt: new Date(rotatedAt), absoluteExpiresAt: new Date(familyRecord.absoluteExpiresAt) });
+    const nextEffectiveExpiry = new Date(Math.min(Date.parse(familyRecord.absoluteExpiresAt), Date.parse(nextIdleExpiresAt))).toISOString();
     try {
       await this.documentClient.send(new TransactWriteCommand({ TransactItems: [
         {
@@ -252,10 +265,10 @@ export class DynamoDbRefreshTokenRepository {
         {
           Update: {
             TableName: this.tableName, Key: fKey,
-            UpdateExpression: 'SET #version = #version + :one, #generation = #generation + :one, #updatedAt = :rotatedAt',
-            ConditionExpression: `#entityType = :family AND #status = :active AND #version = :expectedVersion AND #generation = :expectedGeneration AND #expiresAt > :now AND ${buildMasIdentityCondition(['tenantId', 'subjectRef', 'familyId'])}`,
-            ExpressionAttributeNames: { '#entityType': 'entityType', '#status': 'status', '#version': 'version', '#generation': 'generation', '#updatedAt': 'updatedAt', '#expiresAt': 'expiresAt', '#tenantId': 'tenantId', '#subjectRef': 'subjectRef', '#familyId': 'familyId', '#tenantRef': 'tenantRef', '#subjectHash': 'subjectHash', '#familyRef': 'familyRef' },
-            ExpressionAttributeValues: { ':family': 'refresh_family', ':active': 'active', ':one': 1, ':expectedVersion': expectedVersion, ':expectedGeneration': expectedVersion - 1, ':rotatedAt': rotatedAt, ':now': rotatedAt, ':tenantId': tenantId, ':subjectRef': subjectRef, ':familyId': familyId, ':tenantRef': familyIdentityRefs.tenantRef, ':subjectHash': familyIdentityRefs.subjectHash, ':familyRef': familyIdentityRefs.familyRef },
+            UpdateExpression: 'SET #version = #version + :one, #generation = #generation + :one, #updatedAt = :rotatedAt, #idleExpiresAt = :idleExpiresAt, #expiresAt = :expiresAt',
+            ConditionExpression: `#entityType = :family AND #status = :active AND #version = :expectedVersion AND #generation = :expectedGeneration AND #absoluteExpiresAt > :now AND #idleExpiresAt > :now AND ${buildMasIdentityCondition(['tenantId', 'subjectRef', 'familyId'])}`,
+            ExpressionAttributeNames: { '#entityType': 'entityType', '#status': 'status', '#version': 'version', '#generation': 'generation', '#updatedAt': 'updatedAt', '#absoluteExpiresAt': 'absoluteExpiresAt', '#idleExpiresAt': 'idleExpiresAt', '#expiresAt': 'expiresAt', '#tenantId': 'tenantId', '#subjectRef': 'subjectRef', '#familyId': 'familyId', '#tenantRef': 'tenantRef', '#subjectHash': 'subjectHash', '#familyRef': 'familyRef' },
+            ExpressionAttributeValues: { ':family': 'refresh_family', ':active': 'active', ':one': 1, ':expectedVersion': expectedVersion, ':expectedGeneration': expectedVersion - 1, ':rotatedAt': rotatedAt, ':now': rotatedAt, ':idleExpiresAt': nextIdleExpiresAt, ':expiresAt': nextEffectiveExpiry, ':tenantId': tenantId, ':subjectRef': subjectRef, ':familyId': familyId, ':tenantRef': familyIdentityRefs.tenantRef, ':subjectHash': familyIdentityRefs.subjectHash, ':familyRef': familyIdentityRefs.familyRef },
           },
         },
         {
@@ -270,7 +283,7 @@ export class DynamoDbRefreshTokenRepository {
         {
           Put: {
             TableName: this.tableName,
-            Item: { ...successorKey, entityType: 'refresh_digest', ...compactMasRecordAttributes({ tenantId, subjectRef, familyId, sessionId: familyRecord.sessionId, subjectEpoch: familyRecord.subjectEpoch, tokenDigest: successorTokenDigest, generation: expectedVersion, status: 'active', createdAt: rotatedAt, expiresAt: familyRecord.expiresAt }, ['tenantId', 'subjectRef', 'familyId', 'sessionId', 'tokenDigest']) },
+            Item: { ...successorKey, entityType: 'refresh_digest', ...compactMasRecordAttributes({ tenantId, subjectRef, familyId, sessionId: familyRecord.sessionId, subjectEpoch: familyRecord.subjectEpoch, tokenDigest: successorTokenDigest, generation: expectedVersion, status: 'active', createdAt: rotatedAt, expiresAt: nextEffectiveExpiry }, ['tenantId', 'subjectRef', 'familyId', 'sessionId', 'tokenDigest']) },
             ConditionExpression: 'attribute_not_exists(pk) AND attribute_not_exists(sk)',
           },
         },
