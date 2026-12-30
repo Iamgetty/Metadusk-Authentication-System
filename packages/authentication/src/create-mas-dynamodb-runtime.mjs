@@ -34,6 +34,8 @@ export function createMasDynamoDbRuntime(options = {}) {
         tableName: options.tableName,
         envelopeEncryption: options.totpEnvelopeEncryption,
         challengeTtlSeconds: options.totpChallengeTtlSeconds,
+        clock: options.clock,
+        createChallengeId: options.createTotpChallengeId,
       })
     : null;
   const registrationConfigured = options.identityRegistrar !== undefined ||
