@@ -111,5 +111,13 @@ export function createAwsKmsMasAccessTokenKeyProvider({
       })));
       return Object.freeze(publicKeys);
     },
+    async healthCheck() {
+      try {
+        await this.listPublicKeys();
+        return true;
+      } catch {
+        return false;
+      }
+    },
   });
 }
