@@ -4,6 +4,7 @@ import { createMasDynamoDbSessionRefreshRuntime } from './create-mas-dynamodb-se
 import { DynamoDbDiiResponseReplayLedger } from './dynamodb-dii-response-replay-ledger.mjs';
 import { createDiiMasRefreshTokenService } from './dii-refresh-token-service.mjs';
 import { createMasDynamoDbTotpRuntime } from './create-mas-dynamodb-totp-runtime.mjs';
+import { createMasSessionIssuer } from './mas-session-issuer.mjs';
 
 /**
  * Unified MAS DynamoDB composition for session/refresh persistence and
@@ -28,6 +29,15 @@ export function createMasDynamoDbRuntime(options = {}) {
       })
     : null;
   const refreshTokenRepository = refreshTokenService ?? sessionRefresh.refreshTokenRepository;
+  const sessionIssuer = options.accessTokenIssuanceService !== undefined
+    ? createMasSessionIssuer({
+        sessionRepository: sessionRefresh.sessionRepository,
+        accessTokenIssuanceService: options.accessTokenIssuanceService,
+        sessionLifetimeSeconds: options.sessionLifetimeSeconds,
+        ...(options.clock ? { clock: options.clock } : {}),
+        ...(options.createSessionId ? { createId: options.createSessionId } : {}),
+      })
+    : null;
   const totpRuntime = options.totpEnvelopeEncryption !== undefined
     ? createMasDynamoDbTotpRuntime({
         documentClient: options.documentClient,
@@ -56,6 +66,7 @@ export function createMasDynamoDbRuntime(options = {}) {
     sessionRepository: sessionRefresh.sessionRepository,
     refreshTokenRepository,
     ...(refreshTokenService ? { refreshTokenService } : {}),
+    ...(sessionIssuer ? { sessionIssuer } : {}),
     diiResponseReplayLedger,
     evidenceKeyRegistry: evidence.keyRegistry,
     evidenceKmsKeyBindingRepository: evidence.kmsKeyBindingRepository,
