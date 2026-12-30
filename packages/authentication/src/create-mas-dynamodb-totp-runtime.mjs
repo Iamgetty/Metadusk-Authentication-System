@@ -18,7 +18,7 @@ function validateTotpPolicy(value) {
   }
   return Object.freeze({...value});
 }
-export function createMasDynamoDbTotpRuntime({ documentClient, tableName, envelopeEncryption, challengeTtlSeconds } = {}) {
+export function createMasDynamoDbTotpRuntime({ documentClient, tableName, envelopeEncryption, challengeTtlSeconds, clock, createChallengeId } = {}) {
   if (!documentClient || typeof documentClient.send !== 'function') {
     throw new TypeError('An operator-configured DynamoDB document client is required.');
   }
@@ -33,7 +33,7 @@ export function createMasDynamoDbTotpRuntime({ documentClient, tableName, envelo
   const repository = new DynamoDbTotpStepUpRepository({ documentClient, tableName });
   const secretProvider = createMasTotpSecretProvider({ envelopeEncryption });
   const challengeService = createMasTotpChallengeService({
-    challengeRepository: repository, challengeTtlSeconds,
+    challengeRepository: repository, challengeTtlSeconds,\n    ...(clock ? { clock } : {}),\n    ...(createChallengeId ? { createId: createChallengeId } : {}),
   });
 
   async function enrollTotpAuthenticator({ tenantId, subjectRef, authenticatorId, secret, createdAt, totpPolicy }) {
