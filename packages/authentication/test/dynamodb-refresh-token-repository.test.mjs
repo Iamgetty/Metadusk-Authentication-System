@@ -6,14 +6,15 @@ import { compactMasRecordAttributes } from '../src/dynamodb-record-attributes.mj
 
 const at = '2026-12-20T10:00:00.000Z';
 const later = '2027-01-01T00:00:00.000Z';
-const digestA = 'hmac-sha256:v1:' + 'A'.repeat(43);
-const digestB = 'hmac-sha256:v1:' + 'B'.repeat(43);
+const digestA = 'sha256:v1:' + 'A'.repeat(43);
+const digestB = 'sha256:v1:' + 'B'.repeat(43);
 
 function familyRecord() {
   return {
     familyId: 'family-a', tenantId: 'tenant-a', subjectRef: 'subject-a',
     sessionId: 'session-a', subjectEpoch: 4, status: 'active', version: 1,
     generation: 0, createdAt: at, expiresAt: later,
+    absoluteExpiresAt: later, idleExpiresAt: '2026-12-27T10:00:00.000Z',
   };
 }
 
