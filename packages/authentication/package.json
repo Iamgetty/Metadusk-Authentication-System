@@ -57,7 +57,8 @@
     "./mas-totp-secret-provider": "./src/mas-totp-secret-provider.mjs",
     "./create-mas-dynamodb-totp-runtime": "./src/create-mas-dynamodb-totp-runtime.mjs",
     "./mas-totp-challenge-service": "./src/mas-totp-challenge-service.mjs",
-    "./mas-session-issuer": "./src/mas-session-issuer.mjs"
+    "./mas-session-issuer": "./src/mas-session-issuer.mjs",
+    "./create-mas-authentication-application": "./src/create-mas-authentication-application.mjs"
   },
   "scripts": {
     "test": "node --test"
