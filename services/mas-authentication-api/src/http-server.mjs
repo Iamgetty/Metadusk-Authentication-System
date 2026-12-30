@@ -88,7 +88,10 @@ export function createMasAuthenticationHttpServer({ application, publicKeyProvid
       typeof publicKeyProvider.healthCheck !== 'function') {
     throw new TypeError('An operator-managed MAS public JWKS provider is required.');
   }
-  if (!requestContextProvider || typeof requestContextProvider.resolve !== 'function') {\n    throw new TypeError('An authenticated MAS request-context provider is required.');\n  }\n  if (typeof clock !== 'function') throw new TypeError('A valid clock function is required.');
+  if (!requestContextProvider || typeof requestContextProvider.resolve !== 'function') {
+    throw new TypeError('An authenticated MAS request-context provider is required.');
+  }
+  if (typeof clock !== 'function') throw new TypeError('A valid clock function is required.');
 
   return createServer(async (request, response) => {
     const path = new URL(request.url ?? '/', 'http://mas.internal').pathname;
