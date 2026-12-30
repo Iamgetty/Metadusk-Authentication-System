@@ -62,7 +62,7 @@ export class DynamoDbTotpStepUpRepository {
   async findChallenge({ tenantId, challengeId }) {
     required(tenantId,'tenantId'); required(challengeId,'challengeId');
     const r = await this.documentClient.send(new GetCommand({ TableName:this.tableName, Key:challengeKey(tenantId,challengeId), ConsistentRead:true }));
-    try { const v=hydrate(r.Item,'totp_challenge',{tenantId,challengeId}); return v && v.tenantId===tenantId && v.challengeId===challengeId ? Object.freeze(v) : null; } catch { return null; }
+    try { const v=hydrate(r.Item,'totp_challenge',{tenantId}); return v && v.tenantId===tenantId && v.challengeId===challengeId ? Object.freeze(v) : null; } catch { return null; }
   }
   async createChallenge(r) {
     for (const f of ['tenantId','challengeId','subjectRef','clientId','authenticationRequestRef']) required(r?.[f],f);
