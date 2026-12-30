@@ -139,6 +139,7 @@ export function createMasDynamoDbRuntime(options = {}) {
     ...(registration ? {
       enrollmentIntentRepository: registration.enrollmentIntentRepository,
       identityRegistrationService: registration.identityRegistrationService,
+      registrationService: registration.registrationService,
     } : {}),
     healthCheck,
   });
