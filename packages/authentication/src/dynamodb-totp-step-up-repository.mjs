@@ -25,6 +25,11 @@ function authenticatorKey(tenantId, subjectRef, authenticatorId) {
     pk: partition(tenantId, subjectRef), sk: 'AUTHENTICATOR#' + encoded(authenticatorId),
   });
 }
+function activeAuthenticatorKey(tenantId, subjectRef) {
+  return assertDynamoDbKeyByteLimits({
+    pk: partition(tenantId, subjectRef), sk: 'ACTIVE_TOTP_AUTHENTICATOR',
+  });
+}
 function challengeKey(tenantId, challengeId) {
   return assertDynamoDbKeyByteLimits({
     pk: 'TENANT#' + encoded(tenantId) + '#CHALLENGE#' + encoded(challengeId), sk: 'CHALLENGE',
@@ -148,109 +153,27 @@ export class DynamoDbTotpStepUpRepository {
 
   async findActiveTotpAuthenticator({ tenantId, subjectRef }) {
     required(tenantId, 'tenantId'); required(subjectRef, 'subjectRef');
-    // Authenticator identifiers are opaque; callers supply the subject's active
-    // authenticator reference through the challenge-bound record, not a scan.
+    const pointerResponse = await this.documentClient.send(new GetCommand({
+      TableName: this.tableName,
+      Key: activeAuthenticatorKey(tenantId, subjectRef),
+      ConsistentRead: true,
+    }));
+    if (pointerResponse.Item?.entityType !== 'active_totp_authenticator') return null;
+    let pointer;
+    try { pointer = hydrate(pointerResponse.Item, 'active_totp_authenticator', { tenantId, subjectRef }); }
+    catch { return null; }
+    if (typeof pointer.authenticatorId !== 'string' || !pointer.authenticatorId) return null;
     const response = await this.documentClient.send(new GetCommand({
       TableName: this.tableName,
-      Key: authenticatorKey(tenantId, subjectRef, 'primary'),
+      Key: authenticatorKey(tenantId, subjectRef, pointer.authenticatorId),
       ConsistentRead: true,
     }));
     if (response.Item?.entityType !== 'totp_authenticator') return null;
     try {
-      const value = hydrate(response.Item, 'totp_authenticator', { tenantId, subjectRef, authenticatorId: 'primary' });
+      const value = hydrate(response.Item, 'totp_authenticator', {
+        tenantId, subjectRef, authenticatorId: pointer.authenticatorId,
+      });
       if (value.status !== 'active' || value.type !== 'totp') return null;
       validateEnvelopeString(value.encryptedSecret);
       return Object.freeze(value);
     } catch { return null; }
-  }
-
-  async commitTotpStepUp(input) {
-    for (const field of ['tenantId', 'subjectRef', 'clientId', 'authenticationRequestRef', 'challengeId', 'purpose', 'authenticatorId']) required(input?.[field], field);
-    if (input.factorType !== 'totp' || input.purpose !== 'mfa-step-up' ||
-        !Number.isSafeInteger(input.expectedAuthenticatorVersion) || input.expectedAuthenticatorVersion < 1 ||
-        !Number.isSafeInteger(input.acceptedTimeStep) || input.acceptedTimeStep < 0) {
-      throw new TypeError('MAS TOTP step-up commit is invalid.');
-    }
-    timestamp(input.consumedAt, 'consumedAt');
-    const event = input.auditEvent;
-    if (!event || event.eventType !== 'totp_step_up_succeeded' ||
-        event.tenantId !== input.tenantId || event.subjectRef !== input.subjectRef ||
-        event.authenticatorId !== input.authenticatorId || event.challengeId !== input.challengeId ||
-        event.acceptedTimeStep !== input.acceptedTimeStep || event.occurredAt !== input.consumedAt) {
-      throw new TypeError('MAS TOTP audit event does not match the step-up transaction.');
-    }
-    const aKey = authenticatorKey(input.tenantId, input.subjectRef, input.authenticatorId);
-    const cKey = challengeKey(input.tenantId, input.challengeId);
-    const identityRefs = compactMasRecordAttributes({ tenantId: input.tenantId, subjectRef: input.subjectRef }, ['tenantId', 'subjectRef']);
-    const authRefs = compactMasRecordAttributes({ tenantId: input.tenantId, subjectRef: input.subjectRef, authenticatorId: input.authenticatorId }, ['tenantId', 'subjectRef', 'authenticatorId']);
-    const auditKey = {
-      pk: partition(input.tenantId, input.subjectRef),
-      sk: 'AUDIT#TOTP_STEP_UP#' + encoded(input.challengeId),
-    };
-    try {
-      await this.documentClient.send(new TransactWriteCommand({ TransactItems: [
-        {
-          Update: {
-            TableName: this.tableName, Key: cKey,
-            UpdateExpression: 'SET #status = :consumed, #consumedAt = :now',
-            ConditionExpression: '#entityType = :challenge AND #status = :pending AND #factorType = :totp AND #purpose = :purpose AND #clientId = :clientId AND #authenticationRequestRef = :requestRef AND #expiresAt > :now AND #tenantId = :tenantId AND #subjectRef = :subjectRef',
-            ExpressionAttributeNames: {
-              '#entityType': 'entityType', '#status': 'status', '#consumedAt': 'consumedAt',
-              '#factorType': 'factorType', '#purpose': 'purpose', '#clientId': 'clientId',
-              '#authenticationRequestRef': 'authenticationRequestRef', '#expiresAt': 'expiresAt',
-              '#tenantId': 'tenantId', '#subjectRef': 'subjectRef',
-            },
-            ExpressionAttributeValues: {
-              ':challenge': 'totp_challenge', ':pending': 'pending', ':consumed': 'consumed',
-              ':now': input.consumedAt, ':totp': 'totp', ':purpose': input.purpose,
-              ':clientId': input.clientId, ':requestRef': input.authenticationRequestRef,
-              ':tenantId': input.tenantId, ':subjectRef': input.subjectRef,
-            },
-          },
-        },
-        {
-          Update: {
-            TableName: this.tableName, Key: aKey,
-            UpdateExpression: 'SET #lastStep = :acceptedStep, #version = #version + :one, #lastVerifiedAt = :now',
-            ConditionExpression: '#entityType = :authenticator AND #status = :active AND #type = :totp AND #version = :expectedVersion AND (attribute_not_exists(#lastStep) OR #lastStep < :acceptedStep) AND #tenantId = :tenantId AND #subjectRef = :subjectRef AND #authenticatorId = :authenticatorId',
-            ExpressionAttributeNames: {
-              '#entityType': 'entityType', '#status': 'status', '#type': 'type',
-              '#version': 'version', '#lastStep': 'lastAcceptedTimeStep',
-              '#lastVerifiedAt': 'lastVerifiedAt', '#tenantId': 'tenantId',
-              '#subjectRef': 'subjectRef', '#authenticatorId': 'authenticatorId',
-            },
-            ExpressionAttributeValues: {
-              ':authenticator': 'totp_authenticator', ':active': 'active', ':totp': 'totp',
-              ':expectedVersion': input.expectedAuthenticatorVersion, ':one': 1,
-              ':acceptedStep': input.acceptedTimeStep, ':now': input.consumedAt,
-              ':tenantId': input.tenantId, ':subjectRef': input.subjectRef,
-              ':authenticatorId': input.authenticatorId,
-            },
-          },
-        },
-        {
-          Put: {
-            TableName: this.tableName,
-            Item: {
-              ...auditKey, entityType: 'audit_event',
-              ...compactMasRecordAttributes(event, ['tenantId', 'subjectRef', 'authenticatorId']),
-            },
-            ConditionExpression: 'attribute_not_exists(pk) AND attribute_not_exists(sk)',
-          },
-        },
-      ] }));
-      return Object.freeze({ committed: true });
-    } catch (error) {
-      if (conditional(error)) return Object.freeze({ committed: false });
-      throw new Error('MAS TOTP step-up transaction unavailable.');
-    }
-  }
-}
-
-export function createDynamoDbTotpStepUpRepository({ tableName, clientConfig = {} }) {
-  const lowLevelClient = new DynamoDBClient(clientConfig);
-  const documentClient = DynamoDBDocumentClient.from(lowLevelClient, {
-    marshallOptions: { removeUndefinedValues: true },
-  });
-  return new DynamoDbTotpStepUpRepository({ documentClient, tableName });
-}
