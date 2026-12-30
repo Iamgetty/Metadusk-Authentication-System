@@ -83,3 +83,39 @@ test('unified runtime composes the durable session issuer only with explicit tok
   const runtime=createMasDynamoDbRuntime({...options,sessionLifetimeSeconds:3600});
   assert.equal(typeof runtime.sessionIssuer.issue,'function');
 });
+
+test('unified runtime composes the TOTP step-up verifier only with explicit window policy',()=>{
+  const runtime=createMasDynamoDbRuntime({
+    documentClient:{async send(){return {};}},
+    tableName:'metadusk-mas-session-state',
+    authorization:async()=>true,
+    signWithKms:async()=>'signature',
+    totpEnvelopeEncryption:{
+      async encrypt(){return {};},
+      async decrypt(){return Buffer.from('0123456789abcdef');},
+    },
+    totpChallengeTtlSeconds:120,
+    totpStepUpPolicy:{pastWindowSteps:1,futureWindowSteps:0},
+  });
+  assert.equal(typeof runtime.totpStepUpService.verify,'function');
+  assert.equal(runtime.totpStepUpService.challengeRepository,runtime.totpChallengeRepository);
+});
+
+test('unified runtime exposes one-time client provisioning when an audit sink is configured',async()=>{
+  const runtime=createMasDynamoDbRuntime({
+    documentClient:{async send(){return {};}},
+    tableName:'metadusk-mas-session-state',
+    authorization:async()=>true,
+    signWithKms:async()=>'signature',
+    auditSink:{async append(){}},
+    clock:()=>new Date('2026-12-31T00:00:00.000Z'),
+    createClientCredentialId:()=> 'client-id-1',
+    createClientSecret:()=> 'S'.repeat(48),
+    hashClientSecret:async()=> '$argon2id$v=19$m=19456,t=2,p=1$'+'A'.repeat(24)+'$'+'B'.repeat(44),
+  });
+  assert.equal(typeof runtime.clientCredentialProvisioningService.provision,'function');
+  assert.equal(typeof runtime.clientCredentialRepository.createClientCredential,'function');
+  const provisioned=await runtime.clientCredentialProvisioningService.provision({tenantId:'tenant-a'});
+  assert.equal(provisioned.clientId,'mas_client-id-1');
+  assert.equal(provisioned.secretDelivery,'one_time');
+});
