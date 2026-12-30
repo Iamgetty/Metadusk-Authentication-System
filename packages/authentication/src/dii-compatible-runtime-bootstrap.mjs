@@ -75,9 +75,10 @@ function composeDiiAuthenticationRuntime({
 }
 
 /**
- * DII-compatible MAS runtime entry point. The operator dependency module
- * constructs durable persistence, public-key trust and explicit token policy.
- * It is trusted deployment code, never request or tenant input.
+ * DII-compatible MAS runtime entry point. The built-in production composer
+ * supplies the approved DynamoDB session adapter, file-backed public-key
+ * trust and explicit token policy. An optional trusted operator module may
+ * replace that composition; it is never request or tenant input.
  */
 export async function createDiiMasAuthenticationService({
   env = process.env,
