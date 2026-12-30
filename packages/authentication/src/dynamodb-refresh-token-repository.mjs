@@ -131,8 +131,6 @@ export class DynamoDbRefreshTokenRepository {
         Date.parse(record.expiresAt) > Date.parse(storedSession.expiresAt)) {
       throw new Error('MAS refresh-family creation rejected: session or subject epoch is not active.');
     }
-    const nextIdleExpiresAt = advanceMasRefreshFamilyIdleExpiry({ rotatedAt: new Date(rotatedAt), absoluteExpiresAt: new Date(familyRecord.absoluteExpiresAt) });
-    const nextEffectiveExpiry = new Date(Math.min(Date.parse(familyRecord.absoluteExpiresAt), Date.parse(nextIdleExpiresAt))).toISOString();
     try {
       await this.documentClient.send(new TransactWriteCommand({ TransactItems: [
         {
@@ -241,6 +239,8 @@ export class DynamoDbRefreshTokenRepository {
     if (currentEpoch?.epoch !== familyRecord.subjectEpoch || !session || session.status !== 'active' ||
         session.subjectEpoch !== familyRecord.subjectEpoch) return Object.freeze({ outcome: 'revoked', familyId });
     if (Date.parse(session.expiresAt ?? 0) <= Date.parse(rotatedAt)) return Object.freeze({ outcome: 'expired', familyId });
+    const nextIdleExpiresAt = advanceMasRefreshFamilyIdleExpiry({ rotatedAt: new Date(rotatedAt), absoluteExpiresAt: new Date(familyRecord.absoluteExpiresAt) });
+    const nextEffectiveExpiry = new Date(Math.min(Date.parse(familyRecord.absoluteExpiresAt), Date.parse(nextIdleExpiresAt))).toISOString();
     try {
       await this.documentClient.send(new TransactWriteCommand({ TransactItems: [
         {
