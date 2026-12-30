@@ -132,3 +132,36 @@ test('unified MAS runtime exposes registration using the authenticated applicati
   assert.equal(typeof runtime.registrationService.register,'function');
   assert.equal(typeof runtime.identityRegistrationService.register,'function');
 });
+
+test('unified runtime composes password authentication only with explicit DII, lifecycle, abuse, risk and audit ports',()=>{
+  const base={
+    documentClient:{async send(){return {};}},
+    tableName:'metadusk-mas-session-state',
+    authorization:async()=>true,
+    signWithKms:async()=>'signature',
+    totpEnvelopeEncryption:{
+      async encrypt(){return {};},
+      async decrypt(){return Buffer.from('0123456789abcdef');},
+    },
+    totpChallengeTtlSeconds:120,
+    subjectResolutionTransport:{async resolveSubject(){return {}; }},
+    subjectLifecycleGuard:{async assertSubjectNotRevoked(){}},
+    abuseGuard:{async check(){return true;}},
+    riskPolicy:{async evaluate(){return {outcome:'allow'};}},
+    auditSink:{async append(){}},
+  };
+  const runtime=createMasDynamoDbRuntime(base);
+  assert.equal(typeof runtime.passwordCredentialRepository.findPasswordCredential,'function');
+  assert.equal(typeof runtime.passwordAuthenticationService.authenticate,'function');
+  assert.equal(runtime.passwordAuthenticationService.challengeService,runtime.totpRuntime.challengeService);
+});
+
+test('partial password authentication configuration fails closed',()=>{
+  assert.throws(()=>createMasDynamoDbRuntime({
+    documentClient:{async send(){return {};}},
+    tableName:'metadusk-mas-session-state',
+    authorization:async()=>true,
+    signWithKms:async()=>'signature',
+    abuseGuard:{async check(){return true;}},
+  }),/subject-resolution transport/);
+});
