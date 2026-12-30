@@ -14,7 +14,7 @@ function setup({passwordOutcome='password_verified',totpOutcome='step_up_verifie
       outcome:totpOutcome,tenantId:'tenant-a',clientId:'client-a',subjectRef:'subject-a',
     };}},
     challengeRepository:{async findChallenge(input){calls.push({findChallenge:input});return {
-      tenantId:'tenant-a',challengeId:'challenge-a',subjectRef:'subject-a',clientId:'client-a',
+      tenantId:'tenant-a',challengeId:'challenge-a',subjectRef:'subject-a',clientId:challengeClientId,
       authenticationRequestRef:'request-auth-a',status:'pending',factorType:'totp',purpose:'mfa-step-up',
     };}},
     sessionIssuer:{async issue(input){calls.push({issue:input});return {
