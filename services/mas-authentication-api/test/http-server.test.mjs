@@ -20,7 +20,11 @@ function fixture(overrides = {}) {
     async listPublicKeys() { return [{ kid: 'mas-test-v1', publicKey }]; },
     ...overrides.publicKeyProvider,
   };
-  const requestContextProvider = {\n    async resolve() { return { tenantId: 'tenant-a', clientId: 'client-a' }; },\n    ...overrides.requestContextProvider,\n  };\n  return { application, publicKeyProvider, requestContextProvider };
+  const requestContextProvider = {
+    async resolve() { return { tenantId: 'tenant-a', clientId: 'client-a' }; },
+    ...overrides.requestContextProvider,
+  };
+  return { application, publicKeyProvider, requestContextProvider };
 }
 
 async function withServer(options, run) {
@@ -38,7 +42,9 @@ async function withServer(options, run) {
 
 test('requires complete authentication application and public JWKS provider', () => {
   assert.throws(() => createMasAuthenticationHttpServer({}), /fully composed MAS authentication application/);
-  assert.throws(() => createMasAuthenticationHttpServer({ application: { healthCheck() {} } }), /missing required operation/);\n  const f=fixture();\n  assert.throws(() => createMasAuthenticationHttpServer({ application:f.application, publicKeyProvider:f.publicKeyProvider }), /request-context provider/);
+  assert.throws(() => createMasAuthenticationHttpServer({ application: { healthCheck() {} } }), /missing required operation/);
+  const f=fixture();
+  assert.throws(() => createMasAuthenticationHttpServer({ application:f.application, publicKeyProvider:f.publicKeyProvider }), /request-context provider/);
 });
 
 test('liveness does not imply readiness; readiness reflects durable dependencies', async () => {
