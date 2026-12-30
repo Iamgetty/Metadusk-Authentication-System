@@ -206,7 +206,7 @@ test('rotation atomically consumes predecessor, creates one successor and record
   assert.equal(Object.hasOwn(rotation, 'successorDigestRef'), false);
 });
 
-test('reused predecessor digest returns typed replay_detected and does not authorize rotation', async () => {
+test('reused predecessor digest atomically revokes its family and session', async () => {
   let transactionCalls = 0;
   const repository = new DynamoDbRefreshTokenRepository({
     tableName: 'mas-test',
@@ -220,7 +220,7 @@ test('reused predecessor digest returns typed replay_detected and does not autho
       }
       if (command.constructor.name === 'TransactWriteCommand') {
         transactionCalls += 1;
-        const error = new Error('transaction cancelled'); error.name = 'TransactionCanceledException'; throw error;
+        return {};
       }
       return {};
     } },
@@ -230,8 +230,8 @@ test('reused predecessor digest returns typed replay_detected and does not autho
     currentTokenDigest: digestA, successorTokenDigest: digestB,
     expectedVersion: 1, rotatedAt: at, idempotencyRef: 'request-replay-001',
   });
-  assert.equal(transactionCalls, 0);
-  assert.equal(result.outcome, 'replay_detected');
+  assert.equal(transactionCalls, 1);
+  assert.equal(result.outcome, 'replay_revoked');
 });
 
 test('old idempotency receipt cannot return a successor after the family has rotated again', async () => {
