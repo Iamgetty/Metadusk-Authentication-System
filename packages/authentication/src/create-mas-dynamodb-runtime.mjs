@@ -6,6 +6,8 @@ import { createDiiMasRefreshTokenService } from './dii-refresh-token-service.mjs
 import { createMasDynamoDbTotpRuntime } from './create-mas-dynamodb-totp-runtime.mjs';
 import { createMasSessionIssuer } from './mas-session-issuer.mjs';
 import { createMasLogoutService } from './mas-logout-service.mjs';
+import { DynamoDbClientCredentialRepository } from './dynamodb-client-credential-repository.mjs';
+import { createMasBasicClientContextProvider } from './mas-basic-client-context-provider.mjs';
 
 /**
  * Unified MAS DynamoDB composition for session/refresh persistence and
@@ -57,6 +59,16 @@ export function createMasDynamoDbRuntime(options = {}) {
         createChallengeId: options.createTotpChallengeId,
       })
     : null;
+  const clientContextProvider = options.dummyClientSecretVerifier !== undefined
+    ? createMasBasicClientContextProvider({
+        clientCredentialRepository: new DynamoDbClientCredentialRepository({
+          documentClient: options.documentClient,
+          tableName: options.tableName,
+        }),
+        dummySecretVerifier: options.dummyClientSecretVerifier,
+        ...(options.verifyClientSecret ? { verifySecret: options.verifyClientSecret } : {}),
+      })
+    : null;
   const registrationConfigured = options.identityRegistrar !== undefined ||
     options.createIdentityRequestBinding !== undefined;
   const registration = registrationConfigured
@@ -68,6 +80,7 @@ export function createMasDynamoDbRuntime(options = {}) {
       ...(refreshTokenService ? [refreshTokenService.healthCheck()] : []),
       ...(registration ? [registration.healthCheck()] : []),
       ...(totpRuntime ? [totpRuntime.healthCheck()] : []),
+      ...(clientContextProvider ? [clientContextProvider.healthCheck()] : []),
     ]);
     return checks.every(value => value === true);
   };
@@ -77,6 +90,7 @@ export function createMasDynamoDbRuntime(options = {}) {
     ...(refreshTokenService ? { refreshTokenService } : {}),
     ...(sessionIssuer ? { sessionIssuer } : {}),
     ...(logoutService ? { logoutService } : {}),
+    ...(clientContextProvider ? { requestContextProvider: clientContextProvider } : {}),
     diiResponseReplayLedger,
     evidenceKeyRegistry: evidence.keyRegistry,
     evidenceKmsKeyBindingRepository: evidence.kmsKeyBindingRepository,
