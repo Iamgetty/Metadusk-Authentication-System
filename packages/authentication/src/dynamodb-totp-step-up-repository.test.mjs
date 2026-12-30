@@ -40,7 +40,7 @@ test('resolves active authenticator through a subject-scoped pointer without sca
     if(index===0) return {Item:{pk,sk:'ACTIVE_TOTP_AUTHENTICATOR',entityType:'active_totp_authenticator',
       tenantRef:ref(tenantId,'tenant-id'),subjectHash:ref(subjectRef,'subject-ref'),authenticatorId}};
     return {Item:{pk,sk:'AUTHENTICATOR#'+b64(authenticatorId),entityType:'totp_authenticator',
-      tenantRef:ref(tenantId,'tenant'),subjectHash:ref(subjectRef,'subject'),authenticatorId,
+      tenantRef:ref(tenantId,'tenant-id'),subjectHash:ref(subjectRef,'subject-ref'),authenticatorId,
       type:'totp',status:'active',version:1,lastAcceptedTimeStep:null,encryptedSecret,createdAt:'2026-12-30T00:00:00.000Z'}};
   });
   const result=await h.repo.findActiveTotpAuthenticator({tenantId,subjectRef});
