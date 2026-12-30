@@ -8,8 +8,6 @@ import { createMasSessionIssuer } from './mas-session-issuer.mjs';
 import { createMasLogoutService } from './mas-logout-service.mjs';
 import { DynamoDbClientCredentialRepository } from './dynamodb-client-credential-repository.mjs';
 import { createMasBasicClientContextProvider } from './mas-basic-client-context-provider.mjs';
-import { createMasClientCredentialProvisioningService } from './mas-client-credential-provisioning-service.mjs';
-import { TotpStepUpService } from './totp-step-up-service.mjs';
 
 /**
  * Unified MAS DynamoDB composition for session/refresh persistence and
@@ -71,31 +69,6 @@ export function createMasDynamoDbRuntime(options = {}) {
         ...(options.verifyClientSecret ? { verifySecret: options.verifyClientSecret } : {}),
       })
     : null;
-  const clientCredentialRepository = new DynamoDbClientCredentialRepository({
-    documentClient: options.documentClient,
-    tableName: options.tableName,
-  });
-  const clientCredentialProvisioningService = options.auditSink !== undefined
-    ? createMasClientCredentialProvisioningService({
-        repository: clientCredentialRepository,
-        auditSink: options.auditSink,
-        ...(options.clock ? { clock: options.clock } : {}),
-        ...(options.createClientCredentialId ? { createId: options.createClientCredentialId } : {}),
-        ...(options.createClientSecret ? { createSecret: options.createClientSecret } : {}),
-        ...(options.hashClientSecret ? { hashSecret: options.hashClientSecret } : {}),
-      })
-    : null;
-  const totpStepUpService = totpRuntime && options.totpStepUpPolicy !== undefined
-    ? new TotpStepUpService({
-        challengeRepository: totpRuntime.challengeRepository,
-        authenticatorRepository: totpRuntime.authenticatorRepository,
-        secretProvider: totpRuntime.secretProvider,
-        transaction: totpRuntime.transaction,
-        totpPolicy: options.totpStepUpPolicy,
-        ...(options.verifyTotp ? { verifyTotp: options.verifyTotp } : {}),
-        ...(options.clock ? { clock: options.clock } : {}),
-      })
-    : null;
   const registrationConfigured = options.identityRegistrar !== undefined ||
     options.createIdentityRequestBinding !== undefined;
   const registration = registrationConfigured
@@ -118,9 +91,6 @@ export function createMasDynamoDbRuntime(options = {}) {
     ...(sessionIssuer ? { sessionIssuer } : {}),
     ...(logoutService ? { logoutService } : {}),
     ...(clientContextProvider ? { requestContextProvider: clientContextProvider } : {}),
-    clientCredentialRepository,
-    ...(clientCredentialProvisioningService ? { clientCredentialProvisioningService } : {}),
-    ...(totpStepUpService ? { totpStepUpService } : {}),
     diiResponseReplayLedger,
     evidenceKeyRegistry: evidence.keyRegistry,
     evidenceKmsKeyBindingRepository: evidence.kmsKeyBindingRepository,
@@ -133,7 +103,6 @@ export function createMasDynamoDbRuntime(options = {}) {
       totpChallengeRepository: totpRuntime.challengeRepository,
       totpAuthenticatorRepository: totpRuntime.authenticatorRepository,
       totpStepUpTransaction: totpRuntime.transaction,
-      ...(totpStepUpService ? { totpStepUpService } : {}),
       enrollTotpAuthenticator: totpRuntime.enrollTotpAuthenticator,
     } : {}),
     ...(registration ? {
