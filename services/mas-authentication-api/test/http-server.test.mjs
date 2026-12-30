@@ -22,6 +22,7 @@ function fixture(overrides = {}) {
   };
   const requestContextProvider = {
     async resolve() { return { tenantId: 'tenant-a', clientId: 'client-a' }; },
+    async healthCheck() { return true; },
     ...overrides.requestContextProvider,
   };
   return { application, publicKeyProvider, requestContextProvider };
@@ -118,7 +119,7 @@ test('rejects unauthenticated client context before invoking application operati
   let invoked=false;
   const f=fixture({
     application:{async authenticate(){invoked=true;return {outcome:'authenticated'};}},
-    requestContextProvider:{async resolve(){throw new Error('invalid client credentials');}},
+    requestContextProvider:{async resolve(){throw new Error('invalid client credentials');},async healthCheck(){return true;}},
   });
   await withServer(f, async base => {
     const response=await fetch(base+'/v1/authenticate',{
