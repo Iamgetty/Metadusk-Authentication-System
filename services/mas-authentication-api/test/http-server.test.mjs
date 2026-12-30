@@ -20,7 +20,12 @@ function fixture(overrides = {}) {
     async listPublicKeys() { return [{ kid: 'mas-test-v1', publicKey }]; },
     ...overrides.publicKeyProvider,
   };
-  return { application, publicKeyProvider };
+  const requestContextProvider = {
+    async resolve() { return { tenantId: 'tenant-a', clientId: 'client-a' }; },
+    async healthCheck() { return true; },
+    ...overrides.requestContextProvider,
+  };
+  return { application, publicKeyProvider, requestContextProvider };
 }
 
 async function withServer(options, run) {
@@ -39,6 +44,8 @@ async function withServer(options, run) {
 test('requires complete authentication application and public JWKS provider', () => {
   assert.throws(() => createMasAuthenticationHttpServer({}), /fully composed MAS authentication application/);
   assert.throws(() => createMasAuthenticationHttpServer({ application: { healthCheck() {} } }), /missing required operation/);
+  const f=fixture();
+  assert.throws(() => createMasAuthenticationHttpServer({ application:f.application, publicKeyProvider:f.publicKeyProvider }), /request-context provider/);
 });
 
 test('liveness does not imply readiness; readiness reflects durable dependencies', async () => {
@@ -105,5 +112,21 @@ test('dependency errors fail closed with a generic response', async () => {
     });
     assert.equal(response.status, 503);
     assert.deepEqual(await response.json(), { error: 'authentication_unavailable' });
+  });
+});
+
+test('rejects unauthenticated client context before invoking application operations', async () => {
+  let invoked=false;
+  const f=fixture({
+    application:{async authenticate(){invoked=true;return {outcome:'authenticated'};}},
+    requestContextProvider:{async resolve(){throw new Error('invalid client credentials');},async healthCheck(){return true;}},
+  });
+  await withServer(f, async base => {
+    const response=await fetch(base+'/v1/authenticate',{
+      method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({password:'secret'}),
+    });
+    assert.equal(response.status,401);
+    assert.deepEqual(await response.json(),{outcome:'denied'});
+    assert.equal(invoked,false);
   });
 });

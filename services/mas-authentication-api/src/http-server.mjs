@@ -75,7 +75,7 @@ function publicJwk(entry) {
  * by an operator-composed application; this server has no memory fallback,
  * fake identity, token shortcut, or DII trust bypass.
  */
-export function createMasAuthenticationHttpServer({ application, publicKeyProvider, clock = () => new Date() } = {}) {
+export function createMasAuthenticationHttpServer({ application, publicKeyProvider, requestContextProvider, clock = () => new Date() } = {}) {
   if (!application || typeof application.healthCheck !== 'function') {
     throw new TypeError('A fully composed MAS authentication application is required.');
   }
@@ -88,6 +88,9 @@ export function createMasAuthenticationHttpServer({ application, publicKeyProvid
       typeof publicKeyProvider.healthCheck !== 'function') {
     throw new TypeError('An operator-managed MAS public JWKS provider is required.');
   }
+  if (!requestContextProvider || typeof requestContextProvider.resolve !== 'function' || typeof requestContextProvider.healthCheck !== 'function') {
+    throw new TypeError('An authenticated MAS request-context provider is required.');
+  }
   if (typeof clock !== 'function') throw new TypeError('A valid clock function is required.');
 
   return createServer(async (request, response) => {
@@ -98,10 +101,10 @@ export function createMasAuthenticationHttpServer({ application, publicKeyProvid
         return send(response, 200, { status: 'live' });
       }
       if (request.method === 'GET' && path === '/health/ready') {
-        const [appReady, keysReady] = await Promise.all([
-          application.healthCheck(), publicKeyProvider.healthCheck(),
+        const [appReady, keysReady, clientAuthReady] = await Promise.all([
+          application.healthCheck(), publicKeyProvider.healthCheck(), requestContextProvider.healthCheck(),
         ]);
-        const ready = appReady === true && keysReady === true;
+        const ready = appReady === true && keysReady === true && clientAuthReady === true;
         return send(response, ready ? 200 : 503, { status: ready ? 'ready' : 'not_ready' });
       }
       if (request.method === 'GET' && path === '/.well-known/jwks.json') {
@@ -114,7 +117,17 @@ export function createMasAuthenticationHttpServer({ application, publicKeyProvid
       const method = ROUTES.get(route);
       if (!method) return send(response, 404, { error: 'not_found' });
       const input = await readJson(request);
+      let resolvedContext;
+      try { resolvedContext = await requestContextProvider.resolve(request); }
+      catch { return send(response, 401, { outcome: 'denied' }); }
+      if (!resolvedContext || typeof resolvedContext.tenantId !== 'string' ||
+          !resolvedContext.tenantId || typeof resolvedContext.clientId !== 'string' ||
+          !resolvedContext.clientId) {
+        return send(response, 401, { outcome: 'denied' });
+      }
       const result = await application[method](input, Object.freeze({
+        tenantId: resolvedContext.tenantId,
+        clientId: resolvedContext.clientId,
         requestId: request.headers['x-request-id'] ?? null,
         occurredAt: clock().toISOString(),
       }));
