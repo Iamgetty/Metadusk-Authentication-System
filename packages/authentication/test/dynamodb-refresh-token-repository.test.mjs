@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DynamoDbRefreshTokenRepository } from '../src/dynamodb-refresh-token-repository.mjs';
@@ -512,12 +513,14 @@ test('replay revocation atomically disables the family and session and persists 
 
 test('replay revocation reconciles an already-persisted audit event without returning a second action', async () => {
   let reads = 0;
+  const eventId = createHash('sha256').update(['tenant-a', 'subject-a', 'family-a', 'refresh_token_replay'].join('\\0')).digest('base64url');
+  const priorEvent = compactMasRecordAttributes({ tenantId: 'tenant-a', subjectRef: 'subject-a', familyId: 'family-a', sessionId: 'session-a', eventId, eventType: 'mas.refresh_token.replay_detected', occurredAt: at, reasonCode: 'refresh_token_replay', status: 'pending' }, ['tenantId', 'subjectRef', 'familyId', 'sessionId', 'eventId']);
   const repository = new DynamoDbRefreshTokenRepository({
     tableName: 'mas-test',
     documentClient: { send: async command => {
       reads += 1;
       if (command.constructor.name !== 'GetCommand') throw new Error('An existing audit event must not be rewritten.');
-      if (command.input.Key.sk.startsWith('SECURITY_EVENT#')) return { Item: { entityType: 'security_audit_outbox', sessionId: 'session-a' } };
+      if (command.input.Key.sk.startsWith('SECURITY_EVENT#')) return { Item: { entityType: 'security_audit_outbox', ...priorEvent } };
       return {};
     } },
   });
