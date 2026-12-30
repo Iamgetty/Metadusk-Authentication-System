@@ -358,13 +358,13 @@ export class DynamoDbRefreshTokenRepository {
       this.documentClient.send(new GetCommand({ TableName: this.tableName, Key: familyKey(tenantId, subjectRef, familyId), ConsistentRead: true })),
       this.documentClient.send(new GetCommand({ TableName: this.tableName, Key: eventKey, ConsistentRead: true })),
     ]);
+    const familyRecord = familyResponse.Item?.entityType === 'refresh_family' ? hydrateMasRecordAttributes(clean(familyResponse.Item), { tenantId, subjectRef, familyId }) : null;
+    if (!familyMatches(familyRecord, { tenantId, subjectRef, familyId })) return Object.freeze({ outcome: 'version_conflict', familyId });
     if (eventResponse.Item?.entityType === 'security_audit_outbox') {
-      const priorEvent = hydrateMasRecordAttributes(clean(eventResponse.Item), { tenantId, subjectRef, familyId });
+      const priorEvent = hydrateMasRecordAttributes(clean(eventResponse.Item), { tenantId, subjectRef, familyId, sessionId: familyRecord.sessionId });
       if (priorEvent.eventId !== eventId || priorEvent.eventType !== 'mas.refresh_token.replay_detected' || priorEvent.reasonCode !== 'refresh_token_replay') throw new Error('MAS replay audit event identity mismatch.');
       return Object.freeze({ outcome: 'replay_revoked', familyId, sessionId: priorEvent.sessionId, auditEventId: eventId, reconciled: true });
     }
-    const familyRecord = familyResponse.Item?.entityType === 'refresh_family' ? hydrateMasRecordAttributes(clean(familyResponse.Item), { tenantId, subjectRef, familyId }) : null;
-    if (!familyMatches(familyRecord, { tenantId, subjectRef, familyId })) return Object.freeze({ outcome: 'version_conflict', familyId });
     const sessionId = familyRecord.sessionId;
     const sessionResponse = await this.documentClient.send(new GetCommand({ TableName: this.tableName, Key: sessionKey(tenantId, subjectRef, sessionId), ConsistentRead: true }));
     const session = hydrateIdentityRecord(sessionResponse.Item, 'session', { tenantId, subjectRef, sessionId });
