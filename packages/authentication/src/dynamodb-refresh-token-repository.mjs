@@ -381,7 +381,7 @@ export class DynamoDbRefreshTokenRepository {
     try {
       await this.documentClient.send(new TransactWriteCommand({ TransactItems: [
         familyWrite, sessionWrite,
-        { Put: { TableName: this.tableName, Item: { ...eventKey, entityType: 'security_audit_outbox', ...compactMasRecordAttributes(auditEvent, ['tenantId', 'subjectRef', 'familyId', 'sessionId', 'eventId']) }, ConditionExpression: 'attribute_not_exists(pk) AND attribute_not_exists(sk)' } },
+        { Put: { TableName: this.tableName, Item: { ...eventKey, entityType: 'security_audit_outbox', ...compactMasRecordAttributes(auditEvent, ['tenantId', 'subjectRef', 'familyId', 'sessionId']) }, ConditionExpression: 'attribute_not_exists(pk) AND attribute_not_exists(sk)' } },
       ] }));
       return Object.freeze({ outcome: 'replay_revoked', familyId, sessionId, auditEventId: eventId });
     } catch (error) {
