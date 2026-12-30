@@ -58,7 +58,9 @@
     "./create-mas-dynamodb-totp-runtime": "./src/create-mas-dynamodb-totp-runtime.mjs",
     "./mas-totp-challenge-service": "./src/mas-totp-challenge-service.mjs",
     "./mas-session-issuer": "./src/mas-session-issuer.mjs",
-    "./create-mas-authentication-application": "./src/create-mas-authentication-application.mjs"
+    "./create-mas-authentication-application": "./src/create-mas-authentication-application.mjs",
+    "./dynamodb-client-credential-repository": "./src/dynamodb-client-credential-repository.mjs",
+    "./mas-basic-client-context-provider": "./src/mas-basic-client-context-provider.mjs"
   },
   "scripts": {
     "test": "node --test"
