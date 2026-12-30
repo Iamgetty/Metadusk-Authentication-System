@@ -38,7 +38,7 @@ test('resolves active authenticator through a subject-scoped pointer without sca
   const pk='TENANT#'+b64(tenantId)+'#SUBJECT#'+b64(subjectRef);
   const h=harness((command,index)=>{
     if(index===0) return {Item:{pk,sk:'ACTIVE_TOTP_AUTHENTICATOR',entityType:'active_totp_authenticator',
-      tenantRef:ref(tenantId,'tenant'),subjectHash:ref(subjectRef,'subject'),authenticatorId}};
+      tenantRef:ref(tenantId,'tenant-id'),subjectHash:ref(subjectRef,'subject-ref'),authenticatorId}};
     return {Item:{pk,sk:'AUTHENTICATOR#'+b64(authenticatorId),entityType:'totp_authenticator',
       tenantRef:ref(tenantId,'tenant'),subjectHash:ref(subjectRef,'subject'),authenticatorId,
       type:'totp',status:'active',version:1,lastAcceptedTimeStep:null,encryptedSecret,createdAt:'2026-12-30T00:00:00.000Z'}};
