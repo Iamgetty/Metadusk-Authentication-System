@@ -50,7 +50,7 @@ export class DynamoDbTotpStepUpRepository {
     const item = { ...authKey(r.tenantId,r.subjectRef,r.authenticatorId), entityType:'totp_authenticator',
       ...compactMasRecordAttributes({ ...r, encryptedSecret },['tenantId','subjectRef']) };
     const pointer = { ...pointerKey(r.tenantId,r.subjectRef), entityType:'active_totp_authenticator',
-      ...compactMasRecordAttributes({ tenantId:r.tenantId, subjectRef:r.subjectRef, authenticatorId:r.authenticatorId },['tenantId','subjectRef','authenticatorId']) };
+      ...compactMasRecordAttributes({ tenantId:r.tenantId, subjectRef:r.subjectRef, authenticatorId:r.authenticatorId },['tenantId','subjectRef']) };
     try {
       await this.documentClient.send(new TransactWriteCommand({ TransactItems:[
         { Put:{ TableName:this.tableName, Item:item, ConditionExpression:'attribute_not_exists(pk) AND attribute_not_exists(sk)' } },
