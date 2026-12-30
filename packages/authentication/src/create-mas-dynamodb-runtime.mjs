@@ -5,6 +5,7 @@ import { DynamoDbDiiResponseReplayLedger } from './dynamodb-dii-response-replay-
 import { createDiiMasRefreshTokenService } from './dii-refresh-token-service.mjs';
 import { createMasDynamoDbTotpRuntime } from './create-mas-dynamodb-totp-runtime.mjs';
 import { createMasSessionIssuer } from './mas-session-issuer.mjs';
+import { createMasLogoutService } from './mas-logout-service.mjs';
 
 /**
  * Unified MAS DynamoDB composition for session/refresh persistence and
@@ -38,6 +39,14 @@ export function createMasDynamoDbRuntime(options = {}) {
         ...(options.createSessionId ? { createId: options.createSessionId } : {}),
       })
     : null;
+  const logoutService = options.auditSink !== undefined
+    ? createMasLogoutService({
+        sessionRepository: sessionRefresh.sessionRepository,
+        auditSink: options.auditSink,
+        ...(options.clock ? { clock: options.clock } : {}),
+        ...(options.createLogoutEventId ? { createId: options.createLogoutEventId } : {}),
+      })
+    : null;
   const totpRuntime = options.totpEnvelopeEncryption !== undefined
     ? createMasDynamoDbTotpRuntime({
         documentClient: options.documentClient,
@@ -67,6 +76,7 @@ export function createMasDynamoDbRuntime(options = {}) {
     refreshTokenRepository,
     ...(refreshTokenService ? { refreshTokenService } : {}),
     ...(sessionIssuer ? { sessionIssuer } : {}),
+    ...(logoutService ? { logoutService } : {}),
     diiResponseReplayLedger,
     evidenceKeyRegistry: evidence.keyRegistry,
     evidenceKmsKeyBindingRepository: evidence.kmsKeyBindingRepository,
