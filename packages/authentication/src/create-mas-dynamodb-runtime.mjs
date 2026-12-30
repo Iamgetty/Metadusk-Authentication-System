@@ -3,6 +3,7 @@ import { createMasDynamoDbIdentityRegistrationRuntime } from './create-mas-dynam
 import { createMasDynamoDbSessionRefreshRuntime } from './create-mas-dynamodb-session-refresh-runtime.mjs';
 import { DynamoDbDiiResponseReplayLedger } from './dynamodb-dii-response-replay-ledger.mjs';
 import { createDiiMasRefreshTokenService } from './dii-refresh-token-service.mjs';
+import { createMasDynamoDbTotpRuntime } from './create-mas-dynamodb-totp-runtime.mjs';
 
 /**
  * Unified MAS DynamoDB composition for session/refresh persistence and
@@ -27,6 +28,13 @@ export function createMasDynamoDbRuntime(options = {}) {
       })
     : null;
   const refreshTokenRepository = refreshTokenService ?? sessionRefresh.refreshTokenRepository;
+  const totpRuntime = options.totpEnvelopeEncryption !== undefined
+    ? createMasDynamoDbTotpRuntime({
+        documentClient: options.documentClient,
+        tableName: options.tableName,
+        envelopeEncryption: options.totpEnvelopeEncryption,
+      })
+    : null;
   const registrationConfigured = options.identityRegistrar !== undefined ||
     options.createIdentityRequestBinding !== undefined;
   const registration = registrationConfigured
@@ -37,6 +45,7 @@ export function createMasDynamoDbRuntime(options = {}) {
       sessionRefresh.healthCheck(), evidence.healthCheck(), diiResponseReplayLedger.healthCheck(),
       ...(refreshTokenService ? [refreshTokenService.healthCheck()] : []),
       ...(registration ? [registration.healthCheck()] : []),
+      ...(totpRuntime ? [totpRuntime.healthCheck()] : []),
     ]);
     return checks.every(value => value === true);
   };
