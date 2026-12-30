@@ -94,10 +94,10 @@ function digest(value, expectedFamily) {
   if (value.tenantId !== expectedFamily.tenantId || value.subjectRef !== expectedFamily.subjectRef ||
       value.familyId !== expectedFamily.familyId || value.sessionId !== expectedFamily.sessionId ||
       value.subjectEpoch !== expectedFamily.subjectEpoch || value.generation !== 0 || value.status !== 'active' ||
-      value.createdAt !== expectedFamily.createdAt || value.expiresAt !== expectedFamily.expiresAt) {
+      value.createdAt !== expectedFamily.createdAt || Date.parse(value.expiresAt) < Date.parse(expectedFamily.expiresAt)) {
     throw new TypeError('Initial digest must match its family bindings.');
   }
-  return Object.freeze({ ...value });
+  return Object.freeze({ ...value, expiresAt: expectedFamily.expiresAt });
 }
 
 /**
