@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { generateKeyPairSync } from 'node:crypto';
-import { createMasAuthenticationHttpServer } from './http-server.mjs';
+import { createMasAuthenticationHttpServer } from '../src/http-server.mjs';
 
 function fixture(overrides = {}) {
   const { publicKey } = generateKeyPairSync('ed25519');
