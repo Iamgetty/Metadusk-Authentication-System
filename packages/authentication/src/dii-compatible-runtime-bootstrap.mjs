@@ -3,6 +3,7 @@ import { lstatSync, realpathSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { verifyMasAccessToken } from './access-token-jwt-profile.mjs';
 import { createDiiMasAuthenticationService as createDiiSessionValidator } from './dii-session-validation-service.mjs';
+import { createMasDiiAuthenticationDependencies } from './create-production-dii-mas-dependencies.mjs';
 
 const MODULE_ENV = 'MAS_DII_AUTHENTICATION_DEPENDENCIES_MODULE';
 
@@ -74,23 +75,35 @@ function composeDiiAuthenticationRuntime({
 }
 
 /**
- * DII-compatible MAS runtime entry point. The operator dependency module
- * constructs durable persistence, public-key trust and explicit token policy.
- * It is trusted deployment code, never request or tenant input.
+ * DII-compatible MAS runtime entry point. The built-in production composer
+ * supplies the approved DynamoDB session adapter, file-backed public-key
+ * trust and explicit token policy. An optional trusted operator module may
+ * replace that composition; it is never request or tenant input.
  */
-export async function createDiiMasAuthenticationService({ env = process.env, stateAuthorityRuntime } = {}) {
+export async function createDiiMasAuthenticationService({
+  env = process.env,
+  stateAuthorityRuntime,
+  createDependencies = createMasDiiAuthenticationDependencies,
+} = {}) {
   if (!env || typeof env !== 'object' || Array.isArray(env)) {
     throw new TypeError('A runtime environment object is required.');
   }
-  const modulePath = env[MODULE_ENV];
-  if (!modulePath) throw new Error(MODULE_ENV + ' is required; no authentication fallback is permitted.');
-  const trustedPath = assertTrustedModulePath(modulePath);
-  const loaded = await import(pathToFileURL(trustedPath).href);
-  const factory = loaded.createMasDiiAuthenticationDependencies ?? loaded.default;
-  if (typeof factory !== 'function') {
-    throw new TypeError('MAS dependency module must export createMasDiiAuthenticationDependencies().');
+  if (typeof createDependencies !== 'function') {
+    throw new TypeError('A production MAS dependency composer is required.');
   }
-  const dependencies = await factory({ env, stateAuthorityRuntime });
+  let dependencies;
+  const modulePath = env[MODULE_ENV];
+  if (modulePath) {
+    const trustedPath = assertTrustedModulePath(modulePath);
+    const loaded = await import(pathToFileURL(trustedPath).href);
+    const factory = loaded.createMasDiiAuthenticationDependencies ?? loaded.default;
+    if (typeof factory !== 'function') {
+      throw new TypeError('MAS dependency module must export createMasDiiAuthenticationDependencies().');
+    }
+    dependencies = await factory({ env, stateAuthorityRuntime });
+  } else {
+    dependencies = await createDependencies({ env, stateAuthorityRuntime });
+  }
   if (!dependencies || typeof dependencies !== 'object') {
     throw new TypeError('MAS dependency module must return a dependency object.');
   }

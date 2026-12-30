@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { generateKeyPairSync } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { mkdtemp, chmod, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -84,4 +85,47 @@ test('rejects unsafe key-provider module paths and invalid provider contracts', 
     }),
     /absolute trusted module path/,
   );
+});
+
+test('uses the built-in trusted-file JWKS provider when no custom provider module is configured', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'mas-dii-jwks-default-'));
+  try {
+    const { publicKey } = generateKeyPairSync('ed25519');
+    const kid = 'mas-production-key-1';
+    const jwksPath = join(directory, 'jwks.json');
+    await writeFile(jwksPath, JSON.stringify({
+      keys: [{
+        kty: 'OKP', crv: 'Ed25519', use: 'sig', alg: 'EdDSA', kid,
+        x: publicKey.export({ format: 'jwk' }).x,
+      }],
+    }), { mode: 0o400 });
+    await chmod(directory, 0o700);
+    await chmod(jwksPath, 0o400);
+    const dependencies = await createMasDiiAuthenticationDependencies({
+      env: { ...policyEnv, MAS_DII_PUBLIC_JWKS_FILE: jwksPath },
+      createSessionRepository: () => ({
+        async findSession() { return null; },
+        async healthCheck() { return true; },
+      }),
+    });
+    assert.equal(await dependencies.publicKeyProvider.healthCheck(), true);
+    assert.equal((await dependencies.publicKeyProvider.getPublicKey(kid)).asymmetricKeyType, 'ed25519');
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test('requires the public JWKS file before constructing the DynamoDB session adapter', async () => {
+  let storageConstructed = false;
+  await assert.rejects(
+    createMasDiiAuthenticationDependencies({
+      env: { ...policyEnv },
+      createSessionRepository() {
+        storageConstructed = true;
+        throw new Error('DynamoDB adapter must not be constructed for invalid key configuration.');
+      },
+    }),
+    /MAS_DII_PUBLIC_JWKS_FILE/
+  );
+  assert.equal(storageConstructed, false);
 });
