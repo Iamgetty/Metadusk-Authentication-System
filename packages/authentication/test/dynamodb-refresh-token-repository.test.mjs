@@ -514,7 +514,7 @@ test('replay revocation atomically disables the family and session and persists 
 test('replay revocation reconciles an already-persisted audit event without returning a second action', async () => {
   let reads = 0;
   const eventId = createHash('sha256').update(['tenant-a', 'subject-a', 'family-a', 'refresh_token_replay'].join('\\0')).digest('base64url');
-  const priorEvent = compactMasRecordAttributes({ tenantId: 'tenant-a', subjectRef: 'subject-a', familyId: 'family-a', sessionId: 'session-a', eventId, eventType: 'mas.refresh_token.replay_detected', occurredAt: at, reasonCode: 'refresh_token_replay', status: 'pending' }, ['tenantId', 'subjectRef', 'familyId', 'sessionId', 'eventId']);
+  const priorEvent = { ...compactMasRecordAttributes({ tenantId: 'tenant-a', subjectRef: 'subject-a', familyId: 'family-a', sessionId: 'session-a', eventType: 'mas.refresh_token.replay_detected', occurredAt: at, reasonCode: 'refresh_token_replay', status: 'pending' }, ['tenantId', 'subjectRef', 'familyId', 'sessionId']), eventId };
   const repository = new DynamoDbRefreshTokenRepository({
     tableName: 'mas-test',
     documentClient: { send: async command => {
