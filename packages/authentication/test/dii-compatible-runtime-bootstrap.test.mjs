@@ -50,10 +50,37 @@ test('exports the DII loader contract and composes operator-provided durable dep
   }
 });
 
-test('fails closed when the operator dependency module is not configured', async () => {
+test('uses the built-in production dependency composer without an operator wrapper module', async () => {
+  const stateAuthorityRuntime = {
+    tenantId: 'tenant-test',
+    async healthCheck() { return true; },
+    identityRepository: { async findById() { return null; } },
+    subjectReferenceRegistry: { async resolve() { return null; } }
+  };
+  const service = await createDiiMasAuthenticationService({
+    env: {},
+    stateAuthorityRuntime,
+    async createDependencies() {
+      return {
+        sessionRepository: { async findSession() { return null; }, async healthCheck() { return true; } },
+        publicKeyProvider: { async getPublicKey() { return null; }, async healthCheck() { return true; } },
+        verificationPolicy: {
+          issuer: 'https://issuer.example.invalid',
+          audience: 'dii-runtime-test',
+          clockSkewSeconds: 15,
+          maxTokenLifetimeSeconds: 300
+        }
+      };
+    }
+  });
+  assert.equal(typeof service.authenticate, 'function');
+  assert.equal(await service.healthCheck(), true);
+});
+
+test('fails closed when built-in production policy or public JWKS configuration is absent', async () => {
   await assert.rejects(
     createDiiMasAuthenticationService({ env: {}, stateAuthorityRuntime: {} }),
-    /MAS_DII_AUTHENTICATION_DEPENDENCIES_MODULE is required/
+    /MAS_ACCESS_TOKEN_ISSUER/
   );
 });
 
