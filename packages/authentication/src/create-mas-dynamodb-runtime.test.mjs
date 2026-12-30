@@ -70,3 +70,16 @@ test('unified runtime exposes the explicitly configured durable TOTP ports', asy
   assert.match(enrolled.encryptedSecret,/^envelope:v1:/);
   assert.equal(calls.length,1);
 });
+
+test('unified runtime composes the durable session issuer only with explicit token and lifetime policy',()=>{
+  const options={
+    documentClient:{async send(){return {};}},
+    tableName:'metadusk-mas-session-state',
+    authorization:async()=>true,
+    signWithKms:async()=>'signature',
+    accessTokenIssuanceService:{async issueAccessToken(){return {accessToken:'token'};}},
+  };
+  assert.throws(()=>createMasDynamoDbRuntime(options),/lifetime/);
+  const runtime=createMasDynamoDbRuntime({...options,sessionLifetimeSeconds:3600});
+  assert.equal(typeof runtime.sessionIssuer.issue,'function');
+});
