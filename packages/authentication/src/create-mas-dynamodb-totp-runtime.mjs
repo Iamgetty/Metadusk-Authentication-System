@@ -33,7 +33,9 @@ export function createMasDynamoDbTotpRuntime({ documentClient, tableName, envelo
   const repository = new DynamoDbTotpStepUpRepository({ documentClient, tableName });
   const secretProvider = createMasTotpSecretProvider({ envelopeEncryption });
   const challengeService = createMasTotpChallengeService({
-    challengeRepository: repository, challengeTtlSeconds,\n    ...(clock ? { clock } : {}),\n    ...(createChallengeId ? { createId: createChallengeId } : {}),
+    challengeRepository: repository, challengeTtlSeconds,
+    ...(clock ? { clock } : {}),
+    ...(createChallengeId ? { createId: createChallengeId } : {}),
   });
 
   async function enrollTotpAuthenticator({ tenantId, subjectRef, authenticatorId, secret, createdAt, totpPolicy }) {
