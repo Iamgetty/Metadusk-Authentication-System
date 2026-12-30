@@ -101,10 +101,10 @@ export function createMasAuthenticationHttpServer({ application, publicKeyProvid
         return send(response, 200, { status: 'live' });
       }
       if (request.method === 'GET' && path === '/health/ready') {
-        const [appReady, keysReady] = await Promise.all([
-          application.healthCheck(), publicKeyProvider.healthCheck(),
+        const [appReady, keysReady, clientAuthReady] = await Promise.all([
+          application.healthCheck(), publicKeyProvider.healthCheck(), requestContextProvider.healthCheck(),
         ]);
-        const ready = appReady === true && keysReady === true;
+        const ready = appReady === true && keysReady === true && clientAuthReady === true;
         return send(response, ready ? 200 : 503, { status: ready ? 'ready' : 'not_ready' });
       }
       if (request.method === 'GET' && path === '/.well-known/jwks.json') {
