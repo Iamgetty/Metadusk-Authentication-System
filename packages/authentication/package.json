@@ -61,6 +61,7 @@
     "./create-mas-authentication-application": "./src/create-mas-authentication-application.mjs",
     "./mas-logout-service": "./src/mas-logout-service.mjs",
     "./dynamodb-client-credential-repository": "./src/dynamodb-client-credential-repository.mjs",
+    "./mas-refresh-token-policy": "./src/mas-refresh-token-policy.mjs",
     "./mas-basic-client-context-provider": "./src/mas-basic-client-context-provider.mjs",
     "./mas-client-credential-provisioning-service": "./src/mas-client-credential-provisioning-service.mjs"
   },
