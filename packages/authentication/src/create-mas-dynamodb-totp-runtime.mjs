@@ -32,7 +32,8 @@ export function createMasDynamoDbTotpRuntime({ documentClient, tableName, envelo
   const repository = new DynamoDbTotpStepUpRepository({ documentClient, tableName });
   const secretProvider = createMasTotpSecretProvider({ envelopeEncryption });
 
-  async function enrollTotpAuthenticator({ tenantId, subjectRef, authenticatorId, secret, createdAt, totpPolicy }) {\n    const policy = validateTotpPolicy(totpPolicy);
+  async function enrollTotpAuthenticator({ tenantId, subjectRef, authenticatorId, secret, createdAt, totpPolicy }) {
+    const policy = validateTotpPolicy(totpPolicy);
     if ((!Buffer.isBuffer(secret) && !(secret instanceof Uint8Array)) || secret.length < 16 || secret.length > 128) {
       throw new TypeError('TOTP enrollment secret must be 16–128 bytes.');
     }
