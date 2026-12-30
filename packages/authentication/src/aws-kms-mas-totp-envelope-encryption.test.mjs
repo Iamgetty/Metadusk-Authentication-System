@@ -87,5 +87,5 @@ test('requires explicit key configuration and valid secret bounds', async () => 
   assert.throws(() => createAwsKmsMasTotpEnvelopeEncryption(), /KMS client/);
   const h = harness();
   await assert.rejects(h.provider.encrypt({ ...context, plaintext: Buffer.alloc(15) }), /16–128/);
-  await assert.rejects(h.provider.encrypt({ ...context, plaintext: 'not-bytes' }), /10–4096/);
+  await assert.rejects(h.provider.encrypt({ ...context, plaintext: 'not-bytes' }), /16–128/);
 });
