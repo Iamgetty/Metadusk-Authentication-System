@@ -26,7 +26,7 @@ test('composes shared durable TOTP ports and persists only encrypted enrollment 
   const secret=Buffer.from('0123456789abcdef');
   const enrolled=await runtime.enrollTotpAuthenticator({
     tenantId:'tenant-a',subjectRef:'subject-a',authenticatorId:'auth-a',
-    secret,createdAt:'2026-12-30T00:00:00.000Z',
+    secret,createdAt:'2026-12-30T00:00:00.000Z',totpPolicy:{algorithm:'sha1',digits:6,periodSeconds:30},
   });
   assert.match(enrolled.encryptedSecret,/^envelope:v1:/);
   assert.equal(cryptoCalls[0].subjectId,'subject-a');
