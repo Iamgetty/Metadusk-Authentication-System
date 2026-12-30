@@ -91,6 +91,7 @@ function digest(value, expectedFamily) {
   if (Object.keys(value).some(key => !keys.includes(key)) || keys.some(key => !Object.hasOwn(value, key))) throw new TypeError('Digest record has an invalid shape.');
   for (const field of ['tenantId', 'subjectRef', 'familyId', 'sessionId', 'tokenDigest']) id(value[field], field);
   if (!Number.isSafeInteger(value.subjectEpoch) || value.subjectEpoch < 0) throw new TypeError('Digest subjectEpoch must be a non-negative safe integer.');
+  utc(value.createdAt, 'createdAt'); utc(value.expiresAt, 'expiresAt');
   if (!isMasRefreshTokenDigest(value.tokenDigest)) throw new TypeError('Only versioned SHA-256 refresh-token digests are accepted.');
   if (value.tenantId !== expectedFamily.tenantId || value.subjectRef !== expectedFamily.subjectRef ||
       value.familyId !== expectedFamily.familyId || value.sessionId !== expectedFamily.sessionId ||
