@@ -2,6 +2,7 @@ import { dirname, isAbsolute, resolve } from 'node:path';
 import { lstatSync, realpathSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { createDynamoDbSessionEpochRepository } from './dynamodb-session-epoch-repository.mjs';
+import { createMasDiiPublicKeyProvider } from './file-jwks-public-key-provider.mjs';
 
 const REGION = 'eu-north-1';
 const TABLE_NAME = 'metadusk-mas-session-state';
@@ -60,24 +61,31 @@ function assertTrustedModulePath(modulePath) {
 export async function createMasDiiAuthenticationDependencies({
   env = process.env,
   createSessionRepository = createDynamoDbSessionEpochRepository,
+  createPublicKeyProvider = createMasDiiPublicKeyProvider,
 } = {}) {
   if (!env || typeof env !== 'object' || Array.isArray(env)) {
     throw new TypeError('A runtime environment object is required.');
   }
-  if (typeof createSessionRepository !== 'function') {
+  if (typeof createSessionRepository !== 'function' || typeof createPublicKeyProvider !== 'function') {
     throw new TypeError('A MAS session repository factory is required.');
   }
   const issuer = requiredText(env.MAS_ACCESS_TOKEN_ISSUER, 'MAS_ACCESS_TOKEN_ISSUER');
   const audience = requiredText(env.MAS_ACCESS_TOKEN_AUDIENCE, 'MAS_ACCESS_TOKEN_AUDIENCE');
   const clockSkewSeconds = requiredInteger(env.MAS_ACCESS_TOKEN_CLOCK_SKEW_SECONDS, 'MAS_ACCESS_TOKEN_CLOCK_SKEW_SECONDS', 0);
   const maxTokenLifetimeSeconds = requiredInteger(env.MAS_ACCESS_TOKEN_MAX_LIFETIME_SECONDS, 'MAS_ACCESS_TOKEN_MAX_LIFETIME_SECONDS', 1);
-  const modulePath = assertTrustedModulePath(env[KEY_PROVIDER_MODULE_ENV]);
-  const loaded = await import(pathToFileURL(modulePath).href);
-  const factory = loaded.createMasDiiPublicKeyProvider ?? loaded.default;
-  if (typeof factory !== 'function') {
-    throw new TypeError('MAS public-key module must export createMasDiiPublicKeyProvider().');
+  const modulePath = env[KEY_PROVIDER_MODULE_ENV];
+  let publicKeyProvider;
+  if (modulePath !== undefined && modulePath !== '') {
+    const trustedPath = assertTrustedModulePath(modulePath);
+    const loaded = await import(pathToFileURL(trustedPath).href);
+    const factory = loaded.createMasDiiPublicKeyProvider ?? loaded.default;
+    if (typeof factory !== 'function') {
+      throw new TypeError('MAS public-key module must export createMasDiiPublicKeyProvider().');
+    }
+    publicKeyProvider = await factory({ env });
+  } else {
+    publicKeyProvider = await createPublicKeyProvider({ env });
   }
-  const publicKeyProvider = await factory({ env });
   if (!publicKeyProvider || typeof publicKeyProvider.getPublicKey !== 'function' ||
       typeof publicKeyProvider.healthCheck !== 'function') {
     throw new TypeError('MAS public-key provider must implement getPublicKey() and healthCheck().');
