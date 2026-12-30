@@ -500,8 +500,8 @@ test('replay revocation atomically disables the family and session and persists 
   const result = await repository.revokeFamilySessionForReplay({ tenantId: 'tenant-a', subjectRef: 'subject-a', familyId: 'family-a', replayedAt: at });
   assert.equal(result.outcome, 'replay_revoked');
   assert.equal(transaction.TransactItems.length, 3);
-  assert.equal(transaction.TransactItems[0].Update.ExpressionAttributeValues[':reason'], 'refresh_token_reuse');
-  assert.equal(transaction.TransactItems[1].Update.ExpressionAttributeValues[':reason'], 'refresh_token_reuse');
+  assert.equal(transaction.TransactItems[0].Update.ExpressionAttributeValues[':reason'], 'refresh_token_replay');
+  assert.equal(transaction.TransactItems[1].Update.ExpressionAttributeValues[':reason'], 'refresh_token_replay');
   const auditPut = transaction.TransactItems[2].Put;
   assert.equal(auditPut.Item.entityType, 'security_audit_outbox');
   assert.equal(auditPut.Item.eventType, 'mas.refresh_token.replay_detected');
