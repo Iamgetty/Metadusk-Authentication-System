@@ -32,10 +32,16 @@ export function createMasDynamoDbIdentityRegistrationRuntime({
     ...(createPasswordVerifier ? { createPasswordVerifier } : {}),
     ...(verifyPassword ? { verifyPassword } : {}),
   });
+  const registrationService = Object.freeze({
+    register(input, context) {
+      return identityRegistrationService.register({ ...input, context });
+    },
+  });
   const healthCheck = () => enrollmentIntentRepository.healthCheck();
   return Object.freeze({
     enrollmentIntentRepository,
     identityRegistrationService,
+    registrationService,
     healthCheck,
   });
 }
