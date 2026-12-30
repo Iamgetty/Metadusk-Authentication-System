@@ -1,5 +1,4 @@
 import { createServer } from 'node:http';
-import { createPublicKey } from 'node:crypto';
 
 const MAX_BODY_BYTES = 16 * 1024;
 const ROUTES = new Map([
@@ -63,7 +62,7 @@ function publicJwk(entry) {
       entry.publicKey.asymmetricKeyType !== 'ed25519' || entry.publicKey.type !== 'public') {
     throw new TypeError('The configured JWKS provider returned an invalid public key.');
   }
-  const jwk = createPublicKey(entry.publicKey).export({ format: 'jwk' });
+  const jwk = entry.publicKey.export({ format: 'jwk' });
   if (jwk.kty !== 'OKP' || jwk.crv !== 'Ed25519' || typeof jwk.x !== 'string') {
     throw new TypeError('The configured JWKS provider returned an unsupported key.');
   }
