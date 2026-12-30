@@ -20,6 +20,17 @@ function hydrate(item, type, identity) {
   return hydrateMasRecordAttributes(strip(item), identity);
 }
 function conditional(e) { return e?.name === 'ConditionalCheckFailedException' || e?.name === 'TransactionCanceledException'; }
+function totpPolicy(value) {
+  const fields=['algorithm','digits','periodSeconds'];
+  if (!value || typeof value!=='object' || Array.isArray(value) ||
+      Object.keys(value).length!==fields.length || fields.some(field=>!Object.hasOwn(value,field)) ||
+      !['sha1','sha256','sha512'].includes(value.algorithm) ||
+      !Number.isSafeInteger(value.digits) || value.digits<6 || value.digits>8 ||
+      !Number.isSafeInteger(value.periodSeconds) || value.periodSeconds<1 || value.periodSeconds>300) {
+    throw new TypeError('An explicit RFC 6238 TOTP algorithm, digit count and period are required.');
+  }
+  return Object.freeze({...value});
+}
 function envelope(value) {
   required(value, 'encryptedSecret', 16384);
   if (!/^envelope:v1:[A-Za-z0-9_-]+$/.test(value)) throw new TypeError('Only versioned encrypted TOTP envelopes are accepted.');
@@ -47,8 +58,9 @@ export class DynamoDbTotpStepUpRepository {
     for (const f of ['tenantId','subjectRef','authenticatorId']) required(r?.[f], f);
     if (r.type !== 'totp' || r.status !== 'active' || r.version !== 1 || r.lastAcceptedTimeStep !== null) throw new TypeError('New TOTP authenticator record is invalid.');
     timestamp(r.createdAt, 'createdAt'); const encryptedSecret = envelope(r.encryptedSecret);
+    const policy = totpPolicy(r.totpPolicy);
     const item = { ...authKey(r.tenantId,r.subjectRef,r.authenticatorId), entityType:'totp_authenticator',
-      ...compactMasRecordAttributes({ ...r, encryptedSecret },['tenantId','subjectRef']) };
+      ...compactMasRecordAttributes({ ...r, encryptedSecret, totpPolicy:policy },['tenantId','subjectRef']) };
     const pointer = { ...pointerKey(r.tenantId,r.subjectRef), entityType:'active_totp_authenticator',
       ...compactMasRecordAttributes({ tenantId:r.tenantId, subjectRef:r.subjectRef, authenticatorId:r.authenticatorId },['tenantId','subjectRef']) };
     try {

@@ -25,7 +25,7 @@ function ref(value,domain) {
 test('persists TOTP authenticator and active pointer atomically as encrypted envelope only',async()=>{
   const h=harness(()=>({}));
   await h.repo.createTotpAuthenticator({tenantId,subjectRef,authenticatorId,type:'totp',status:'active',version:1,
-    lastAcceptedTimeStep:null,encryptedSecret,createdAt:'2026-12-30T00:00:00.000Z'});
+    lastAcceptedTimeStep:null,totpPolicy:{algorithm:'sha1',digits:6,periodSeconds:30},encryptedSecret,createdAt:'2026-12-30T00:00:00.000Z'});
   const items=h.calls[0].input.TransactItems.map(x=>x.Put.Item);
   assert.equal(items.length,2);
   assert.ok(items.some(x=>x.entityType==='totp_authenticator'));
@@ -41,7 +41,7 @@ test('resolves active authenticator through a subject-scoped pointer without sca
       tenantRef:ref(tenantId,'tenant-id'),subjectHash:ref(subjectRef,'subject-ref'),authenticatorId}};
     return {Item:{pk,sk:'AUTHENTICATOR#'+b64(authenticatorId),entityType:'totp_authenticator',
       tenantRef:ref(tenantId,'tenant-id'),subjectHash:ref(subjectRef,'subject-ref'),authenticatorId,
-      type:'totp',status:'active',version:1,lastAcceptedTimeStep:null,encryptedSecret,createdAt:'2026-12-30T00:00:00.000Z'}};
+      type:'totp',status:'active',version:1,lastAcceptedTimeStep:null,totpPolicy:{algorithm:'sha1',digits:6,periodSeconds:30},encryptedSecret,createdAt:'2026-12-30T00:00:00.000Z'}};
   });
   const result=await h.repo.findActiveTotpAuthenticator({tenantId,subjectRef});
   assert.equal(result.authenticatorId,authenticatorId);

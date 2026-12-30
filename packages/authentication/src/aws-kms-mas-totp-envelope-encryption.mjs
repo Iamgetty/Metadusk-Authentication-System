@@ -51,8 +51,8 @@ export function createAwsKmsMasTotpEnvelopeEncryption({
     async encrypt({ tenantId, subjectId, authenticatorId, plaintext } = {}) {
       const encryptionContext = contextOf({ tenantId, subjectId, authenticatorId });
       assert((Buffer.isBuffer(plaintext) || plaintext instanceof Uint8Array) &&
-        plaintext.length >= 10 && plaintext.length <= 4096,
-      'TOTP secret plaintext must be 10–4096 bytes.');
+        plaintext.length >= 16 && plaintext.length <= 128,
+      'TOTP secret plaintext must be 16–128 bytes.');
       const generated = await kmsClient.send(new GenerateDataKeyCommand({
         KeyId: keyArn, KeySpec: KEY_SPEC, EncryptionContext: encryptionContext,
       }));
@@ -84,7 +84,7 @@ export function createAwsKmsMasTotpEnvelopeEncryption({
       const iv = fromB64(envelope.iv, 'iv', 12);
       const authTag = fromB64(envelope.authTag, 'authTag', 16);
       const ciphertext = fromB64(envelope.ciphertext, 'ciphertext');
-      assert(ciphertext.length >= 10 && ciphertext.length <= 4096, 'TOTP ciphertext length is invalid.');
+      assert(ciphertext.length >= 16 && ciphertext.length <= 128, 'TOTP ciphertext length must be 16–128 bytes.');
       const decrypted = await kmsClient.send(new DecryptCommand({
         KeyId: keyArn, CiphertextBlob: encryptedDataKey, EncryptionContext: encryptionContext,
       }));
