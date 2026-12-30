@@ -10,6 +10,8 @@ import { DynamoDbClientCredentialRepository } from './dynamodb-client-credential
 import { createMasBasicClientContextProvider } from './mas-basic-client-context-provider.mjs';
 import { createMasClientCredentialProvisioningService } from './mas-client-credential-provisioning-service.mjs';
 import { TotpStepUpService } from './totp-step-up-service.mjs';
+import { DynamoDbEnrollmentIntentRepository } from './dynamodb-enrollment-intent-repository.mjs';
+import { createMasPasswordAuthenticationService } from './password-authentication-service.mjs';
 
 /**
  * Unified MAS DynamoDB composition for session/refresh persistence and
@@ -96,6 +98,31 @@ export function createMasDynamoDbRuntime(options = {}) {
         ...(options.clock ? { clock: options.clock } : {}),
       })
     : null;
+  const passwordCredentialRepository = new DynamoDbEnrollmentIntentRepository({
+    documentClient: options.documentClient,
+    tableName: options.tableName,
+  });
+  const passwordAuthDependencies = [
+    options.subjectResolutionTransport,
+    options.subjectLifecycleGuard,
+    options.abuseGuard,
+    options.riskPolicy,
+    options.auditSink,
+  ];
+  const passwordAuthConfigured = passwordAuthDependencies.some(value => value !== undefined);
+  const passwordAuthenticationService = passwordAuthConfigured
+    ? createMasPasswordAuthenticationService({
+        subjectResolutionTransport: options.subjectResolutionTransport,
+        credentialRepository: passwordCredentialRepository,
+        subjectLifecycleGuard: options.subjectLifecycleGuard,
+        abuseGuard: options.abuseGuard,
+        riskPolicy: options.riskPolicy,
+        challengeService: totpRuntime?.challengeService,
+        auditSink: options.auditSink,
+        ...(options.verifyPassword ? { verifyPassword: options.verifyPassword } : {}),
+        ...(options.clock ? { clock: options.clock } : {}),
+      })
+    : null;
   const registrationConfigured = options.identityRegistrar !== undefined ||
     options.createIdentityRequestBinding !== undefined;
   const registration = registrationConfigured
@@ -119,6 +146,8 @@ export function createMasDynamoDbRuntime(options = {}) {
     ...(logoutService ? { logoutService } : {}),
     ...(clientContextProvider ? { requestContextProvider: clientContextProvider } : {}),
     clientCredentialRepository,
+    passwordCredentialRepository,
+    ...(passwordAuthenticationService ? { passwordAuthenticationService } : {}),
     ...(clientCredentialProvisioningService ? { clientCredentialProvisioningService } : {}),
     ...(totpStepUpService ? { totpStepUpService } : {}),
     diiResponseReplayLedger,
