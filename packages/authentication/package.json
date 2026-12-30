@@ -50,7 +50,8 @@
     "./dii-refresh-token-service": "./src/dii-refresh-token-service.mjs",
     "./dii-compatible-runtime-bootstrap": "./src/dii-compatible-runtime-bootstrap.mjs",
     "./create-production-dii-mas-dependencies": "./src/create-production-dii-mas-dependencies.mjs",
-    "./file-jwks-public-key-provider": "./src/file-jwks-public-key-provider.mjs"
+    "./file-jwks-public-key-provider": "./src/file-jwks-public-key-provider.mjs",
+    "./aws-kms-mas-access-token-key-provider": "./src/aws-kms-mas-access-token-key-provider.mjs"
   },
   "scripts": {
     "test": "node --test"
