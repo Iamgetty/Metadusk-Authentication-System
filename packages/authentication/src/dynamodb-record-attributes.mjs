@@ -8,7 +8,7 @@ const FIELDS = Object.freeze({
   tokenDigest: 'tokenDigestHash',
   idempotencyRef: 'idempotencyHash',
   predecessorDigestRef: 'predecessorDigestHash',
-  successorDigestRef: 'successorDigestHash',
+  successorDigestRef: 'successorDigestHash',\n  authenticatorId: 'authenticatorRef',
 });
 
 function domain(field) {
