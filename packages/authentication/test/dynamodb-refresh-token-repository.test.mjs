@@ -97,6 +97,7 @@ test('family creation rejects a refresh expiry later than its parent session', a
   });
   const record = familyRecord();
   record.expiresAt = '2027-01-02T00:00:00.000Z';
+  record.absoluteExpiresAt = record.expiresAt;
   const initialDigestRecord = {
     tenantId: record.tenantId, subjectRef: record.subjectRef, familyId: record.familyId,
     sessionId: record.sessionId, subjectEpoch: record.subjectEpoch, tokenDigest: digestA,
