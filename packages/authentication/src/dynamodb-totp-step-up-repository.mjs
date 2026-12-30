@@ -57,7 +57,8 @@ export class DynamoDbTotpStepUpRepository {
   async createTotpAuthenticator(r) {
     for (const f of ['tenantId','subjectRef','authenticatorId']) required(r?.[f], f);
     if (r.type !== 'totp' || r.status !== 'active' || r.version !== 1 || r.lastAcceptedTimeStep !== null) throw new TypeError('New TOTP authenticator record is invalid.');
-    timestamp(r.createdAt, 'createdAt'); const encryptedSecret = envelope(r.encryptedSecret);\n    const policy = totpPolicy(r.totpPolicy);
+    timestamp(r.createdAt, 'createdAt'); const encryptedSecret = envelope(r.encryptedSecret);
+    const policy = totpPolicy(r.totpPolicy);
     const item = { ...authKey(r.tenantId,r.subjectRef,r.authenticatorId), entityType:'totp_authenticator',
       ...compactMasRecordAttributes({ ...r, encryptedSecret, totpPolicy:policy },['tenantId','subjectRef']) };
     const pointer = { ...pointerKey(r.tenantId,r.subjectRef), entityType:'active_totp_authenticator',
