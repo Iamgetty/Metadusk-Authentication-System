@@ -19,7 +19,8 @@ test('composes shared durable TOTP ports and persists only encrypted enrollment 
     async decrypt(){return Buffer.from('totp-secret');},
   };
   const runtime=createMasDynamoDbTotpRuntime({
-    documentClient,tableName:'metadusk-mas-session-state',envelopeEncryption,
+    documentClient,tableName:'metadusk-mas-session-state',envelopeEncryption,challengeTtlSeconds:120,
+    clock:()=>new Date('2026-12-30T00:00:00.000Z'),createChallengeId:()=>'challenge-a',
   });
   assert.equal(runtime.challengeRepository,runtime.authenticatorRepository);
   assert.equal(runtime.transaction,runtime.repository);
@@ -35,5 +36,12 @@ test('composes shared durable TOTP ports and persists only encrypted enrollment 
   assert.ok(items.every(item=>!Object.hasOwn(item,'secret')&&!Object.hasOwn(item,'plaintext')));
   assert.ok(items.some(item=>item.entityType==='totp_authenticator'));
   assert.ok(items.some(item=>item.entityType==='active_totp_authenticator'));
+  const challenge=await runtime.createChallenge({
+    contractVersion:'0.1',authenticationRequestRef:'request-a',tenantId:'tenant-a',
+    subjectRef:'subject-a',clientId:'client-a',factorType:'totp',
+  });
+  assert.equal(challenge.factorType,'totp');
+  assert.equal(Date.parse(challenge.expiresAt)-Date.parse('2026-12-30T00:00:00.000Z'),120000);
+  assert.equal(calls.length,2);
   assert.equal(await runtime.healthCheck(),true);
 });

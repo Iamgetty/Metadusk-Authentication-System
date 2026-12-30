@@ -33,6 +33,9 @@ export function createMasDynamoDbRuntime(options = {}) {
         documentClient: options.documentClient,
         tableName: options.tableName,
         envelopeEncryption: options.totpEnvelopeEncryption,
+        challengeTtlSeconds: options.totpChallengeTtlSeconds,
+        clock: options.clock,
+        createChallengeId: options.createTotpChallengeId,
       })
     : null;
   const registrationConfigured = options.identityRegistrar !== undefined ||
@@ -61,6 +64,7 @@ export function createMasDynamoDbRuntime(options = {}) {
     ...(totpRuntime ? {
       totpRuntime,
       totpSecretProvider: totpRuntime.secretProvider,
+      totpChallengeService: totpRuntime.challengeService,
       totpChallengeRepository: totpRuntime.challengeRepository,
       totpAuthenticatorRepository: totpRuntime.authenticatorRepository,
       totpStepUpTransaction: totpRuntime.transaction,

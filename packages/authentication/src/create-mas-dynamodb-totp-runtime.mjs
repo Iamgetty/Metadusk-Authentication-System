@@ -1,5 +1,6 @@
 import { DynamoDbTotpStepUpRepository } from './dynamodb-totp-step-up-repository.mjs';
 import { createMasTotpSecretProvider } from './mas-totp-secret-provider.mjs';
+import { createMasTotpChallengeService } from './mas-totp-challenge-service.mjs';
 
 /**
  * Composes MAS TOTP challenge/authenticator/step-up persistence and the
@@ -17,7 +18,7 @@ function validateTotpPolicy(value) {
   }
   return Object.freeze({...value});
 }
-export function createMasDynamoDbTotpRuntime({ documentClient, tableName, envelopeEncryption } = {}) {
+export function createMasDynamoDbTotpRuntime({ documentClient, tableName, envelopeEncryption, challengeTtlSeconds, clock, createChallengeId } = {}) {
   if (!documentClient || typeof documentClient.send !== 'function') {
     throw new TypeError('An operator-configured DynamoDB document client is required.');
   }
@@ -31,6 +32,11 @@ export function createMasDynamoDbTotpRuntime({ documentClient, tableName, envelo
 
   const repository = new DynamoDbTotpStepUpRepository({ documentClient, tableName });
   const secretProvider = createMasTotpSecretProvider({ envelopeEncryption });
+  const challengeService = createMasTotpChallengeService({
+    challengeRepository: repository, challengeTtlSeconds,
+    ...(clock ? { clock } : {}),
+    ...(createChallengeId ? { createId: createChallengeId } : {}),
+  });
 
   async function enrollTotpAuthenticator({ tenantId, subjectRef, authenticatorId, secret, createdAt, totpPolicy }) {
     const policy = validateTotpPolicy(totpPolicy);
@@ -63,8 +69,9 @@ export function createMasDynamoDbTotpRuntime({ documentClient, tableName, envelo
     authenticatorRepository: repository,
     transaction: repository,
     secretProvider,
+    challengeService,
     enrollTotpAuthenticator,
-    createChallenge: repository.createChallenge.bind(repository),
+    createChallenge: challengeService.createChallenge,
     findChallenge: repository.findChallenge.bind(repository),
     findActiveTotpAuthenticator: repository.findActiveTotpAuthenticator.bind(repository),
     commitTotpStepUp: repository.commitTotpStepUp.bind(repository),
