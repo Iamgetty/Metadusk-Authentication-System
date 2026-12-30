@@ -70,7 +70,7 @@ export class DynamoDbTotpStepUpRepository {
     timestamp(r.createdAt,'createdAt'); timestamp(r.expiresAt,'expiresAt');
     if (Date.parse(r.expiresAt)<=Date.parse(r.createdAt)) throw new TypeError('Challenge expiry must follow creation.');
     const item={...challengeKey(r.tenantId,r.challengeId),entityType:'totp_challenge',
-      ...compactMasRecordAttributes(r,['tenantId','subjectRef'])};
+      ...compactMasRecordAttributes(r,['tenantId'])};
     try { await this.documentClient.send(new PutCommand({TableName:this.tableName,Item:item,ConditionExpression:'attribute_not_exists(pk) AND attribute_not_exists(sk)'})); return Object.freeze({...r}); }
     catch(e) { if(conditional(e)) throw new Error('MAS TOTP challenge already exists.'); throw new Error('MAS TOTP challenge persistence unavailable.'); }
   }
