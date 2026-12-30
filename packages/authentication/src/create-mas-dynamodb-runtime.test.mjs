@@ -119,3 +119,16 @@ test('unified runtime exposes one-time client provisioning when an audit sink is
   assert.equal(provisioned.clientId,'mas_client-id-1');
   assert.equal(provisioned.secretDelivery,'one_time');
 });
+
+test('unified MAS runtime exposes registration using the authenticated application context shape',()=>{
+  const runtime=createMasDynamoDbRuntime({
+    documentClient:{async send(){return {};}},
+    tableName:'metadusk-mas-session-state',
+    authorization:async()=>true,
+    signWithKms:async()=>'signature',
+    identityRegistrar:{async registerIdentity(){throw new Error('not invoked');}},
+    createIdentityRequestBinding:async()=>({keyVersion:'v1',mac:'a'.repeat(64)}),
+  });
+  assert.equal(typeof runtime.registrationService.register,'function');
+  assert.equal(typeof runtime.identityRegistrationService.register,'function');
+});
