@@ -44,3 +44,29 @@ test('unified runtime retains the direct DynamoDB refresh repository when DII is
   assert.equal(runtime.refreshTokenService, undefined);
   assert.equal(typeof runtime.refreshTokenRepository.rotateToken, 'function');
 });
+
+test('unified runtime exposes the explicitly configured durable TOTP ports', async () => {
+  const calls=[];
+  const documentClient={async send(command){calls.push(command);return {};}};
+  const envelopeEncryption={
+    async encrypt(){return {version:1,algorithm:'A256GCM',keyArn:'arn:aws:kms:eu-north-1:661406600284:key/test',
+      encryptedDataKey:'wrapped',iv:'iv',authTag:'tag',ciphertext:'0123456789abcdef'};},
+    async decrypt(){return Buffer.from('0123456789abcdef');},
+  };
+  const runtime=createMasDynamoDbRuntime({
+    documentClient,tableName:'metadusk-mas-session-state',
+    authorization:async()=>true,signWithKms:async()=>'signature',
+    totpEnvelopeEncryption:envelopeEncryption,
+  });
+  assert.ok(runtime.totpRuntime);
+  assert.equal(runtime.totpSecretProvider,runtime.totpRuntime.secretProvider);
+  assert.equal(runtime.totpChallengeRepository,runtime.totpAuthenticatorRepository);
+  assert.equal(runtime.totpStepUpTransaction,runtime.totpRuntime.repository);
+  const enrolled=await runtime.enrollTotpAuthenticator({
+    tenantId:'tenant-a',subjectRef:'subject-a',authenticatorId:'auth-a',
+    secret:Buffer.from('0123456789abcdef'),createdAt:'2026-12-30T00:00:00.000Z',
+    totpPolicy:{algorithm:'sha1',digits:6,periodSeconds:30},
+  });
+  assert.match(enrolled.encryptedSecret,/^envelope:v1:/);
+  assert.equal(calls.length,1);
+});
