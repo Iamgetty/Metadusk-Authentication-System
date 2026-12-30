@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createMasAuthenticationApplication } from './create-mas-authentication-application.mjs';
 
 const context={tenantId:'tenant-a',clientId:'client-a',requestId:'request-id',occurredAt:'2026-12-30T00:00:00.000Z'};
-function setup({passwordOutcome='password_verified',totpOutcome='step_up_verified'}={}) {
+function setup({passwordOutcome='password_verified',totpOutcome='step_up_verified',challengeClientId='client-a'}={}) {
   const calls=[];
   const app=createMasAuthenticationApplication({
     passwordAuthenticationService:{async authenticate(input){calls.push({password:input});return {
@@ -68,10 +68,11 @@ test('rejects caller-supplied tenant/client context and mismatched challenge cli
   await assert.rejects(app.authenticate({
     tenantId:'tenant-b',clientId:'client-b',principalType:'person',principalRef:'person-ref',password:'password',
   },context),/unsupported fields/);
-  const mismatched=setup();
-  mismatched.app.verifyTotp=async()=>{throw new Error('must not be called');};
-  mismatched.app.challengeRepository;
-  assert.equal(calls.some(x=>x.issue),false);
+  const mismatched=setup({challengeClientId:'another-client'});
+  const denied=await mismatched.app.verifyTotp({challengeRef:'challenge-a',code:'123456'},context);
+  assert.deepEqual(denied,{outcome:'denied'});
+  assert.equal(mismatched.calls.some(x=>x.totp),false);
+  assert.equal(mismatched.calls.some(x=>x.issue),false);
 });
 
 test('delegates refresh, logout, registration and readiness to explicit services',async()=>{
