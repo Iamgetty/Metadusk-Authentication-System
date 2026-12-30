@@ -56,7 +56,7 @@ test('unified runtime exposes the explicitly configured durable TOTP ports', asy
   const runtime=createMasDynamoDbRuntime({
     documentClient,tableName:'metadusk-mas-session-state',
     authorization:async()=>true,signWithKms:async()=>'signature',
-    totpEnvelopeEncryption:envelopeEncryption,
+    totpEnvelopeEncryption:envelopeEncryption,totpChallengeTtlSeconds:120,
   });
   assert.ok(runtime.totpRuntime);
   assert.equal(runtime.totpSecretProvider,runtime.totpRuntime.secretProvider);
