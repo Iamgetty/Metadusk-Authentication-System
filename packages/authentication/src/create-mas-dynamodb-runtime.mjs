@@ -58,6 +58,14 @@ export function createMasDynamoDbRuntime(options = {}) {
     evidenceKmsKeyBindingRepository: evidence.kmsKeyBindingRepository,
     evidenceAdministrationService: evidence.evidenceAdministrationService,
     subjectTrustProvider: evidence.subjectTrustProvider,
+    ...(totpRuntime ? {
+      totpRuntime,
+      totpSecretProvider: totpRuntime.secretProvider,
+      totpChallengeRepository: totpRuntime.challengeRepository,
+      totpAuthenticatorRepository: totpRuntime.authenticatorRepository,
+      totpStepUpTransaction: totpRuntime.transaction,
+      enrollTotpAuthenticator: totpRuntime.enrollTotpAuthenticator,
+    } : {}),
     ...(registration ? {
       enrollmentIntentRepository: registration.enrollmentIntentRepository,
       identityRegistrationService: registration.identityRegistrationService,
