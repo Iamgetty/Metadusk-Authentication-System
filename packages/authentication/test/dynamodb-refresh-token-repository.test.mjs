@@ -175,6 +175,11 @@ test('rotation atomically consumes predecessor, creates one successor and record
   assert.equal(transaction.input.TransactItems.length, 6);
   const familyUpdate = transaction.input.TransactItems[2].Update;
   const predecessorUpdate = transaction.input.TransactItems[3].Update;
+  assert.match(familyUpdate.UpdateExpression, /#idleExpiresAt = :idleExpiresAt/);
+  assert.match(familyUpdate.UpdateExpression, /#expiresAt = :expiresAt/);
+  assert.match(familyUpdate.ConditionExpression, /#absoluteExpiresAt > :now/);
+  assert.match(familyUpdate.ConditionExpression, /#idleExpiresAt > :now/);
+  assert.equal(familyUpdate.ExpressionAttributeValues[':idleExpiresAt'], '2026-12-27T10:00:00.000Z');
   for (const mutation of [familyUpdate, predecessorUpdate]) {
     assert.match(mutation.ConditionExpression, /#tenantId = :tenantId/);
     assert.match(mutation.ConditionExpression, /#subjectRef = :subjectRef/);
@@ -457,4 +462,19 @@ test('refresh repository rejects malformed UTF-16 identifiers before legacy key 
     expectedVersion: 1, rotatedAt: at, idempotencyRef: 'request-unicode',
   }), /subjectRef must contain well-formed Unicode/);
   assert.equal(sends, 0);
+});
+
+
+test('rejects legacy HMAC refresh digests before any DynamoDB access', async () => {
+  let reads = 0;
+  const repository = new DynamoDbRefreshTokenRepository({
+    tableName: 'mas-test',
+    documentClient: { send: async () => { reads += 1; return {}; } },
+  });
+  await assert.rejects(repository.rotateToken({
+    tenantId: 'tenant-a', subjectRef: 'subject-a', familyId: 'family-a',
+    currentTokenDigest: 'hmac-sha256:v1:' + 'A'.repeat(43), successorTokenDigest: digestB,
+    expectedVersion: 1, rotatedAt: at, idempotencyRef: 'legacy-hmac',
+  }), /versioned SHA-256 digest/);
+  assert.equal(reads, 0);
 });
