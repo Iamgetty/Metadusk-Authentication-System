@@ -359,7 +359,7 @@ export class DynamoDbRefreshTokenRepository {
       this.documentClient.send(new GetCommand({ TableName: this.tableName, Key: eventKey, ConsistentRead: true })),
     ]);
     if (eventResponse.Item?.entityType === 'security_audit_outbox') {
-      const priorEvent = hydrateMasRecordAttributes(clean(eventResponse.Item), { tenantId, subjectRef, familyId, sessionId: eventResponse.Item.sessionId, eventId });
+      const priorEvent = hydrateMasRecordAttributes(clean(eventResponse.Item), { tenantId, subjectRef, familyId, eventId });
       if (priorEvent.eventType !== 'mas.refresh_token.replay_detected' || priorEvent.reasonCode !== 'refresh_token_replay') throw new Error('MAS replay audit event identity mismatch.');
       return Object.freeze({ outcome: 'replay_revoked', familyId, sessionId: priorEvent.sessionId, auditEventId: eventId, reconciled: true });
     }
