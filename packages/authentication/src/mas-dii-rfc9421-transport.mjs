@@ -11,13 +11,13 @@ const MAX_BODY_BYTES = 16 * 1024;
 const DII_MAS_SIGNATURE_LABEL = 'mas-dii-v1';
 const REQUIRED_REQUEST_COMPONENTS = Object.freeze([
   '@method', '@authority', '@path', 'content-type', 'content-digest',
-  'x-mas-dii-correlation-id',
+  'x-dii-mas-correlation-id',
 ]);
 const REQUIRED_RESPONSE_COMPONENTS = Object.freeze([
   '@status', 'content-type', 'content-digest',
   ['@method', { req: true }], ['@authority', { req: true }], ['@path', { req: true }],
   ['content-type', { req: true }], ['content-digest', { req: true }],
-  ['x-mas-dii-correlation-id', { req: true }],
+  ['x-dii-mas-correlation-id', { req: true }],
 ]);
 
 function assert(condition, message) {
@@ -43,7 +43,7 @@ function rejectDuplicateRawHeaders(rawHeaders = []) {
   const seen = new Set();
   for (let i = 0; i < rawHeaders.length; i += 2) {
     const name = String(rawHeaders[i]).toLowerCase();
-    if (['signature', 'signature-input', 'content-digest', 'content-type', 'x-mas-dii-correlation-id'].includes(name)) {
+    if (['signature', 'signature-input', 'content-digest', 'content-type', 'x-dii-mas-correlation-id'].includes(name)) {
       assert(!seen.has(name), 'Duplicate security header.');
       seen.add(name);
     }
@@ -105,7 +105,7 @@ async function verifySignedMessage(message, rawBody, {
   const requestHeaders = requireRequestBinding
     ? (typeof message.req?.getHeaders === 'function' ? message.req.getHeaders() : message.req?.headers)
     : message.headers;
-  const correlationId = headerValue(requestHeaders, 'x-mas-dii-correlation-id');
+  const correlationId = headerValue(requestHeaders, 'x-dii-mas-correlation-id');
   assert(/^[A-Za-z0-9_-]{24,128}$/.test(correlationId), 'Correlation identifier is invalid.');
   const parseErrors = [];
   let parsed;
@@ -119,7 +119,7 @@ async function verifySignedMessage(message, rawBody, {
   }
   if (requireRequestBinding) {
     const base = parsed.value[0]?.[1]?.base ?? '';
-    for (const component of ['\"@status\":', '\"content-type\":', '\"content-digest\":', '\"@method\";req:', '\"@authority\";req:', '\"@path\";req:', '\"content-type\";req:', '\"content-digest\";req:', '\"x-mas-dii-correlation-id\";req:']) {
+    for (const component of ['\"@status\":', '\"content-type\":', '\"content-digest\":', '\"@method\";req:', '\"@authority\";req:', '\"@path\";req:', '\"content-type\";req:', '\"content-digest\";req:', '\"x-dii-mas-correlation-id\";req:']) {
       assert(base.includes(component), 'DII response is not bound to the original request.');
     }
   }
@@ -190,7 +190,7 @@ export function createMasDiiSignedTransport({
         host: target.host,
         'content-type': 'application/json',
         'content-digest': digestHeader(body),
-        'x-mas-dii-correlation-id': correlationId,
+        'x-dii-mas-correlation-id': correlationId,
         accept: 'application/json',
       };
       const request = { method, url: target.href, headers, body };
@@ -357,7 +357,7 @@ export function createMasDiiSubjectResolutionTransport({
       host: target.host,
       'content-type': 'application/json',
       'content-digest': digestHeader(body),
-      'x-mas-dii-correlation-id': correlationId,
+      'x-dii-mas-correlation-id': correlationId,
       accept: 'application/json',
     };
     const request = { method: 'POST', url: target.href, headers, body };
@@ -533,7 +533,7 @@ export function createMasDiiAuthorizationDecisionProvider({
         host: target.host,
         'content-type': 'application/json',
         'content-digest': digestHeader(body),
-        'x-mas-dii-correlation-id': correlationId,
+        'x-dii-mas-correlation-id': correlationId,
         accept: 'application/json',
       };
       const request = { method: 'POST', url: target.href, headers, body };
