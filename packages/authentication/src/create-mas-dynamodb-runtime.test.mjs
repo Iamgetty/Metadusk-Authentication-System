@@ -176,3 +176,22 @@ test('partial password authentication configuration fails closed',()=>{
     abuseGuard:{async check(){return true;}},
   }),/subject-resolution transport/);
 });
+
+test('core MAS authentication persistence does not require the optional DII evidence-administration signer',()=>{
+  const runtime=createMasDynamoDbRuntime({
+    documentClient:{async send(){return {};}},
+    tableName:'metadusk-mas-session-state',
+  });
+  assert.equal(runtime.evidenceRuntime,undefined);
+  assert.equal(runtime.evidenceAdministrationService,undefined);
+  assert.equal(runtime.subjectTrustProvider,undefined);
+  assert.equal(typeof runtime.refreshTokenRepository.createTokenFamily,'function');
+});
+
+test('partial DII evidence-administration configuration still fails closed',()=>{
+  assert.throws(()=>createMasDynamoDbRuntime({
+    documentClient:{async send(){return {};}},
+    tableName:'metadusk-mas-session-state',
+    authorization:async()=>true,
+  }),/purpose-restricted external MAS KMS signing provider/);
+});
