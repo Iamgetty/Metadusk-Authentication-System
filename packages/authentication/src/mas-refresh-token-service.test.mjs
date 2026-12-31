@@ -20,7 +20,7 @@ function harness(overrides = {}) {
   const refreshTokenService = {
     async findTokenLocator(input) { calls.push(['locator', input]); return { tenantId: 'tenant-a', subjectRef: 'subject-a', familyId: 'family-a' }; },
     async findTokenFamily(input) { calls.push(['family', input]); return family; },
-    async rotateToken(input) { calls.push(['rotate', input]); return { outcome: 'rotated', version: 2 }; },
+    async rotateToken(input) { calls.push(['rotate', input]); return { outcome: 'rotated', version: 2, successorTokenDigest: input.successorTokenDigest }; },
     ...overrides.refreshTokenService,
   };
   const sessionRepository = {
