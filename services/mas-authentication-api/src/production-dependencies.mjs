@@ -8,25 +8,25 @@ import { GetParameterCommand, SSMClient } from '@aws-sdk/client-ssm';
 import {
   createMasDiiKmsRequestSigner, createMasDiiKmsSdkClient,
 } from '@metadusk/mas-http-message-signatures';
+import { DynamoDbAuditOutbox } from '@metadusk/mas-authentication/dynamodb-audit-outbox';
+import { DynamoDbDiiResponseReplayLedger } from '@metadusk/mas-authentication/dynamodb-dii-response-replay-ledger';
+import { DynamoDbMasAbuseGuard } from '@metadusk/mas-authentication/dynamodb-mas-abuse-guard';
+import { DynamoDbSessionEpochRepository } from '@metadusk/mas-authentication/dynamodb-session-epoch-repository';
+import { DiiMasIdentityRegistrar } from '@metadusk/mas-authentication/dii-mas-identity-registrar';
+import { MasAccessTokenIssuanceService } from '@metadusk/mas-authentication/access-token-issuance-service';
+import { createAwsKmsMasAccessTokenKeyProvider } from '@metadusk/mas-authentication/aws-kms-mas-access-token-key-provider';
+import { createAwsKmsMasTotpEnvelopeEncryption } from '@metadusk/mas-authentication/aws-kms-mas-totp-envelope-encryption';
+import { createMasAuthenticationApplication } from '@metadusk/mas-authentication/create-mas-authentication-application';
 import {
-  DynamoDbAuditOutbox,
-  DynamoDbDiiResponseReplayLedger,
-  DynamoDbMasAbuseGuard,
-  DynamoDbSessionEpochRepository,
-  DiiMasIdentityRegistrar,
-  MasAccessTokenIssuanceService,
-  createAwsKmsMasAccessTokenKeyProvider,
-  createAwsKmsMasTotpEnvelopeEncryption,
-  createMasAuthenticationApplication,
   createMasDiiAuthorizationDecisionProvider,
   createMasDiiSignedTransport,
   createMasDiiSubjectLifecycleGuard,
   createMasDiiSubjectReferenceStatusTransport,
   createMasDiiSubjectResolutionTransport,
-  createMasDynamoDbDocumentClient,
-  createMasDynamoDbRuntime,
-  createMasPasswordMfaRiskPolicy,
-} from '@metadusk/mas-authentication';
+} from '@metadusk/mas-authentication/mas-dii-rfc9421-transport';
+import { createMasDynamoDbDocumentClient } from '@metadusk/mas-authentication/aws-dynamodb-mas-client';
+import { createMasDynamoDbRuntime } from '@metadusk/mas-authentication/create-mas-dynamodb-runtime';
+import { createMasPasswordMfaRiskPolicy } from '@metadusk/mas-authentication/mas-password-mfa-risk-policy';
 
 const REGION = 'eu-north-1';
 const TABLE_NAME = 'metadusk-mas-session-state';
