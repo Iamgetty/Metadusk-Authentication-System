@@ -37,7 +37,8 @@ function partition(tenantId, subjectRef) {
   return 'TENANT#' + encoded(tenantId) + '#SUBJECT#' + encoded(subjectRef);
 }
 function tenantDigestLocatorKey(tenantId, tokenDigest) {
-  return assertDynamoDbKeyByteLimits({ pk: 'TENANT#' + encoded(tenantId), sk: 'REFRESH_DIGEST#' + encoded(tokenDigest) });
+  const shard = tokenDigest.slice('sha256:v1:'.length, 'sha256:v1:'.length + 2);
+  return assertDynamoDbKeyByteLimits({ pk: 'TENANT#' + encoded(tenantId) + '#REFRESH#' + shard, sk: 'REFRESH_DIGEST#' + encoded(tokenDigest) });
 }
 function epochKey(tenantId, subjectRef) {
   return assertDynamoDbKeyByteLimits({ pk: partition(tenantId, subjectRef), sk: 'REVOCATION_EPOCH' });
