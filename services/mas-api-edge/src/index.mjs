@@ -75,15 +75,17 @@ function chooseQuotaShard() {
   return value % QUOTA_SHARDS;
 }
 
-async function awsRequest(binding, url, body, target, contentType) {
+async function awsRequest(binding, url, body, target, contentType, extraHeaders = {}) {
   const digest = await sha256Hex(body);
+  const headers = {
+    'content-type': contentType,
+    'x-amz-content-sha256': digest,
+    ...extraHeaders,
+  };
+  if (target) headers['x-amz-target'] = target;
   return binding.fetch(url, {
     method: 'POST',
-    headers: {
-      'content-type': contentType,
-      'x-amz-target': target,
-      'x-amz-content-sha256': digest,
-    },
+    headers,
     body,
     redirect: 'manual',
   });
@@ -212,6 +214,7 @@ export default {
         invokeBody,
         undefined,
         'application/json',
+        { 'x-amz-invocation-type': 'RequestResponse' },
       );
       if (!invokeResponse.ok || invokeResponse.headers.has('x-amz-function-error')) {
         return json({ error: 'service_unavailable' }, 503);
