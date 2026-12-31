@@ -112,6 +112,9 @@ export class PasswordAuthenticationService {
       await this.subjectLifecycleGuard.assertSubjectNotRevoked({
         tenantId: context.tenantId,
         subjectRef,
+        principalType: context.principalType,
+        principalRef: context.principalRef,
+        clientId: context.clientId,
       });
       if (await this.abuseGuard.check(Object.freeze({ ...auditBase, subjectRef })) !== true) {
         return await this.#deny(context, occurredAt, { ...auditBase, subjectRef }, 'abuse_denied');
