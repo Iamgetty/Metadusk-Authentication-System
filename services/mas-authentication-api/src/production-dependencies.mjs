@@ -64,7 +64,9 @@ function envBoolean(env, name) {
 }
 function parameterName(value, name) {
   const result = required(value, name, 256);
-  if (!/^\\/metadusk\\/mas\\/production\\/[A-Za-z0-9._/-]+$/.test(result) || result.includes('..') || result.includes('//') || result.endsWith('/')) {
+  const suffix = result.slice(PARAMETER_PREFIX.length);
+  if (!result.startsWith(PARAMETER_PREFIX) || !/^[A-Za-z0-9._/-]+$/.test(suffix) ||
+      suffix.includes('..') || suffix.includes('//') || suffix.endsWith('/')) {
     throw new TypeError(name + ' must remain inside the MAS production Parameter Store path.');
   }
   return result;
@@ -307,8 +309,10 @@ export async function createMasAuthenticationLambdaDependencies({ env = process.
     if (!/^[A-Za-z0-9._-]{1,32}$/.test(version)) throw new TypeError('Identity-binding key version is invalid.');
     let keyText = await parameter(config.registrationBinding.prefix + '/' + version, true, false);
     const key = Buffer.from(keyText, 'base64');
-    if (key.length < 32 || key.toString('base64') !== keyText) throw new TypeError('Identity-binding key must be canonical base64 with at least 256 bits.');
     try {
+      if (key.length < 32 || key.toString('base64') !== keyText) {
+        throw new TypeError('Identity-binding key must be canonical base64 with at least 256 bits.');
+      }
       return Object.freeze({
         keyVersion: version,
         mac: createHmac('sha256', key).update(canonicalMacInput(input), 'utf8').digest('hex'),
