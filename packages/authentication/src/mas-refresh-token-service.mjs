@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { createMasRefreshToken, digestMasRefreshToken, isMasRefreshFamilyExpired } from './mas-refresh-token-policy.mjs';
+import { createMasRefreshToken, digestMasRefreshToken, isMasRefreshFamilyExpired, MAS_REFRESH_TOKEN_POLICY } from './mas-refresh-token-policy.mjs';
 
 function exact(value, keys, field) {
   if (!value || typeof value !== 'object' || Array.isArray(value) ||
@@ -127,7 +127,10 @@ export function createMasRefreshTokenService({
         requestedScopes: policy.requestedScopes,
       });
       if (!access || typeof access.accessToken !== 'string' || !access.accessToken ||
-          typeof access.expiresAt !== 'string' || !access.expiresAt) {
+          typeof access.expiresAt !== 'string' || !Number.isFinite(Date.parse(access.expiresAt)) ||
+          new Date(access.expiresAt).toISOString() !== access.expiresAt ||
+          Date.parse(access.expiresAt) <= now.getTime() ||
+          Date.parse(access.expiresAt) > now.getTime() + MAS_REFRESH_TOKEN_POLICY.accessTokenLifetimeSeconds * 1000) {
         throw new Error('MAS access-token issuer returned an invalid result after refresh rotation.');
       }
       return Object.freeze({
