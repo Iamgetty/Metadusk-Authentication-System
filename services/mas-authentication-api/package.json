@@ -4,7 +4,8 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./src/http-server.mjs"
+    ".": "./src/http-server.mjs",
+    "./lambda-handler": "./src/lambda-handler.mjs"
   },
   "scripts": {
     "test": "node --test"
