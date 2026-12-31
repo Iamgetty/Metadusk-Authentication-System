@@ -6,7 +6,7 @@
 
 `POST /v1/mas/subjects/resolve`
 
-The client accepts only a bounded exact-shape request containing `tenantId`, `principalType`, `principalRef` and `clientId`. It sends the v0.1 contract version and signs the exact request bytes using Ed25519 RFC 9421. The signature covers method, authority, path, content type, content digest and correlation ID. It requires an injected MAS signing-key provider, mTLS client credential provider and independently trusted DII response-key resolver.
+The client accepts only a bounded exact-shape request containing `tenantId`, `principalType`, `principalRef` and `clientId`. It sends the v0.1 contract version and signs the exact request bytes using Ed25519 RFC 9421. The signature covers method, authority, path, content type, content digest and the DII registration listener's exact `x-dii-mas-correlation-id` header. This name is intentionally aligned with the current DII Node service-channel verifier and its signed response binding. It requires an injected MAS signing-key provider, mTLS client credential provider and independently trusted DII response-key resolver.
 
 DII responses must carry a valid RFC 9421 signature bound to the original request, an exact body digest and the matching correlation ID. The client accepts only the signed status mapping:
 - 200 / `active`, with a bounded `subjectRef`;
