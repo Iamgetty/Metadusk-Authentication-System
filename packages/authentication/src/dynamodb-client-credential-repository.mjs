@@ -4,6 +4,11 @@ function required(value,field,max=256) {
   if(typeof value!=='string'||!value||value.length>max||value.trim()!==value) throw new TypeError(field+' is invalid.');
 }
 function encoded(value){return Buffer.from(value,'utf8').toString('base64url');}
+function validScopes(value){
+  return Array.isArray(value)&&value.length<=256&&
+    value.every(scope=>typeof scope==='string'&&scope.length>0&&scope.length<=256&&scope.trim()===scope&&
+      /^[\\x21\\x23-\\x5B\\x5D-\\x7E]+$/.test(scope))&&new Set(value).size===value.length;
+}
 
 /** Read-only client credential lookup in the existing MAS DynamoDB single table. */
 export class DynamoDbClientCredentialRepository {
@@ -19,14 +24,17 @@ export class DynamoDbClientCredentialRepository {
       return true;
     }catch{return false;}
   }
-  async createClientCredential({clientId,tenantId,secretVerifier,createdAt}={}) {
+  async createClientCredential({clientId,tenantId,secretVerifier,createdAt,audience,resource,requestedScopes}={}) {
     required(clientId,'clientId');
     required(tenantId,'tenantId');
     required(secretVerifier,'secretVerifier',512);
     required(createdAt,'createdAt',64);
+    required(audience,'audience',1024);
+    required(resource,'resource',1024);
+    if(!validScopes(requestedScopes)) throw new TypeError('requestedScopes must be a unique, explicit scope list.');
     const item={
       pk:'CLIENT#'+encoded(clientId),sk:'CREDENTIAL',entityType:'client_credential',
-      clientId,tenantId,status:'active',secretVerifier,version:1,createdAt,updatedAt:createdAt,
+      clientId,tenantId,status:'active',secretVerifier,audience,resource,requestedScopes:[...requestedScopes],version:1,createdAt,updatedAt:createdAt,
     };
     try {
       await this.documentClient.send(new PutCommand({
@@ -68,9 +76,11 @@ export class DynamoDbClientCredentialRepository {
     if(!item||item.entityType!=='client_credential'||item.clientId!==clientId||
         typeof item.tenantId!=='string'||!item.tenantId||
         !['active','disabled','revoked'].includes(item.status)||
-        typeof item.secretVerifier!=='string') return null;
+        typeof item.secretVerifier!=='string'||typeof item.audience!=='string'||!item.audience||
+        typeof item.resource!=='string'||!item.resource||!validScopes(item.requestedScopes)) return null;
     return Object.freeze({
       clientId:item.clientId,tenantId:item.tenantId,status:item.status,secretVerifier:item.secretVerifier,
+      audience:item.audience,resource:item.resource,requestedScopes:Object.freeze([...item.requestedScopes]),
     });
   }
 }
