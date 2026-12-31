@@ -245,3 +245,41 @@ test('MAS subject-resolution client rejects invalid endpoint and extra request f
   clientId:'client-a',email:'not-allowed@example.com',
  }),/invalid shape/);
 });
+
+import { createMasDiiSubjectLifecycleGuard } from '../src/mas-dii-rfc9421-transport.mjs';
+
+test('DII subject lifecycle guard re-resolves the original principal and requires the same active subject', async () => {
+  const calls = [];
+  const guard = createMasDiiSubjectLifecycleGuard({
+    subjectResolutionTransport: {
+      async resolveSubject(input) {
+        calls.push(input);
+        return { contractVersion: '0.1', tenantId: 'tenant-a', status: 'active', subjectRef: 'subject-a' };
+      },
+    },
+  });
+  const context = {
+    tenantId: 'tenant-a', subjectRef: 'subject-a', principalType: 'person',
+    principalRef: 'dii-principal-a', clientId: 'client-a',
+  };
+  assert.equal(await guard.assertSubjectNotRevoked(context), true);
+  assert.deepEqual(calls, [{
+    tenantId: 'tenant-a', principalType: 'person', principalRef: 'dii-principal-a', clientId: 'client-a',
+  }]);
+});
+
+test('DII subject lifecycle guard rejects revoked, missing, changed and cross-tenant subjects', async () => {
+  for (const result of [
+    { contractVersion: '0.1', tenantId: 'tenant-a', status: 'disabled' },
+    { contractVersion: '0.1', tenantId: 'tenant-a', status: 'active', subjectRef: 'subject-b' },
+    { contractVersion: '0.1', tenantId: 'tenant-b', status: 'active', subjectRef: 'subject-a' },
+  ]) {
+    const guard = createMasDiiSubjectLifecycleGuard({
+      subjectResolutionTransport: { async resolveSubject() { return result; } },
+    });
+    await assert.rejects(guard.assertSubjectNotRevoked({
+      tenantId: 'tenant-a', subjectRef: 'subject-a', principalType: 'person',
+      principalRef: 'dii-principal-a', clientId: 'client-a',
+    }), /no longer active/);
+  }
+});
