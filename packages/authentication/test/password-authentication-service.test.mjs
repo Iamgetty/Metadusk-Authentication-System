@@ -96,7 +96,10 @@ test('password factor succeeds only after trusted DII subject resolution and act
     'verifyPassword', 'riskEvaluate', 'audit',
   ]);
   assert.equal(calls[5][1], 'correct-password');
-  assert.deepEqual(calls[2][1], { tenantId: context.tenantId, subjectRef: 'dii-subject-1' });
+  assert.deepEqual(calls[2][1], {
+    tenantId: context.tenantId, subjectRef: 'dii-subject-1',
+    principalType: context.principalType, principalRef: context.principalRef, clientId: context.clientId,
+  });
   assert.deepEqual(calls[3][1], { ...calls[0][1], subjectRef: 'dii-subject-1' });
   assert.equal(Object.hasOwn(calls[1][1], 'password'), false);
   assert.equal(Object.hasOwn(calls[2][1], 'password'), false);
@@ -301,6 +304,7 @@ test('DII revocation fence is checked after trusted resolution and before creden
   assert.equal(calls.some(([name]) => name === 'findPasswordCredential'), false);
   assert.deepEqual(calls.find(([name]) => name === 'assertSubjectNotRevoked')[1], {
     tenantId: context.tenantId, subjectRef: 'dii-subject-1',
+    principalType: context.principalType, principalRef: context.principalRef, clientId: context.clientId,
   });
 });
 
