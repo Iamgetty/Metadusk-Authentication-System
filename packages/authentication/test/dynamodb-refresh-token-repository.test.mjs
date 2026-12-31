@@ -327,7 +327,7 @@ test('tenant-scoped token locator resolves only a matching digest and identity',
   const repository = new DynamoDbRefreshTokenRepository({
     tableName: 'mas-test',
     documentClient: { send: async command => ({
-      Item: { pk: command.input.Key.pk, sk: command.input.Key.sk, entityType: 'refresh_token_locator', ...stored },
+      Item: { pk: command.input.Key.pk, sk: command.input.Key.sk, entityType: 'refresh_token_locator', ...stored, subjectRef: 'subject-a', familyId: 'family-a' },
     }) },
   });
   const result = await repository.findTokenLocator({ tenantId: 'tenant-a', tokenDigest: digestA });
