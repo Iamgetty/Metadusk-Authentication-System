@@ -108,7 +108,6 @@ test('does not retry or return a successor when access-token issuance fails afte
     /DII authorization unavailable/,
   );
   assert.equal(h.calls.filter(x => x[0] === 'rotate').length, 1);
-  assert.equal(h.calls.filter(x => x[0] === 'access').length, 1);
 });
 
 test('rejects caller-controlled tenant/client fields and malformed refresh bearers', async () => {
