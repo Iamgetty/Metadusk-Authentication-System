@@ -36,10 +36,11 @@ export function createMasDynamoDbRuntime(options = {}) {
       })
     : null;
   const refreshTokenRepository = refreshTokenService ?? sessionRefresh.refreshTokenRepository;
-  const sessionIssuer = options.accessTokenIssuanceService !== undefined
+  const sessionIssuer = options.accessTokenIssuanceService !== undefined && refreshTokenService
     ? createMasSessionIssuer({
         sessionRepository: sessionRefresh.sessionRepository,
         accessTokenIssuanceService: options.accessTokenIssuanceService,
+        refreshTokenService,
         sessionLifetimeSeconds: options.sessionLifetimeSeconds,
         ...(options.clock ? { clock: options.clock } : {}),
         ...(options.createSessionId ? { createId: options.createSessionId } : {}),
