@@ -1,0 +1,234 @@
+const MAX_BODY_BYTES = 16 * 1024;
+const MONTHLY_INVOCATION_LIMIT = 100_000;
+const QUOTA_SHARDS = 64;
+const PER_SHARD_LIMIT = Math.floor(MONTHLY_INVOCATION_LIMIT / QUOTA_SHARDS);
+const TABLE_NAME = 'metadusk-mas-session-state';
+const AWS_REGION = 'eu-north-1';
+const LAMBDA_ARN = 'arn:aws:lambda:eu-north-1:661406600284:function:metadusk-mas-authentication';
+const ALLOWED_ROUTES = new Set([
+  'GET /health/live',
+  'GET /health/ready',
+  'GET /.well-known/jwks.json',
+  'POST /v1/authenticate',
+  'POST /v1/challenges/totp/verify',
+  'POST /v1/token/refresh',
+  'POST /v1/logout',
+  'POST /v1/registration',
+]);
+const RESPONSE_HEADERS = new Set([
+  'content-type', 'cache-control', 'x-content-type-options',
+  'referrer-policy', 'www-authenticate', 'retry-after',
+]);
+
+function json(body, status = 200, headers = {}) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: {
+      'content-type': 'application/json; charset=utf-8',
+      'cache-control': 'no-store, max-age=0',
+      'x-content-type-options': 'nosniff',
+      ...headers,
+    },
+  });
+}
+
+function base64(bytes) {
+  let binary = '';
+  for (let offset = 0; offset < bytes.length; offset += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(offset, Math.min(offset + 0x8000, bytes.length)));
+  }
+  return btoa(binary);
+}
+
+async function sha256Hex(bytes) {
+  const digest = await crypto.subtle.digest('SHA-256', bytes);
+  return Array.from(new Uint8Array(digest), value => value.toString(16).padStart(2, '0')).join('');
+}
+
+async function boundedBody(request) {
+  if (!request.body) return new Uint8Array();
+  const reader = request.body.getReader();
+  const chunks = [];
+  let length = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    length += value.byteLength;
+    if (length > MAX_BODY_BYTES) {
+      await reader.cancel();
+      throw new RangeError('payload_too_large');
+    }
+    chunks.push(value);
+  }
+  const body = new Uint8Array(length);
+  let offset = 0;
+  for (const chunk of chunks) {
+    body.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return body;
+}
+
+function chooseQuotaShard() {
+  const bytes = crypto.getRandomValues(new Uint8Array(4));
+  const value = (((bytes[0] << 24) | (bytes[1] << 16) | (bytes[2] << 8) | bytes[3]) >>> 0);
+  return value % QUOTA_SHARDS;
+}
+
+async function awsRequest(binding, url, body, target, contentType) {
+  const digest = await sha256Hex(body);
+  return binding.fetch(url, {
+    method: 'POST',
+    headers: {
+      'content-type': contentType,
+      'x-amz-target': target,
+      'x-amz-content-sha256': digest,
+    },
+    body,
+    redirect: 'manual',
+  });
+}
+
+async function reserveMonthlyQuota(binding, now) {
+  const shard = String(chooseQuotaShard()).padStart(2, '0');
+  const month = now.toISOString().slice(0, 7);
+  const payload = {
+    TableName: TABLE_NAME,
+    Key: {
+      pk: { S: 'SYSTEM#MAS_EDGE_QUOTA#' + shard },
+      sk: { S: 'MONTH#' + month },
+    },
+    UpdateExpression: 'SET #requestCount = if_not_exists(#requestCount, :zero) + :one, #updatedAt = :now',
+    ConditionExpression: 'attribute_not_exists(#requestCount) OR #requestCount < :limit',
+    ExpressionAttributeNames: {
+      '#requestCount': 'requestCount',
+      '#updatedAt': 'updatedAt',
+    },
+    ExpressionAttributeValues: {
+      ':zero': { N: '0' },
+      ':one': { N: '1' },
+      ':limit': { N: String(PER_SHARD_LIMIT) },
+      ':now': { S: now.toISOString() },
+    },
+    ReturnValues: 'UPDATED_NEW',
+  };
+  const body = JSON.stringify(payload);
+  const response = await awsRequest(
+    binding,
+    'https://dynamodb.' + AWS_REGION + '.amazonaws.com/',
+    body,
+    'DynamoDB_20120810.UpdateItem',
+    'application/x-amz-json-1.0',
+  );
+  if (response.ok) return true;
+  if (response.status === 400) {
+    let error;
+    try { error = await response.json(); } catch { error = null; }
+    const code = String(error?.__type ?? error?.code ?? '');
+    if (code.includes('ConditionalCheckFailedException')) return false;
+  }
+  throw new Error('MAS edge quota reservation unavailable.');
+}
+
+function forwardedHeaders(request) {
+  const headers = Object.create(null);
+  const authorization = request.headers.get('authorization');
+  if (authorization && /^Basic [A-Za-z0-9+/]+={0,2}$/i.test(authorization) && authorization.length <= 8192) {
+    headers.authorization = authorization;
+  }
+  const contentType = request.headers.get('content-type');
+  if (contentType) headers['content-type'] = contentType;
+  const accept = request.headers.get('accept');
+  if (accept) headers.accept = accept;
+  const userAgent = request.headers.get('user-agent');
+  if (userAgent) headers['user-agent'] = userAgent.slice(0, 512);
+  headers['x-request-id'] = crypto.randomUUID();
+  return headers;
+}
+
+function lambdaPayload(response) {
+  if (!response || response.version !== 'mas-edge-response-v1' ||
+      !Number.isInteger(response.statusCode) || response.statusCode < 100 || response.statusCode > 599 ||
+      typeof response.body !== 'string' || response.isBase64Encoded !== false ||
+      !response.headers || typeof response.headers !== 'object' || Array.isArray(response.headers)) {
+    throw new Error('MAS Lambda returned an invalid HTTP envelope.');
+  }
+  const headers = new Headers();
+  for (const [name, value] of Object.entries(response.headers)) {
+    const normalized = name.toLowerCase();
+    if (RESPONSE_HEADERS.has(normalized) && typeof value === 'string' && !/[\r\n]/.test(value)) {
+      headers.set(normalized, value);
+    }
+  }
+  headers.set('cache-control', 'no-store, max-age=0');
+  headers.set('x-content-type-options', 'nosniff');
+  return new Response(response.body, { status: response.statusCode, headers });
+}
+
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url);
+    if (/%(?:2f|5c|00)/i.test(url.pathname) || url.pathname.includes('..') || url.search) {
+      return json({ error: 'invalid_request' }, 400);
+    }
+    if (!ALLOWED_ROUTES.has(request.method + ' ' + url.pathname)) {
+      return json({ error: 'not_found' }, 404);
+    }
+    const binding = env?.MAS_AWS;
+    if (!binding || typeof binding.fetch !== 'function') {
+      return json({ error: 'service_unavailable' }, 503);
+    }
+
+    let body;
+    try { body = await boundedBody(request); }
+    catch (error) {
+      return error instanceof RangeError
+        ? json({ error: 'payload_too_large' }, 413)
+        : json({ error: 'invalid_request' }, 400);
+    }
+    const isPost = request.method === 'POST';
+    if (isPost && !/^application\/json(?:\s*;|$)/i.test(request.headers.get('content-type') ?? '')) {
+      return json({ error: 'unsupported_media_type' }, 415);
+    }
+    if (!isPost && body.length > 0) return json({ error: 'invalid_request' }, 400);
+
+    const now = new Date();
+    try {
+      const allowed = await reserveMonthlyQuota(binding, now);
+      if (!allowed) return json({ error: 'rate_limit_exceeded' }, 429, { 'retry-after': '3600' });
+
+      const payload = {
+        version: 'mas-edge-v1',
+        method: request.method,
+        path: url.pathname,
+        headers: forwardedHeaders(request),
+        body: base64(body),
+        isBase64Encoded: true,
+      };
+      const invokeBody = JSON.stringify(payload);
+      const invokeResponse = await awsRequest(
+        binding,
+        'https://lambda.' + AWS_REGION + '.amazonaws.com/2015-03-31/functions/' + encodeURIComponent(LAMBDA_ARN) + '/invocations',
+        invokeBody,
+        undefined,
+        'application/json',
+      );
+      if (!invokeResponse.ok || invokeResponse.headers.has('x-amz-function-error')) {
+        return json({ error: 'service_unavailable' }, 503);
+      }
+      let result;
+      try { result = await invokeResponse.json(); }
+      catch { return json({ error: 'service_unavailable' }, 503); }
+      return lambdaPayload(result);
+    } catch {
+      return json({ error: 'service_unavailable' }, 503);
+    }
+  },
+};
+
+export {
+  ALLOWED_ROUTES,
+  MONTHLY_INVOCATION_LIMIT,
+  PER_SHARD_LIMIT,
+  reserveMonthlyQuota,
+};
