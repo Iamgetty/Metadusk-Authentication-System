@@ -226,7 +226,7 @@ test('reused predecessor digest atomically revokes its family and session', asyn
         if (command.input.Key.sk.startsWith('SESSION#')) return { Item: sessionItem() };
         if (command.input.Key.sk === 'REVOCATION_EPOCH') return { Item: epochItem() };
         if (command.input.Key.sk.startsWith('ROTATION#')) return {};
-        if (command.input.Key.sk.startsWith('TOKEN#')) return { Item: { entityType: 'refresh_digest', ...compactMasRecordAttributes({ tenantId: 'tenant-a', subjectRef: 'subject-a', familyId: 'family-a', tokenDigest: digestA, status: 'consumed' }, ['tenantId', 'subjectRef', 'familyId', 'tokenDigest']) } };
+        if (command.input.Key.sk.startsWith('TOKEN#')) return { Item: { entityType: 'refresh_digest', ...compactMasRecordAttributes({ tenantId: 'tenant-a', subjectRef: 'subject-a', clientId: 'client-a', familyId: 'family-a', tokenDigest: digestA, status: 'consumed' }, ['tenantId', 'subjectRef', 'familyId', 'tokenDigest']) } };
       }
       if (command.constructor.name === 'TransactWriteCommand') {
         transactionCalls += 1;
@@ -251,7 +251,7 @@ test('old idempotency receipt cannot return a successor after the family has rot
       if (command.constructor.name !== 'GetCommand') throw new Error('No write is expected.');
       const key = command.input.Key.sk;
       if (key.startsWith('ROTATION#')) return { Item: {
-        entityType: 'refresh_rotation', tenantId: 'tenant-a', subjectRef: 'subject-a', familyId: 'family-a', idempotencyRef: 'request-old',
+        entityType: 'refresh_rotation', tenantId: 'tenant-a', subjectRef: 'subject-a', clientId: 'client-a', familyId: 'family-a', idempotencyRef: 'request-old',
         predecessorDigestRef: digestA, successorDigestRef: digestB,
         expectedVersion: 1, committedVersion: 2,
       } };
@@ -288,7 +288,7 @@ test('ambiguous write returns success only when exact idempotency and successor 
           return { Item: {
             entityType: 'refresh_rotation',
             ...compactMasRecordAttributes({
-              tenantId: 'tenant-a', subjectRef: 'subject-a', familyId: 'family-a', idempotencyRef: 'request-rotate-002',
+              tenantId: 'tenant-a', subjectRef: 'subject-a', clientId: 'client-a', familyId: 'family-a', idempotencyRef: 'request-rotate-002',
               predecessorDigestRef: digestA, successorDigestRef: digestB,
               expectedVersion: 1, committedVersion: 2,
             }, ['tenantId', 'subjectRef', 'familyId', 'idempotencyRef', 'predecessorDigestRef', 'successorDigestRef']),
@@ -299,7 +299,7 @@ test('ambiguous write returns success only when exact idempotency and successor 
           return { Item: {
             entityType: 'refresh_digest',
             ...compactMasRecordAttributes({
-              tenantId: 'tenant-a', subjectRef: 'subject-a', familyId: 'family-a', tokenDigest,
+              tenantId: 'tenant-a', subjectRef: 'subject-a', clientId: 'client-a', familyId: 'family-a', tokenDigest,
               status: 'active', generation: tokenDigest === digestB ? 1 : 0,
               subjectEpoch: 4, sessionId: 'session-a',
             }, ['tenantId', 'subjectRef', 'familyId', 'sessionId', 'tokenDigest']),
@@ -325,7 +325,7 @@ test('ambiguous write returns success only when exact idempotency and successor 
 
 test('tenant-scoped token locator resolves only a matching digest and identity', async () => {
   const stored = compactMasRecordAttributes({
-    tenantId: 'tenant-a', subjectRef: 'subject-a', familyId: 'family-a', tokenDigest: digestA,
+    tenantId: 'tenant-a', subjectRef: 'subject-a', clientId: 'client-a', familyId: 'family-a', tokenDigest: digestA,
   }, ['tenantId', 'subjectRef', 'familyId', 'tokenDigest']);
   const repository = new DynamoDbRefreshTokenRepository({
     tableName: 'mas-test',
@@ -335,7 +335,7 @@ test('tenant-scoped token locator resolves only a matching digest and identity',
   });
   const result = await repository.findTokenLocator({ tenantId: 'tenant-a', tokenDigest: digestA });
   assert.deepEqual(result, {
-    tenantId: 'tenant-a', subjectRef: 'subject-a', familyId: 'family-a', tokenDigest: digestA,
+    tenantId: 'tenant-a', subjectRef: 'subject-a', clientId: 'client-a', familyId: 'family-a', tokenDigest: digestA,
   });
 });
 
@@ -352,7 +352,7 @@ test('family lookup fails closed when stored tenant, subject or family bindings 
     } },
   });
   assert.equal(await repository.findTokenFamily({
-    tenantId: 'tenant-a', subjectRef: 'subject-a', familyId: 'family-a',
+    tenantId: 'tenant-a', subjectRef: 'subject-a', clientId: 'client-a', familyId: 'family-a',
   }), null);
 });
 
@@ -400,7 +400,7 @@ test('family revocation condition-checks the tenant, subject and family identity
     } },
   });
   await repository.revokeTokenFamily({
-    tenantId: 'tenant-a', subjectRef: 'subject-a', familyId: 'family-a',
+    tenantId: 'tenant-a', subjectRef: 'subject-a', clientId: 'client-a', familyId: 'family-a',
     expectedVersion: 1, revokedAt: later, reasonCode: 'user_request',
   });
   assert.equal(captured.constructor.name, 'UpdateCommand');
@@ -432,7 +432,7 @@ test('family revocation rejects a compact identity reference bound to another te
     } },
   });
   await assert.rejects(repository.revokeTokenFamily({
-    tenantId: 'tenant-a', subjectRef: 'subject-a', familyId: 'family-a',
+    tenantId: 'tenant-a', subjectRef: 'subject-a', clientId: 'client-a', familyId: 'family-a',
     expectedVersion: 1, revokedAt: later, reasonCode: 'user_request',
   }), /version conflict/);
   assert.equal(captured.constructor.name, 'UpdateCommand');
@@ -524,7 +524,7 @@ test('replay revocation atomically disables the family and session and persists 
       throw new Error('Unexpected command');
     } },
   });
-  const result = await repository.revokeFamilySessionForReplay({ tenantId: 'tenant-a', subjectRef: 'subject-a', familyId: 'family-a', replayedAt: at });
+  const result = await repository.revokeFamilySessionForReplay({ tenantId: 'tenant-a', subjectRef: 'subject-a', clientId: 'client-a', familyId: 'family-a', replayedAt: at });
   assert.equal(result.outcome, 'replay_revoked');
   assert.equal(transaction.TransactItems.length, 3);
   assert.equal(transaction.TransactItems[0].Update.ExpressionAttributeValues[':reason'], 'refresh_token_replay');
@@ -540,7 +540,7 @@ test('replay revocation atomically disables the family and session and persists 
 test('replay revocation reconciles an already-persisted audit event without returning a second action', async () => {
   let reads = 0;
   const eventId = createHash('sha256').update(['tenant-a', 'subject-a', 'family-a', 'refresh_token_replay'].join('\\0')).digest('base64url');
-  const priorEvent = { ...compactMasRecordAttributes({ tenantId: 'tenant-a', subjectRef: 'subject-a', familyId: 'family-a', sessionId: 'session-a', eventType: 'mas.refresh_token.replay_detected', occurredAt: at, reasonCode: 'refresh_token_replay', status: 'pending' }, ['tenantId', 'subjectRef', 'familyId', 'sessionId']), eventId };
+  const priorEvent = { ...compactMasRecordAttributes({ tenantId: 'tenant-a', subjectRef: 'subject-a', clientId: 'client-a', familyId: 'family-a', sessionId: 'session-a', eventType: 'mas.refresh_token.replay_detected', occurredAt: at, reasonCode: 'refresh_token_replay', status: 'pending' }, ['tenantId', 'subjectRef', 'familyId', 'sessionId']), eventId };
   const repository = new DynamoDbRefreshTokenRepository({
     tableName: 'mas-test',
     documentClient: { send: async command => {
@@ -551,7 +551,7 @@ test('replay revocation reconciles an already-persisted audit event without retu
       return {};
     } },
   });
-  const result = await repository.revokeFamilySessionForReplay({ tenantId: 'tenant-a', subjectRef: 'subject-a', familyId: 'family-a', replayedAt: at });
+  const result = await repository.revokeFamilySessionForReplay({ tenantId: 'tenant-a', subjectRef: 'subject-a', clientId: 'client-a', familyId: 'family-a', replayedAt: at });
   assert.equal(result.outcome, 'replay_revoked');
   assert.equal(result.reconciled, true);
   assert.equal(result.sessionId, 'session-a');
