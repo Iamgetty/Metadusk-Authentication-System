@@ -204,6 +204,24 @@ function subjectResolutionRequestImpl({ mas, dii, status, subjectRef }) {
  };
 }
 
+test('DII subject-resolution readiness requires signer, mTLS material and durable replay health', async () => {
+ const mas=generateKeyPairSync('ed25519'),dii=generateKeyPairSync('ed25519');
+ const options={
+  endpoint:'https://dii.internal/v1/mas/subjects/resolve',
+  signingKeyProvider:async()=>({active:true,keyId:'mas-key',privateKey:mas.privateKey}),
+  tlsOptionsProvider:async()=>({cert:'client-cert',key:'client-key',ca:'trusted-ca',rejectUnauthorized:true}),
+  resolveDiiResponseKey:async()=>({active:true,serviceIdentity:'dii',publicKey:dii.publicKey}),
+  freshness:{maxAgeSeconds:60,maxFutureSkewSeconds:5},
+  replayLedger:{async consume(){return true;},async healthCheck(){return true;}},
+ };
+ const healthy=createMasDiiSubjectResolutionTransport(options);
+ assert.equal(await healthy.healthCheck(),true);
+ const unavailable=createMasDiiSubjectResolutionTransport({
+  ...options,replayLedger:{async consume(){return true;}},
+ });
+ assert.equal(await unavailable.healthCheck(),false);
+});
+
 test('MAS resolves a DII subject over signed mTLS and validates the exact active result',async()=>{
  const mas=generateKeyPairSync('ed25519'),dii=generateKeyPairSync('ed25519');
  const transport=createMasDiiSubjectResolutionTransport({
