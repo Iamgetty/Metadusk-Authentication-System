@@ -160,7 +160,7 @@ export class DynamoDbRefreshTokenRepository {
         },
         { Put: { TableName: this.tableName, Item: { ...familyKey(tenantId, subjectRef, record.familyId), entityType: 'refresh_family', ...compactMasRecordAttributes(record, ['tenantId', 'subjectRef', 'familyId']), clientId: record.clientId }, ConditionExpression: 'attribute_not_exists(pk) AND attribute_not_exists(sk)' } },
         { Put: { TableName: this.tableName, Item: { ...digestKey(tenantId, subjectRef, record.familyId, initial.tokenDigest), entityType: 'refresh_digest', ...compactMasRecordAttributes(initial, ['tenantId', 'subjectRef', 'familyId', 'sessionId', 'tokenDigest']) }, ConditionExpression: 'attribute_not_exists(pk) AND attribute_not_exists(sk)' } },
-        { Put: { TableName: this.tableName, Item: { ...tenantDigestLocatorKey(tenantId, initial.tokenDigest), entityType: 'refresh_token_locator', ...compactMasRecordAttributes({ tenantId, subjectRef, familyId: record.familyId, tokenDigest: initial.tokenDigest }, ['tenantId', 'subjectRef', 'familyId', 'tokenDigest']), subjectRef, familyId: record.familyId }, ConditionExpression: 'attribute_not_exists(pk) AND attribute_not_exists(sk)' } },
+        { Put: { TableName: this.tableName, Item: { ...tenantDigestLocatorKey(tenantId, initial.tokenDigest), entityType: 'refresh_token_locator', ...compactMasRecordAttributes({ tenantId, subjectRef, familyId: record.familyId, tokenDigest: initial.tokenDigest }, ['tenantId', 'subjectRef', 'familyId', 'tokenDigest']), subjectRef, familyId: record.familyId, clientId: record.clientId }, ConditionExpression: 'attribute_not_exists(pk) AND attribute_not_exists(sk)' } },
       ] }));
       return Object.freeze({ familyRecord: record, initialDigestRecord: initial });
     } catch (error) {
@@ -295,7 +295,7 @@ export class DynamoDbRefreshTokenRepository {
             ConditionExpression: 'attribute_not_exists(pk) AND attribute_not_exists(sk)',
           },
         },
-        { Put: { TableName: this.tableName, Item: { ...tenantDigestLocatorKey(tenantId, successorTokenDigest), entityType: 'refresh_token_locator', ...compactMasRecordAttributes({ tenantId, subjectRef, familyId, tokenDigest: successorTokenDigest }, ['tenantId', 'subjectRef', 'familyId', 'tokenDigest']), subjectRef, familyId }, ConditionExpression: 'attribute_not_exists(pk) AND attribute_not_exists(sk)' } },
+        { Put: { TableName: this.tableName, Item: { ...tenantDigestLocatorKey(tenantId, successorTokenDigest), entityType: 'refresh_token_locator', ...compactMasRecordAttributes({ tenantId, subjectRef, familyId, tokenDigest: successorTokenDigest }, ['tenantId', 'subjectRef', 'familyId', 'tokenDigest']), subjectRef, familyId, clientId }, ConditionExpression: 'attribute_not_exists(pk) AND attribute_not_exists(sk)' } },
         {
           Put: {
             TableName: this.tableName,
