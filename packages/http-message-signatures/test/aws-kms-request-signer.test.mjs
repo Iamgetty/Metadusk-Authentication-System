@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { generateKeyPairSync, sign as signEd25519, verify as verifyEd25519, createPublicKey } from 'node:crypto';
-import { createMasDiiKmsRequestSigner } from '../src/aws-kms-request-signer.mjs';
+import { createMasDiiKmsRequestSigner, createMasDiiKmsSdkClient } from '../src/aws-kms-request-signer.mjs';
+import { DescribeKeyCommand, SignCommand } from '@aws-sdk/client-kms';
 
 test('MAS DII request signer uses KMS Ed25519 and verifies each returned signature', async () => {
   const keys = generateKeyPairSync('ed25519');
@@ -51,4 +52,32 @@ test('MAS DII request signer rejects missing production key configuration', asyn
     createMasDiiKmsRequestSigner({ env: { AWS_REGION: 'eu-north-1' }, client: { send: async () => ({}) } }),
     /MAS_DII_REQUEST_SIGNING_KMS_KEY_ID is required/,
   );
+});
+
+test('Lambda KMS SDK client uses eu-north-1 dual-stack and accepts both MAS and AWS SDK command forms', async () => {
+  const calls = [];
+  let destroyed = false;
+  const client = {
+    async send(command) { calls.push(command); return { ok: true }; },
+    destroy() { destroyed = true; },
+  };
+  let config;
+  const kms = createMasDiiKmsSdkClient({
+    region: 'eu-north-1',
+    clientFactory(value) { config = value; return client; },
+  });
+  assert.deepEqual(config, { region: 'eu-north-1', useDualstackEndpoint: true });
+  await kms.send({ operation: 'Sign', input: { KeyId: 'key-a', Message: Buffer.from('payload') } });
+  const command = new DescribeKeyCommand({ KeyId: 'key-b' });
+  await kms.send(command);
+  assert.equal(calls[0] instanceof SignCommand, true);
+  assert.deepEqual(calls[0].input, { KeyId: 'key-a', Message: Buffer.from('payload') });
+  assert.equal(calls[1], command);
+  assert.throws(() => kms.send({ operation: 'DeleteKey', input: {} }), /Unsupported/);
+  kms.destroy();
+  assert.equal(destroyed, true);
+});
+
+test('Lambda KMS SDK client refuses non-eu-north-1 configuration', () => {
+  assert.throws(() => createMasDiiKmsSdkClient({ region: 'us-east-1' }), /eu-north-1/);
 });
