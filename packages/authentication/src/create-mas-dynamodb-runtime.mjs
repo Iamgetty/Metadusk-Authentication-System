@@ -29,7 +29,10 @@ export function createMasDynamoDbRuntime(options = {}) {
     documentClient: options.documentClient, tableName: options.tableName,
     ...(options.clock ? { clock: options.clock } : {}),
   });
-  const evidence = createMasDynamoDbDiiEvidenceRuntime(options);
+  const evidenceConfigured = options.authorization !== undefined || options.signWithKms !== undefined ||
+    options.kmsClient !== undefined || options.DescribeKeyCommand !== undefined ||
+    options.GetPublicKeyCommand !== undefined || options.SignCommand !== undefined;
+  const evidence = evidenceConfigured ? createMasDynamoDbDiiEvidenceRuntime(options) : null;
   const refreshTokenService = options.stateAuthorityRuntime
     ? createDiiMasRefreshTokenService({
         refreshTokenRepository: sessionRefresh.refreshTokenRepository,
@@ -142,7 +145,8 @@ export function createMasDynamoDbRuntime(options = {}) {
     : null;
   const healthCheck = async () => {
     const checks = await Promise.all([
-      sessionRefresh.healthCheck(), evidence.healthCheck(), diiResponseReplayLedger.healthCheck(),
+      sessionRefresh.healthCheck(), diiResponseReplayLedger.healthCheck(),
+      ...(evidence ? [evidence.healthCheck()] : []),
       ...(refreshTokenService ? [refreshTokenService.healthCheck()] : []),
       ...(registration ? [registration.healthCheck()] : []),
       ...(totpRuntime ? [totpRuntime.healthCheck()] : []),
@@ -170,10 +174,13 @@ export function createMasDynamoDbRuntime(options = {}) {
     ...(clientCredentialProvisioningService ? { clientCredentialProvisioningService } : {}),
     ...(totpStepUpService ? { totpStepUpService } : {}),
     diiResponseReplayLedger,
-    evidenceKeyRegistry: evidence.keyRegistry,
-    evidenceKmsKeyBindingRepository: evidence.kmsKeyBindingRepository,
-    evidenceAdministrationService: evidence.evidenceAdministrationService,
-    subjectTrustProvider: evidence.subjectTrustProvider,
+    ...(evidence ? {
+      evidenceRuntime: evidence,
+      evidenceKeyRegistry: evidence.keyRegistry,
+      evidenceKmsKeyBindingRepository: evidence.kmsKeyBindingRepository,
+      evidenceAdministrationService: evidence.evidenceAdministrationService,
+      subjectTrustProvider: evidence.subjectTrustProvider,
+    } : {}),
     ...(totpRuntime ? {
       totpRuntime,
       totpSecretProvider: totpRuntime.secretProvider,
