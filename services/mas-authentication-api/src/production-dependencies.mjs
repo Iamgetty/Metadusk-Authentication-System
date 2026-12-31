@@ -380,7 +380,7 @@ export async function createMasAuthenticationLambdaDependencies({ env = process.
     totpStepUpPolicy: config.totpStepUpPolicy,
     auditSink, abuseGuard, riskPolicy,
     subjectResolutionTransport, subjectLifecycleGuard,
-    dummyClientSecretVerifier,
+    dummyClientSecretVerifier: dummyClientVerifier,
     ...(identityRegistrar ? { identityRegistrar, createIdentityRequestBinding } : {}),
   });
   const disabledRegistrationService = Object.freeze({
