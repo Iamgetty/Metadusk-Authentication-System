@@ -5,7 +5,8 @@
   "type": "module",
   "exports": {
     ".": "./src/http-server.mjs",
-    "./lambda-handler": "./src/lambda-handler.mjs"
+    "./lambda-handler": "./src/lambda-handler.mjs",
+    "./lambda-entrypoint": "./src/lambda-entrypoint.mjs"
   },
   "scripts": {
     "test": "node --test"
