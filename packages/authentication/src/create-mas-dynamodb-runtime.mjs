@@ -171,6 +171,12 @@ export function createMasDynamoDbRuntime(options = {}) {
       ...(typeof options.auditSink?.healthCheck === 'function' ? [options.auditSink.healthCheck()] : []),
       ...(typeof options.abuseGuard?.healthCheck === 'function' ? [options.abuseGuard.healthCheck()] : []),
       ...(typeof options.riskPolicy?.healthCheck === 'function' ? [options.riskPolicy.healthCheck()] : []),
+      ...(passwordAuthenticationService ? [
+        typeof options.subjectResolutionTransport?.healthCheck === 'function'
+          ? options.subjectResolutionTransport.healthCheck() : false,
+        typeof options.subjectLifecycleGuard?.healthCheck === 'function'
+          ? options.subjectLifecycleGuard.healthCheck() : false,
+      ] : []),
     ]);
     return checks.every(value => value === true);
   };
