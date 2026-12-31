@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { createMasRefreshToken, digestMasRefreshToken, createMasRefreshFamilyExpiry } from './mas-refresh-token-policy.mjs';
 
 function required(value,field,max=256) {
   if(typeof value!=='string'||!value||value.length>max||value.trim()!==value) throw new TypeError(field+' is invalid.');
@@ -15,8 +16,8 @@ function exactKeys(value,keys,label) {
  * created session is revoked before the error is returned.
  */
 export function createMasSessionIssuer({
-  sessionRepository, accessTokenIssuanceService, sessionLifetimeSeconds,
-  clock=()=>new Date(), createId=randomUUID,
+  sessionRepository, accessTokenIssuanceService, refreshTokenService, sessionLifetimeSeconds,
+  clock=()=>new Date(), createId=randomUUID, randomBytes,
 }={}) {
   for(const method of ['findSubjectEpoch','initializeSubjectEpoch','createSession','revokeSession']) {
     if(typeof sessionRepository?.[method]!=='function') throw new TypeError('A durable MAS session repository with '+method+' is required.');
@@ -24,6 +25,10 @@ export function createMasSessionIssuer({
   if(typeof accessTokenIssuanceService?.issueAccessToken!=='function') {
     throw new TypeError('A DII-backed MAS access-token issuance service is required.');
   }
+  if(typeof refreshTokenService?.createTokenFamily!=='function') {
+    throw new TypeError('A DII-guarded durable MAS refresh-token service is required.');
+  }
+  if(randomBytes!==undefined&&typeof randomBytes!=='function') throw new TypeError('Refresh-token entropy provider must be a function.');
   if(!Number.isSafeInteger(sessionLifetimeSeconds)||sessionLifetimeSeconds<60||sessionLifetimeSeconds>86400) {
     throw new TypeError('MAS session lifetime must be explicitly configured between 60 and 86400 seconds.');
   }
@@ -57,7 +62,26 @@ export function createMasSessionIssuer({
             token.tenantId!==input.tenantId||token.subjectRef!==input.subjectRef||token.clientId!==input.clientId) {
           throw new Error('MAS access-token issuance returned an invalid session binding.');
         }
-        return Object.freeze({ ...token, sessionCreatedAt:createdAt, sessionExpiresAt:expiresAt });
+        const refreshToken = randomBytes ? createMasRefreshToken({ random: randomBytes }) : createMasRefreshToken();
+        const refreshTokenDigest = digestMasRefreshToken(refreshToken);
+        const familyId = createId();
+        required(familyId, 'familyId');
+        const expiry = createMasRefreshFamilyExpiry({ createdAt: instant, sessionExpiresAt: new Date(expiresAt) });
+        const effectiveFamilyExpiry = new Date(Math.min(Date.parse(expiry.absoluteExpiresAt), Date.parse(expiry.idleExpiresAt))).toISOString();
+        await refreshTokenService.createTokenFamily({
+          familyRecord: {
+            familyId, tenantId: input.tenantId, subjectRef: input.subjectRef, sessionId,
+            subjectEpoch: epoch.epoch, status: 'active', version: 1, generation: 0,
+            createdAt, expiresAt: effectiveFamilyExpiry,
+            absoluteExpiresAt: expiry.absoluteExpiresAt, idleExpiresAt: expiry.idleExpiresAt,
+          },
+          initialDigestRecord: {
+            tenantId: input.tenantId, subjectRef: input.subjectRef, familyId, sessionId,
+            subjectEpoch: epoch.epoch, tokenDigest: refreshTokenDigest, generation: 0,
+            status: 'active', createdAt, expiresAt: effectiveFamilyExpiry,
+          },
+        });
+        return Object.freeze({ ...token, refreshToken, sessionCreatedAt:createdAt, sessionExpiresAt:expiresAt });
       } catch(error) {
         try {
           await sessionRepository.revokeSession({
@@ -67,7 +91,7 @@ export function createMasSessionIssuer({
         } catch {
           throw new Error('MAS token issuance failed and session revocation could not be confirmed.');
         }
-        throw new Error('MAS access-token issuance failed; the new session was revoked.');
+        throw new Error('MAS session and token issuance failed; the new session was revoked.');
       }
     },
   });
