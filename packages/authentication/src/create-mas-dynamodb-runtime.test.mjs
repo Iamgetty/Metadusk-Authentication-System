@@ -71,7 +71,7 @@ test('unified runtime exposes the explicitly configured durable TOTP ports', asy
   assert.equal(calls.length,1);
 });
 
-test('unified runtime composes the durable session issuer only with explicit token and lifetime policy',()=>{
+test('unified runtime composes session and refresh issuance only with a DII State Authority guard and explicit lifetime',()=>{
   const options={
     documentClient:{async send(){return {};}},
     tableName:'metadusk-mas-session-state',
@@ -79,9 +79,16 @@ test('unified runtime composes the durable session issuer only with explicit tok
     signWithKms:async()=>'signature',
     accessTokenIssuanceService:{async issueAccessToken(){return {accessToken:'token'};}},
   };
-  assert.throws(()=>createMasDynamoDbRuntime(options),/lifetime/);
-  const runtime=createMasDynamoDbRuntime({...options,sessionLifetimeSeconds:3600});
+  assert.equal(createMasDynamoDbRuntime({...options,sessionLifetimeSeconds:3600}).sessionIssuer,undefined);
+  const stateAuthorityRuntime={
+    tenantId:'tenant-a',
+    subjectReferenceRegistry:{async resolve({tenantId,subjectRef}){return {status:'active',tenantId,subjectRef,identityId:'identity-a'};}},
+    async healthCheck(){return true;},
+  };
+  assert.throws(()=>createMasDynamoDbRuntime({...options,stateAuthorityRuntime}),/lifetime/);
+  const runtime=createMasDynamoDbRuntime({...options,stateAuthorityRuntime,sessionLifetimeSeconds:3600});
   assert.equal(typeof runtime.sessionIssuer.issue,'function');
+  assert.equal(typeof runtime.refreshTokenService.createTokenFamily,'function');
 });
 
 test('unified runtime composes the TOTP step-up verifier only with explicit window policy',()=>{
