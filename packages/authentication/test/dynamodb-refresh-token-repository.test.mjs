@@ -485,7 +485,7 @@ test('refresh repository rejects malformed UTF-16 identifiers before legacy key 
     familyRecord: { ...record, tenantId: '\ud800' }, initialDigestRecord,
   }), /tenantId must contain well-formed Unicode/);
   await assert.rejects(repository.rotateToken({
-    tenantId: 'tenant-a', subjectRef: '\udc00', familyId: 'family-a',
+    tenantId: 'tenant-a', subjectRef: '\udc00', clientId: 'client-a', familyId: 'family-a',
     currentTokenDigest: digestA, successorTokenDigest: digestB,
     expectedVersion: 1, rotatedAt: at, idempotencyRef: 'request-unicode',
   }), /subjectRef must contain well-formed Unicode/);
