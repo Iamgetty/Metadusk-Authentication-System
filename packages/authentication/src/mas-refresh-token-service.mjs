@@ -71,7 +71,7 @@ export function createMasRefreshTokenService({
       const nowIso = now.toISOString();
       const currentDigest = digestMasRefreshToken(input.refreshToken);
       const locator = await refreshTokenService.findTokenLocator({ tenantId: identity.tenantId, tokenDigest: currentDigest });
-      if (!locator || locator.tenantId !== identity.tenantId || !locator.subjectRef || !locator.familyId) {
+      if (!locator || locator.tenantId !== identity.tenantId || locator.clientId !== identity.clientId || !locator.subjectRef || !locator.familyId) {
         return Object.freeze({ outcome: 'denied' });
       }
 
