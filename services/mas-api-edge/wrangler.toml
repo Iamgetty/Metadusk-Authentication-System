@@ -1,0 +1,11 @@
+name = "metadusk-mas-api-edge"
+main = "src/index.mjs"
+compatibility_date = "2026-12-31"
+workers_dev = true
+preview_urls = false
+
+[[federated_credentials]]
+binding = "MAS_AWS"
+provider = "aws"
+role_arn = "arn:aws:iam::661406600284:role/MetaduskMASCloudflareEdgeInvokeRole"
+region = "eu-north-1"
