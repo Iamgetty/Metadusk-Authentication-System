@@ -90,10 +90,15 @@ export function createMasRefreshTokenService({
       });
       if (!session || session.status !== 'active' || session.tenantId !== identity.tenantId ||
           session.subjectRef !== family.subjectRef || session.sessionId !== family.sessionId ||
-          session.clientId !== identity.clientId || Date.parse(session.expiresAt) <= now.getTime()) {
+          session.clientId !== identity.clientId || typeof session.expiresAt !== 'string' ||
+          !Number.isFinite(Date.parse(session.expiresAt)) || new Date(session.expiresAt).toISOString() !== session.expiresAt ||
+          Date.parse(session.expiresAt) <= now.getTime()) {
         return Object.freeze({ outcome: 'denied' });
       }
 
+      const policy = validatePolicy(
+        await clientPolicyResolver.resolveClientPolicy(identity), identity,
+      );
       const successorToken = randomBytes ? createMasRefreshToken({ random: randomBytes }) : createMasRefreshToken();
       const successorDigest = digestMasRefreshToken(successorToken);
       const idempotencyRef = createId();
@@ -108,13 +113,11 @@ export function createMasRefreshTokenService({
         rotatedAt: nowIso,
         idempotencyRef,
       });
-      if (rotation?.outcome !== 'rotated' || rotation.version !== family.version + 1) {
+      if (rotation?.outcome !== 'rotated' || rotation.version !== family.version + 1 ||
+          rotation.successorTokenDigest !== successorDigest) {
         return Object.freeze({ outcome: 'denied' });
       }
 
-      const policy = validatePolicy(
-        await clientPolicyResolver.resolveClientPolicy(identity), identity,
-      );
       const access = await accessTokenIssuanceService.issueAccessToken({
         tenantId: identity.tenantId,
         subjectRef: family.subjectRef,
