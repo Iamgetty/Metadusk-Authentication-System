@@ -175,13 +175,15 @@ export function createMasDiiSignedTransport({
   resolveDiiResponseKey,
   freshness,
   replayLedger,
+  expectedDiiResponseKeyId,
   now = Date.now,
   requestImpl = https.request,
 }) {
   const target = new URL(endpoint);
-  assert(target.protocol === 'https:' && target.pathname === '/v1/mas/identities' &&
+  assert(target.protocol === 'https:' && ['/v1/mas/identities', '/v1/mas/subjects/status'].includes(target.pathname) &&
     !target.username && !target.password && !target.search && !target.hash,
-  'DII endpoint must be the exact HTTPS registration endpoint.');
+  'DII endpoint must be an exact approved HTTPS MAS service endpoint.');
+  if (expectedDiiResponseKeyId !== undefined) requiredText(expectedDiiResponseKeyId, 'expectedDiiResponseKeyId', 256);
   assert(typeof signingKeyProvider === 'function', 'An active MAS Ed25519 signing-key provider is required.');
   assert(typeof tlsOptionsProvider === 'function', 'An mTLS credential provider is required.');
   assert(typeof resolveDiiResponseKey === 'function', 'A trusted DII response-key resolver is required.');
@@ -262,11 +264,13 @@ export function createMasDiiSignedTransport({
         req.on('error', reject);
         req.end(body);
       });
-      if (![200, 201, 400, 409].includes(response.status)) {
-        throw new Error('DII registration authority is unavailable.');
+      const allowedStatuses = target.pathname === '/v1/mas/identities'
+        ? [200, 201, 400, 409] : [200, 403, 404, 409];
+      if (!allowedStatuses.includes(response.status)) {
+        throw new Error('DII MAS service authority is unavailable.');
       }
       const verifiedResponse = await verifySignedMessage(response, response.body, {
-        expectedKeyId: undefined,
+        expectedKeyId: expectedDiiResponseKeyId,
         resolvePublicKey: async context => resolveDiiResponseKey(context),
         now,
         ...freshness,
@@ -279,6 +283,97 @@ export function createMasDiiSignedTransport({
         'DII response is not bound to this request correlation.');
       return { status: response.status, body: response.body, correlationId };
     },
+    async healthCheck() {
+      try {
+        ed25519Key(await signingKeyProvider({ audience: target.origin }));
+        const tls = await tlsOptionsProvider({ audience: target.origin });
+        if (!tls?.cert || !tls?.key || !tls?.ca || tls.rejectUnauthorized !== true) return false;
+        if (!expectedDiiResponseKeyId) return false;
+        const responseKey = await resolveDiiResponseKey({ keyId: expectedDiiResponseKeyId });
+        if (responseKey?.active !== true || responseKey.serviceIdentity !== 'dii' || !responseKey.publicKey) return false;
+        if (typeof replayLedger.healthCheck !== 'function' || await replayLedger.healthCheck() !== true) return false;
+        return true;
+      } catch { return false; }
+    },
+  });
+}
+
+/**
+ * DII State Authority status transport used by MAS session/refresh operations.
+ * The response is mTLS-protected, RFC 9421 signed, replay checked and bound to
+ * the exact tenant, client and subject reference in the request.
+ */
+export function createMasDiiSubjectReferenceStatusTransport({
+  endpoint,
+  signingKeyProvider,
+  tlsOptionsProvider,
+  resolveDiiResponseKey,
+  responseKeyId,
+  freshness,
+  replayLedger,
+  now = Date.now,
+  requestImpl = https.request,
+} = {}) {
+  const target = new URL(endpoint);
+  assert(target.pathname === '/v1/mas/subjects/status',
+    'DII subject-reference status endpoint must use the exact private route.');
+  requiredText(responseKeyId, 'responseKeyId', 256);
+  const signedTransport = createMasDiiSignedTransport({
+    endpoint: target.href,
+    signingKeyProvider,
+    tlsOptionsProvider,
+    resolveDiiResponseKey,
+    expectedDiiResponseKeyId: responseKeyId,
+    freshness,
+    replayLedger,
+    now,
+    requestImpl,
+  });
+  return Object.freeze({
+    async resolveSubjectReference(input) {
+      assert(input && typeof input === 'object' && !Array.isArray(input) &&
+        Object.keys(input).length === 3 &&
+        ['tenantId', 'subjectRef', 'clientId'].every(key => Object.hasOwn(input, key)),
+      'DII subject-reference status input is malformed.');
+      requiredText(input.tenantId, 'tenantId', 256);
+      requiredText(input.subjectRef, 'subjectRef', 256);
+      requiredText(input.clientId, 'clientId', 512);
+      const requestBody = Buffer.from(JSON.stringify({
+        contractVersion: '0.1',
+        tenantId: input.tenantId,
+        subjectRef: input.subjectRef,
+        clientId: input.clientId,
+      }), 'utf8');
+      const response = await signedTransport.postSigned({
+        method: 'POST',
+        url: target.href,
+        requestTarget: target.pathname,
+        body: requestBody,
+      });
+      let envelope;
+      try { envelope = JSON.parse(response.body.toString('utf8')); }
+      catch { throw new Error('DII subject-reference status response is malformed.'); }
+      assert(envelope && typeof envelope === 'object' && !Array.isArray(envelope) &&
+        Object.keys(envelope).length === 1 && envelope.subjectReference,
+      'DII subject-reference status response envelope is invalid.');
+      const result = envelope.subjectReference;
+      const statusByHttp = new Map([[200, 'active'], [403, 'disabled'], [404, 'not_found'], [409, 'ambiguous']]);
+      assert(result && typeof result === 'object' && !Array.isArray(result) &&
+        result.contractVersion === '0.1' &&
+        result.tenantId === input.tenantId &&
+        result.clientId === input.clientId &&
+        result.status === statusByHttp.get(response.status),
+      'DII subject-reference status is not bound to the request.');
+      if (result.status === 'active') {
+        assert(result.subjectRef === input.subjectRef && Object.keys(result).length === 5,
+          'DII active subject-reference response does not match the requested subject.');
+      } else {
+        assert(!Object.hasOwn(result, 'subjectRef') && Object.keys(result).length === 4,
+          'DII inactive subject-reference response must not disclose a subject reference.');
+      }
+      return Object.freeze({ ...result });
+    },
+    async healthCheck() { return signedTransport.healthCheck(); },
   });
 }
 

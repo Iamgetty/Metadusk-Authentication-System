@@ -20,28 +20,27 @@ export function createDiiMasRefreshTokenService({
     throw new TypeError('A durable MAS refresh-token repository is required.');
   }
   if (!stateAuthorityRuntime ||
-      typeof stateAuthorityRuntime.tenantId !== 'string' ||
       !stateAuthorityRuntime.subjectReferenceRegistry ||
       typeof stateAuthorityRuntime.subjectReferenceRegistry.resolve !== 'function' ||
+      typeof stateAuthorityRuntime.subjectReferenceRegistry.healthCheck !== 'function' ||
       typeof stateAuthorityRuntime.healthCheck !== 'function') {
     throw new TypeError('A DII State Authority subject-reference runtime is required.');
   }
 
-  async function isActive(tenantId, subjectRef) {
+  async function isActive(tenantId, subjectRef, clientId) {
     required(tenantId, 'tenantId', 256);
     required(subjectRef, 'subjectRef', 512);
-    if (tenantId !== stateAuthorityRuntime.tenantId) return false;
+    required(clientId, 'clientId', 512);
     let resolved;
     try {
       resolved = await stateAuthorityRuntime.subjectReferenceRegistry.resolve({
-        tenantId, subjectRef,
+        tenantId, subjectRef, clientId,
       });
     } catch { return false; }
     return resolved?.status === 'active' &&
       resolved.tenantId === tenantId &&
       resolved.subjectRef === subjectRef &&
-      typeof resolved.identityId === 'string' &&
-      resolved.identityId.length > 0;
+      resolved.clientId === clientId;
   }
 
   return Object.freeze({
@@ -52,21 +51,21 @@ export function createDiiMasRefreshTokenService({
 
     async createTokenFamily(input) {
       const record = input?.familyRecord;
-      if (!record || !(await isActive(record.tenantId, record.subjectRef))) {
+      if (!record || !(await isActive(record.tenantId, record.subjectRef, record.clientId))) {
         throw new Error('MAS refresh-family creation denied by DII State Authority.');
       }
       return refreshTokenRepository.createTokenFamily(input);
     },
 
     async rotateToken(input) {
-      if (!input || !(await isActive(input.tenantId, input.subjectRef))) {
+      if (!input || !(await isActive(input.tenantId, input.subjectRef, input.clientId))) {
         return Object.freeze({ outcome: 'denied' });
       }
       return refreshTokenRepository.rotateToken(input);
     },
 
     async findTokenLocator(input) {
-      if (typeof input?.tenantId !== 'string' || input.tenantId !== stateAuthorityRuntime.tenantId) return null;
+      if (typeof input?.tenantId !== 'string' || !input.tenantId) return null;
       return refreshTokenRepository.findTokenLocator(input);
     },
 
