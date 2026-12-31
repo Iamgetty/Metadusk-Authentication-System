@@ -113,6 +113,9 @@ export class PasswordAuthenticationService {
         tenantId: context.tenantId,
         subjectRef,
       });
+      if (await this.abuseGuard.check(Object.freeze({ ...auditBase, subjectRef })) !== true) {
+        return await this.#deny(context, occurredAt, { ...auditBase, subjectRef }, 'abuse_denied');
+      }
       const credential = await this.credentialRepository.findPasswordCredential({
         tenantId: context.tenantId,
         subjectRef,
