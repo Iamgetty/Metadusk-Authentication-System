@@ -1,4 +1,5 @@
-import { createHmac, createPublicKey, createSecureContext, X509Certificate } from 'node:crypto';
+import { createHmac, createPublicKey, X509Certificate } from 'node:crypto';
+import { createSecureContext } from 'node:tls';
 import { isIP } from 'node:net';
 import {
   KMSClient, DescribeKeyCommand, DecryptCommand, GenerateDataKeyCommand,
