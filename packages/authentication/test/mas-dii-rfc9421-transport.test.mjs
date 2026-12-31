@@ -58,9 +58,9 @@ test('mTLS peer identity rejects a non-MAS certificate identity', async () => {
 import { EventEmitter } from 'node:events';
 import { createHash, generateKeyPairSync, sign as cryptoSign, verify as cryptoVerify } from 'node:crypto';
 import { signAsRFC9421ToRequestOrResponse, parseRFC9421RequestOrResponse, verifyRFC9421Signature, verifyRFC9530DigestHeader } from '@misskey-dev/node-http-message-signatures';
-import { createMasDiiSignedTransport } from '../src/mas-dii-rfc9421-transport.mjs';
+import { createMasDiiSignedTransport, createMasDiiSubjectReferenceStatusTransport } from '../src/mas-dii-rfc9421-transport.mjs';
 
-function createReplayLedger(){const consumed=new Set();return {async consume({scope,keyId,nonce}){const value=[scope,keyId,nonce].join('|');if(consumed.has(value))return false;consumed.add(value);return true;}}}
+function createReplayLedger(){const consumed=new Set();return {async consume({scope,keyId,nonce}){const value=[scope,keyId,nonce].join('|');if(consumed.has(value))return false;consumed.add(value);return true;},async healthCheck(){return true;}}}
 
 const requestComponents=['@method','@authority','@path','content-type','content-digest','x-dii-mas-correlation-id'];
 const responseComponents=['@status','content-type','content-digest',
@@ -68,6 +68,41 @@ const responseComponents=['@status','content-type','content-digest',
  ['@path',new Map([['req',true]])],['content-type',new Map([['req',true]])],
  ['content-digest',new Map([['req',true]])],
  ['x-dii-mas-correlation-id',new Map([['req',true]])]];
+function subjectReferenceStatusRequestImpl({mas,dii,status,subjectRef,tenantId='tenant-a',clientId='client-a'}){
+ return (target,options,callback)=>{
+  const req=new EventEmitter();
+  req.end=body=>{
+   const observedRequest={method:options.method,url:target.href,headers:{...options.headers},body};
+   (async()=>{
+    const parsed=parseRFC9421RequestOrResponse(observedRequest,{requiredComponents:{rfc9421:requestComponents}});
+    assert.equal(await verifyRFC9530DigestHeader(observedRequest,body,{algorithms:['sha-256'],verifyAll:true}),true);
+    assert.equal(await verifyRFC9421Signature(parsed.value,{algorithms:['ed25519'],verifyAll:true,
+     verifier:async({signingString,signature})=>cryptoVerify(null,Buffer.from(signingString,'utf8'),mas.publicKey,signature)}),true);
+    const subjectReference={contractVersion:'0.1',tenantId,clientId,status,
+      ...(status==='active'?{subjectRef}:{})};
+    const responseBody=Buffer.from(JSON.stringify({subjectReference}));
+    const responseHeaders={'content-type':'application/json; charset=utf-8',
+      'content-digest':digest(responseBody),
+      'x-dii-mas-correlation-id':observedRequest.headers['x-dii-mas-correlation-id']};
+    const response={req:observedRequest,statusCode:status==='active'?200:status==='disabled'?403:status==='not_found'?404:409,
+      headers:responseHeaders,body:responseBody};
+    await signAsRFC9421ToRequestOrResponse(response,{'mas-dii-v1':{
+      key:{keyId:'dii-key',algorithm:{name:'Ed25519'},signatureAlgorithm:'ed25519',
+        signer:async({signingString})=>cryptoSign(null,Buffer.from(signingString,'utf8'),dii.privateKey)},
+      identifiers:responseComponents,created:Math.floor(Date.now()/1000),expiresAfter:60,
+      nonce:'diistatusabcdefghijklmnopqrstuvwx',
+    }},{scheme:'https',request:observedRequest});
+    const normalized={};for(const [k,v] of Object.entries(responseHeaders))normalized[k.toLowerCase()]=v;
+    normalized['signature-input']=responseHeaders['Signature-Input']??responseHeaders['signature-input'];
+    normalized.signature=responseHeaders.Signature??responseHeaders.signature;
+    const res=new EventEmitter();res.statusCode=response.statusCode;res.headers=normalized;res.rawHeaders=flat(normalized);
+    queueMicrotask(()=>{callback(res);res.emit('data',responseBody);res.emit('end')});
+   })().catch(error=>req.emit('error',error));
+  };
+  return req;
+ };
+}
+
 function digest(body){return 'sha-256=:'+createHash('sha256').update(body).digest('base64')+':'}
 function flat(headers){return Object.entries(headers).flatMap(([key,value])=>[key,value])}
 
@@ -282,4 +317,63 @@ test('DII subject lifecycle guard rejects revoked, missing, changed and cross-te
       principalRef: 'dii-principal-a', clientId: 'client-a',
     }), /no longer active/);
   }
+});
+
+test('MAS refresh status client verifies DII active subject, client binding, mTLS and replay', async () => {
+ const mas=generateKeyPairSync('ed25519'),dii=generateKeyPairSync('ed25519');
+ const signingInputs=[];
+ const transport=createMasDiiSubjectReferenceStatusTransport({
+  endpoint:'https://dii.internal/v1/mas/subjects/status',
+  responseKeyId:'dii-key',
+  signingKeyProvider:async()=>({
+   active:true,keyId:'mas-kms-key',
+   async sign(bytes){signingInputs.push(Buffer.from(bytes));return cryptoSign(null,Buffer.from(bytes),mas.privateKey);}
+  }),
+  tlsOptionsProvider:async()=>({cert:'client-cert',key:'client-key',ca:'trusted-ca',rejectUnauthorized:true}),
+  resolveDiiResponseKey:async()=>({active:true,serviceIdentity:'dii',publicKey:dii.publicKey}),
+  freshness:{maxAgeSeconds:60,maxFutureSkewSeconds:5},
+  replayLedger:createReplayLedger(),
+  requestImpl:subjectReferenceStatusRequestImpl({mas,dii,status:'active',subjectRef:'dii-subject-reference-00000001'}),
+ });
+ const result=await transport.resolveSubjectReference({
+  tenantId:'tenant-a',subjectRef:'dii-subject-reference-00000001',clientId:'client-a',
+ });
+ assert.deepEqual(result,{
+  contractVersion:'0.1',tenantId:'tenant-a',clientId:'client-a',status:'active',
+  subjectRef:'dii-subject-reference-00000001',
+ });
+ assert.equal(signingInputs.length,1);
+ assert.equal(await transport.healthCheck(),true);
+});
+
+test('MAS refresh status client accepts signed inactive results without subject references', async () => {
+ const mas=generateKeyPairSync('ed25519'),dii=generateKeyPairSync('ed25519');
+ const transport=createMasDiiSubjectReferenceStatusTransport({
+  endpoint:'https://dii.internal/v1/mas/subjects/status',responseKeyId:'dii-key',
+  signingKeyProvider:async()=>({active:true,keyId:'mas-key',privateKey:mas.privateKey}),
+  tlsOptionsProvider:async()=>({cert:'client-cert',key:'client-key',ca:'trusted-ca',rejectUnauthorized:true}),
+  resolveDiiResponseKey:async()=>({active:true,serviceIdentity:'dii',publicKey:dii.publicKey}),
+  freshness:{maxAgeSeconds:60,maxFutureSkewSeconds:5},replayLedger:createReplayLedger(),
+  requestImpl:subjectReferenceStatusRequestImpl({mas,dii,status:'disabled',subjectRef:'ignored'}),
+ });
+ const result=await transport.resolveSubjectReference({
+  tenantId:'tenant-a',subjectRef:'dii-subject-reference-00000001',clientId:'client-a',
+ });
+ assert.deepEqual(result,{contractVersion:'0.1',tenantId:'tenant-a',clientId:'client-a',status:'disabled'});
+ assert.equal(Object.hasOwn(result,'subjectRef'),false);
+});
+
+test('MAS refresh status client rejects cross-tenant or cross-client DII status responses', async () => {
+ const mas=generateKeyPairSync('ed25519'),dii=generateKeyPairSync('ed25519');
+ const transport=createMasDiiSubjectReferenceStatusTransport({
+  endpoint:'https://dii.internal/v1/mas/subjects/status',responseKeyId:'dii-key',
+  signingKeyProvider:async()=>({active:true,keyId:'mas-key',privateKey:mas.privateKey}),
+  tlsOptionsProvider:async()=>({cert:'client-cert',key:'client-key',ca:'trusted-ca',rejectUnauthorized:true}),
+  resolveDiiResponseKey:async()=>({active:true,serviceIdentity:'dii',publicKey:dii.publicKey}),
+  freshness:{maxAgeSeconds:60,maxFutureSkewSeconds:5},replayLedger:createReplayLedger(),
+  requestImpl:subjectReferenceStatusRequestImpl({mas,dii,status:'active',subjectRef:'dii-subject-reference-00000001',tenantId:'tenant-b',clientId:'client-b'}),
+ });
+ await assert.rejects(transport.resolveSubjectReference({
+  tenantId:'tenant-a',subjectRef:'dii-subject-reference-00000001',clientId:'client-a',
+ }),/not bound to the request/);
 });
