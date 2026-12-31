@@ -53,7 +53,7 @@ function rejectDuplicateRawHeaders(rawHeaders = []) {
   const seen = new Set();
   for (let i = 0; i < rawHeaders.length; i += 2) {
     const name = String(rawHeaders[i]).toLowerCase();
-    if (['signature', 'signature-input', 'content-digest', 'content-type', 'x-dii-mas-correlation-id'].includes(name)) {
+    if (['signature', 'signature-input', 'content-digest', 'content-type', 'x-dii-mas-correlation-id', 'x-mas-dii-correlation-id'].includes(name)) {
       assert(!seen.has(name), 'Duplicate security header.');
       seen.add(name);
     }
@@ -104,6 +104,7 @@ function assertSignatureProfile(parsed, { keyId, now, maxAgeSeconds, maxFutureSk
 async function verifySignedMessage(message, rawBody, {
   expectedKeyId, resolvePublicKey, now, maxAgeSeconds, maxFutureSkewSeconds,
   replayLedger, replayScope, requiredComponents, requireRequestBinding = false,
+  correlationHeader = 'x-dii-mas-correlation-id',
 }) {
   bytes(rawBody, 'Message body');
   rejectDuplicateRawHeaders(message.rawHeaders ?? []);
@@ -115,7 +116,7 @@ async function verifySignedMessage(message, rawBody, {
   const requestHeaders = requireRequestBinding
     ? (typeof message.req?.getHeaders === 'function' ? message.req.getHeaders() : message.req?.headers)
     : message.headers;
-  const correlationId = headerValue(requestHeaders, 'x-dii-mas-correlation-id');
+  const correlationId = headerValue(requestHeaders, correlationHeader);
   assert(/^[A-Za-z0-9_-]{24,128}$/.test(correlationId), 'Correlation identifier is invalid.');
   const parseErrors = [];
   let parsed;
@@ -129,7 +130,7 @@ async function verifySignedMessage(message, rawBody, {
   }
   if (requireRequestBinding) {
     const base = parsed.value[0]?.[1]?.base ?? '';
-    for (const component of ['\"@status\":', '\"content-type\":', '\"content-digest\":', '\"@method\";req:', '\"@authority\";req:', '\"@path\";req:', '\"content-type\";req:', '\"content-digest\";req:', '\"x-dii-mas-correlation-id\";req:']) {
+    for (const component of ['\"@status\":', '\"content-type\":', '\"content-digest\":', '\"@method\";req:', '\"@authority\";req:', '\"@path\";req:', '\"content-type\";req:', '\"content-digest\";req:', `\"${correlationHeader}\";req:`]) {
       assert(base.includes(component), 'DII response is not bound to the original request.');
     }
   }
@@ -543,7 +544,7 @@ export function createMasDiiAuthorizationDecisionProvider({
         host: target.host,
         'content-type': 'application/json',
         'content-digest': digestHeader(body),
-        'x-dii-mas-correlation-id': correlationId,
+        'x-mas-dii-correlation-id': correlationId,
         accept: 'application/json',
       };
       const request = { method: 'POST', url: target.href, headers, body };
@@ -606,6 +607,7 @@ export function createMasDiiAuthorizationDecisionProvider({
         replayScope: 'dii-response:' + target.origin + target.pathname,
         requiredComponents: AUTHORIZATION_RESPONSE_COMPONENTS,
         requireRequestBinding: true,
+        correlationHeader: 'x-mas-dii-correlation-id',
       });
       assert(verifiedResponse.correlationId === correlationId,
         'DII authorization response is not bound to this request correlation.');
