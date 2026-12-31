@@ -7,10 +7,12 @@ test('looks up a tenant-bound client credential with a strongly consistent read'
   const documentClient={async send(command){calls.push(command.input);return {Item:{
     pk:'CLIENT#Y2xpZW50LWE',sk:'CREDENTIAL',entityType:'client_credential',
     clientId:'client-a',tenantId:'tenant-a',status:'active',secretVerifier:'$argon2id$verifier',
+    audience:'https://api.example.test',resource:'api://example',requestedScopes:['read','write'],
   }};}};
   const repository=new DynamoDbClientCredentialRepository({documentClient,tableName:'mas-table'});
   assert.deepEqual(await repository.findClientCredential({clientId:'client-a'}),{
     clientId:'client-a',tenantId:'tenant-a',status:'active',secretVerifier:'$argon2id$verifier',
+    audience:'https://api.example.test',resource:'api://example',requestedScopes:['read','write'],
   });
   assert.deepEqual(calls[0],{TableName:'mas-table',Key:{pk:'CLIENT#Y2xpZW50LWE',sk:'CREDENTIAL'},ConsistentRead:true});
 });
@@ -32,6 +34,7 @@ test('creates client credentials conditionally and stores only the verifier',asy
   });
   const result=await repository.createClientCredential({
     clientId:'client-b',tenantId:'tenant-b',secretVerifier:'$argon2id$verifier',createdAt:'2026-12-31T00:00:00.000Z',
+    audience:'https://api.example.test',resource:'api://example',requestedScopes:['read'],
   });
   assert.equal(result.status,'active');
   assert.equal(calls[0].input.ConditionExpression,'attribute_not_exists(pk) AND attribute_not_exists(sk)');
