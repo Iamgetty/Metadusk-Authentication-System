@@ -126,7 +126,7 @@ test('unified runtime exposes one-time client provisioning when an audit sink is
   });
   assert.equal(typeof runtime.clientCredentialProvisioningService.provision,'function');
   assert.equal(typeof runtime.clientCredentialRepository.createClientCredential,'function');
-  const provisioned=await runtime.clientCredentialProvisioningService.provision({tenantId:'tenant-a'});
+  const provisioned=await runtime.clientCredentialProvisioningService.provision({tenantId:'tenant-a',audience:'https://api.example.test',resource:'api://example',requestedScopes:['read']});
   assert.equal(provisioned.clientId,'mas_client-id-1');
   assert.equal(provisioned.secretDelivery,'one_time');
 });
