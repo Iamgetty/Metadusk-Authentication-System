@@ -326,7 +326,7 @@ test('ambiguous write returns success only when exact idempotency and successor 
 test('tenant-scoped token locator resolves only a matching digest and identity', async () => {
   const stored = compactMasRecordAttributes({
     tenantId: 'tenant-a', subjectRef: 'subject-a', clientId: 'client-a', familyId: 'family-a', tokenDigest: digestA,
-  }, ['tenantId', 'subjectRef', 'clientId', 'familyId', 'tokenDigest']);
+  }, ['tenantId', 'subjectRef', 'familyId', 'tokenDigest']);
   const repository = new DynamoDbRefreshTokenRepository({
     tableName: 'mas-test',
     documentClient: { send: async command => ({
