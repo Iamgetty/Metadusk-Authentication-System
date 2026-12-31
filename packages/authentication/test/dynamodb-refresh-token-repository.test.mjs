@@ -172,7 +172,7 @@ test('rotation atomically consumes predecessor, creates one successor and record
     } },
   });
   const result = await repository.rotateToken({
-    tenantId: 'tenant-a', subjectRef: 'subject-a', familyId: 'family-a',
+    tenantId: 'tenant-a', subjectRef: 'subject-a', clientId: 'client-a', familyId: 'family-a',
     currentTokenDigest: digestA, successorTokenDigest: digestB,
     expectedVersion: 1, rotatedAt: at, idempotencyRef: 'request-rotate-001',
   });
@@ -234,7 +234,7 @@ test('reused predecessor digest atomically revokes its family and session', asyn
     } },
   });
   const result = await repository.rotateToken({
-    tenantId: 'tenant-a', subjectRef: 'subject-a', familyId: 'family-a',
+    tenantId: 'tenant-a', subjectRef: 'subject-a', clientId: 'client-a', familyId: 'family-a',
     currentTokenDigest: digestA, successorTokenDigest: digestB,
     expectedVersion: 1, rotatedAt: at, idempotencyRef: 'request-replay-001',
   });
@@ -260,7 +260,7 @@ test('old idempotency receipt cannot return a successor after the family has rot
     } },
   });
   const result = await repository.rotateToken({
-    tenantId: 'tenant-a', subjectRef: 'subject-a', familyId: 'family-a',
+    tenantId: 'tenant-a', subjectRef: 'subject-a', clientId: 'client-a', familyId: 'family-a',
     currentTokenDigest: digestA, successorTokenDigest: digestB,
     expectedVersion: 1, rotatedAt: at, idempotencyRef: 'request-old',
   });
@@ -312,7 +312,7 @@ test('ambiguous write returns success only when exact idempotency and successor 
     } },
   });
   const result = await repository.rotateToken({
-    tenantId: 'tenant-a', subjectRef: 'subject-a', familyId: 'family-a',
+    tenantId: 'tenant-a', subjectRef: 'subject-a', clientId: 'client-a', familyId: 'family-a',
     currentTokenDigest: digestA, successorTokenDigest: digestB,
     expectedVersion: 1, rotatedAt: at, idempotencyRef: 'request-rotate-002',
   });
@@ -498,7 +498,7 @@ test('rejects legacy HMAC refresh digests before any DynamoDB access', async () 
     documentClient: { send: async () => { reads += 1; return {}; } },
   });
   await assert.rejects(repository.rotateToken({
-    tenantId: 'tenant-a', subjectRef: 'subject-a', familyId: 'family-a',
+    tenantId: 'tenant-a', subjectRef: 'subject-a', clientId: 'client-a', familyId: 'family-a',
     currentTokenDigest: 'hmac-sha256:v1:' + 'A'.repeat(43), successorTokenDigest: digestB,
     expectedVersion: 1, rotatedAt: at, idempotencyRef: 'legacy-hmac',
   }), /versioned SHA-256 digest/);
