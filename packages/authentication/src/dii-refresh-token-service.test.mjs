@@ -11,20 +11,19 @@ function harness(resolve) {
     async findTokenFamily(input) { calls.push(['find', input]); return { status: 'active' }; },
   };
   const stateAuthorityRuntime = {
-    tenantId: 'tenant-a',
-    subjectReferenceRegistry: { resolve },
+    subjectReferenceRegistry: { resolve, async healthCheck() { return true; } },
     async healthCheck() { return true; },
   };
   return { calls, service: createDiiMasRefreshTokenService({ refreshTokenRepository: repository, stateAuthorityRuntime }) };
 }
 
-const active = async ({ tenantId, subjectRef }) => ({
-  status: 'active', tenantId, subjectRef, identityId: 'identity-1234567890',
+const active = async ({ tenantId, subjectRef, clientId }) => ({
+  status: 'active', tenantId, subjectRef, clientId,
 });
 
 test('checks live DII subject state before creating a refresh-token family', async () => {
   const h = harness(active);
-  const input = { familyRecord: { tenantId: 'tenant-a', subjectRef: 'subject-a' }, initialDigestRecord: {} };
+  const input = { familyRecord: { tenantId: 'tenant-a', subjectRef: 'subject-a', clientId: 'client-a' }, initialDigestRecord: {} };
   assert.deepEqual(await h.service.createTokenFamily(input), { created: true });
   assert.equal(h.calls.length, 1);
   assert.equal(h.calls[0][0], 'create');
@@ -32,7 +31,7 @@ test('checks live DII subject state before creating a refresh-token family', asy
 
 test('checks live DII subject state before rotating a refresh token', async () => {
   const h = harness(active);
-  const input = { tenantId: 'tenant-a', subjectRef: 'subject-a', currentTokenDigest: 'digest' };
+  const input = { tenantId: 'tenant-a', subjectRef: 'subject-a', clientId: 'client-a', currentTokenDigest: 'digest' };
   assert.deepEqual(await h.service.rotateToken(input), { outcome: 'rotated' });
   assert.equal(h.calls.length, 1);
   assert.equal(h.calls[0][0], 'rotate');
@@ -40,22 +39,25 @@ test('checks live DII subject state before rotating a refresh token', async () =
 
 test('denies suspended, mismatched and unavailable DII subjects without repository writes', async () => {
   const cases = [
-    async () => ({ status: 'suspended', tenantId: 'tenant-a', subjectRef: 'subject-a', identityId: 'identity-1234567890' }),
-    async () => ({ status: 'active', tenantId: 'tenant-b', subjectRef: 'subject-a', identityId: 'identity-1234567890' }),
+    async () => ({ status: 'disabled', tenantId: 'tenant-a', subjectRef: 'subject-a', clientId: 'client-a' }),
+    async () => ({ status: 'active', tenantId: 'tenant-b', subjectRef: 'subject-a', clientId: 'client-a' }),
     async () => { throw new Error('authority unavailable'); },
   ];
   for (const resolve of cases) {
     const h = harness(resolve);
-    assert.deepEqual(await h.service.rotateToken({ tenantId: 'tenant-a', subjectRef: 'subject-a' }), { outcome: 'denied' });
+    assert.deepEqual(await h.service.rotateToken({ tenantId: 'tenant-a', subjectRef: 'subject-a', clientId: 'client-a' }), { outcome: 'denied' });
     await assert.rejects(h.service.createTokenFamily({
-      familyRecord: { tenantId: 'tenant-a', subjectRef: 'subject-a' },
+      familyRecord: { tenantId: 'tenant-a', subjectRef: 'subject-a', clientId: 'client-a' },
     }), /DII State Authority/);
     assert.equal(h.calls.length, 0);
   }
 });
 
-test('rejects tenant scope outside the configured DII authority', async () => {
+test('supports multiple tenants only when DII returns the exact tenant, client and subject binding', async () => {
   const h = harness(active);
-  assert.deepEqual(await h.service.rotateToken({ tenantId: 'tenant-b', subjectRef: 'subject-a' }), { outcome: 'denied' });
-  assert.equal(h.calls.length, 0);
+  assert.deepEqual(await h.service.rotateToken({
+    tenantId: 'tenant-b', subjectRef: 'subject-b', clientId: 'client-b',
+  }), { outcome: 'rotated' });
+  assert.equal(h.calls.length, 1);
+  assert.equal(h.calls[0][0], 'rotate');
 });
