@@ -7,6 +7,7 @@ function harness(resolve) {
   const repository = {
     async createTokenFamily(input) { calls.push(['create', input]); return { created: true }; },
     async rotateToken(input) { calls.push(['rotate', input]); return { outcome: 'rotated' }; },
+    async findTokenLocator(input) { calls.push(['locate', input]); return { tenantId: input.tenantId, subjectRef: 'subject-a', familyId: 'family-a' }; },
     async findTokenFamily(input) { calls.push(['find', input]); return { status: 'active' }; },
   };
   const stateAuthorityRuntime = {

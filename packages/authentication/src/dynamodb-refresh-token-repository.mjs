@@ -36,6 +36,10 @@ function encoded(value) { return Buffer.from(value, 'utf8').toString('base64url'
 function partition(tenantId, subjectRef) {
   return 'TENANT#' + encoded(tenantId) + '#SUBJECT#' + encoded(subjectRef);
 }
+function tenantDigestLocatorKey(tenantId, tokenDigest) {
+  const shard = tokenDigest.slice('sha256:v1:'.length, 'sha256:v1:'.length + 2);
+  return assertDynamoDbKeyByteLimits({ pk: 'TENANT#' + encoded(tenantId) + '#REFRESH#' + shard, sk: 'REFRESH_DIGEST#' + encoded(tokenDigest) });
+}
 function epochKey(tenantId, subjectRef) {
   return assertDynamoDbKeyByteLimits({ pk: partition(tenantId, subjectRef), sk: 'REVOCATION_EPOCH' });
 }
@@ -155,6 +159,7 @@ export class DynamoDbRefreshTokenRepository {
         },
         { Put: { TableName: this.tableName, Item: { ...familyKey(tenantId, subjectRef, record.familyId), entityType: 'refresh_family', ...compactMasRecordAttributes(record, ['tenantId', 'subjectRef', 'familyId']) }, ConditionExpression: 'attribute_not_exists(pk) AND attribute_not_exists(sk)' } },
         { Put: { TableName: this.tableName, Item: { ...digestKey(tenantId, subjectRef, record.familyId, initial.tokenDigest), entityType: 'refresh_digest', ...compactMasRecordAttributes(initial, ['tenantId', 'subjectRef', 'familyId', 'sessionId', 'tokenDigest']) }, ConditionExpression: 'attribute_not_exists(pk) AND attribute_not_exists(sk)' } },
+        { Put: { TableName: this.tableName, Item: { ...tenantDigestLocatorKey(tenantId, initial.tokenDigest), entityType: 'refresh_token_locator', ...compactMasRecordAttributes({ tenantId, subjectRef, familyId: record.familyId, tokenDigest: initial.tokenDigest }, ['tenantId', 'subjectRef', 'familyId', 'tokenDigest']), subjectRef, familyId: record.familyId }, ConditionExpression: 'attribute_not_exists(pk) AND attribute_not_exists(sk)' } },
       ] }));
       return Object.freeze({ familyRecord: record, initialDigestRecord: initial });
     } catch (error) {
@@ -288,6 +293,7 @@ export class DynamoDbRefreshTokenRepository {
             ConditionExpression: 'attribute_not_exists(pk) AND attribute_not_exists(sk)',
           },
         },
+        { Put: { TableName: this.tableName, Item: { ...tenantDigestLocatorKey(tenantId, successorTokenDigest), entityType: 'refresh_token_locator', ...compactMasRecordAttributes({ tenantId, subjectRef, familyId, tokenDigest: successorTokenDigest }, ['tenantId', 'subjectRef', 'familyId', 'tokenDigest']), subjectRef, familyId }, ConditionExpression: 'attribute_not_exists(pk) AND attribute_not_exists(sk)' } },
         {
           Put: {
             TableName: this.tableName,
@@ -432,6 +438,23 @@ export class DynamoDbRefreshTokenRepository {
       if (conditional(error)) throw new Error('MAS refresh-family revocation version conflict.');
       throw new Error('MAS refresh-family revocation unavailable.');
     }
+  }
+
+  async findTokenLocator({ tenantId, tokenDigest }) {
+    id(tenantId, 'tenantId'); id(tokenDigest, 'tokenDigest');
+    if (!isMasRefreshTokenDigest(tokenDigest)) throw new TypeError('tokenDigest must be a versioned SHA-256 digest.');
+    const response = await this.documentClient.send(new GetCommand({
+      TableName: this.tableName, Key: tenantDigestLocatorKey(tenantId, tokenDigest), ConsistentRead: true,
+    }));
+    if (response.Item?.entityType !== 'refresh_token_locator') return null;
+    let result;
+    if (typeof response.Item.subjectRef !== 'string' || typeof response.Item.familyId !== 'string') return null;
+    try { result = hydrateMasRecordAttributes(clean(response.Item), { tenantId, subjectRef: response.Item.subjectRef, familyId: response.Item.familyId, tokenDigest }); }
+    catch { return null; }
+    if (result.tenantId !== tenantId || result.tokenDigest !== tokenDigest ||
+        typeof result.subjectRef !== 'string' || !result.subjectRef ||
+        typeof result.familyId !== 'string' || !result.familyId) return null;
+    return Object.freeze({ tenantId, subjectRef: result.subjectRef, familyId: result.familyId, tokenDigest });
   }
 
   async findTokenFamily({ tenantId, subjectRef, familyId }) {

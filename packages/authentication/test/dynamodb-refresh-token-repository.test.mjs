@@ -132,7 +132,7 @@ test('family creation atomically checks epoch and session and creates family plu
   const result = await repository.createTokenFamily({ familyRecord: record, initialDigestRecord });
   assert.equal(result.familyRecord.familyId, record.familyId);
   assert.equal(captured.constructor.name, 'TransactWriteCommand');
-  assert.equal(captured.input.TransactItems.length, 4);
+  assert.equal(captured.input.TransactItems.length, 5);
   assert.equal(captured.input.TransactItems[0].ConditionCheck.ExpressionAttributeValues[':expectedEpoch'], 4);
   assert.equal(captured.input.TransactItems[1].ConditionCheck.ExpressionAttributeValues[':zero'], 4);
   const sessionCheck = captured.input.TransactItems[1].ConditionCheck;
@@ -148,6 +148,10 @@ test('family creation atomically checks epoch and session and creates family plu
   // The adapter must recover sessionId from family reads to locate and validate the parent session.
   assert.equal(storedFamily.sessionId, record.sessionId);
   assert.equal(Object.hasOwn(storedFamily, 'sessionHash'), false);
+  const locator = captured.input.TransactItems[4].Put.Item;
+  assert.equal(locator.entityType, 'refresh_token_locator');
+  assert.equal(locator.familyRef, encodeDynamoDbKeyPart('family-a', 'family-id'));
+  assert.equal(locator.tokenDigestHash, encodeDynamoDbKeyPart(digestA, 'token-digest'));
 });
 
 test('rotation atomically consumes predecessor, creates one successor and records exact idempotency', async () => {
@@ -174,7 +178,7 @@ test('rotation atomically consumes predecessor, creates one successor and record
   assert.equal(result.outcome, 'rotated');
   assert.equal(result.version, 2);
   const transaction = calls.find(command => command.constructor.name === 'TransactWriteCommand');
-  assert.equal(transaction.input.TransactItems.length, 6);
+  assert.equal(transaction.input.TransactItems.length, 7);
   const familyUpdate = transaction.input.TransactItems[2].Update;
   const predecessorUpdate = transaction.input.TransactItems[3].Update;
   assert.match(familyUpdate.UpdateExpression, /#idleExpiresAt = :idleExpiresAt/);
@@ -201,7 +205,10 @@ test('rotation atomically consumes predecessor, creates one successor and record
   }
   assert.match(transaction.input.TransactItems[3].Update.ConditionExpression, /#status = :active/);
   assert.match(transaction.input.TransactItems[4].Put.ConditionExpression, /attribute_not_exists/);
-  const rotation = transaction.input.TransactItems[5].Put.Item;
+  const locator = transaction.input.TransactItems[5].Put.Item;
+  assert.equal(locator.entityType, 'refresh_token_locator');
+  assert.equal(locator.tokenDigestHash, encodeDynamoDbKeyPart(digestB, 'token-digest'));
+  const rotation = transaction.input.TransactItems[6].Put.Item;
   assert.equal(rotation.successorDigestHash, encodeDynamoDbKeyPart(digestB, 'successor-digest-ref'));
   assert.equal(Object.hasOwn(rotation, 'successorDigestRef'), false);
 });
@@ -312,6 +319,22 @@ test('ambiguous write returns success only when exact idempotency and successor 
   assert.equal(result.reconciled, true);
 });
 
+
+test('tenant-scoped token locator resolves only a matching digest and identity', async () => {
+  const stored = compactMasRecordAttributes({
+    tenantId: 'tenant-a', subjectRef: 'subject-a', familyId: 'family-a', tokenDigest: digestA,
+  }, ['tenantId', 'subjectRef', 'familyId', 'tokenDigest']);
+  const repository = new DynamoDbRefreshTokenRepository({
+    tableName: 'mas-test',
+    documentClient: { send: async command => ({
+      Item: { pk: command.input.Key.pk, sk: command.input.Key.sk, entityType: 'refresh_token_locator', ...stored, subjectRef: 'subject-a', familyId: 'family-a' },
+    }) },
+  });
+  const result = await repository.findTokenLocator({ tenantId: 'tenant-a', tokenDigest: digestA });
+  assert.deepEqual(result, {
+    tenantId: 'tenant-a', subjectRef: 'subject-a', familyId: 'family-a', tokenDigest: digestA,
+  });
+});
 
 test('family lookup fails closed when stored tenant, subject or family bindings disagree with the key', async () => {
   const repository = new DynamoDbRefreshTokenRepository({

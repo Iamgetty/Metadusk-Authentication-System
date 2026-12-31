@@ -15,7 +15,8 @@ export function createDiiMasRefreshTokenService({
 } = {}) {
   if (!refreshTokenRepository ||
       typeof refreshTokenRepository.createTokenFamily !== 'function' ||
-      typeof refreshTokenRepository.rotateToken !== 'function') {
+      typeof refreshTokenRepository.rotateToken !== 'function' ||
+      typeof refreshTokenRepository.findTokenLocator !== 'function') {
     throw new TypeError('A durable MAS refresh-token repository is required.');
   }
   if (!stateAuthorityRuntime ||
@@ -62,6 +63,11 @@ export function createDiiMasRefreshTokenService({
         return Object.freeze({ outcome: 'denied' });
       }
       return refreshTokenRepository.rotateToken(input);
+    },
+
+    async findTokenLocator(input) {
+      if (typeof input?.tenantId !== 'string' || input.tenantId !== stateAuthorityRuntime.tenantId) return null;
+      return refreshTokenRepository.findTokenLocator(input);
     },
 
     async findTokenFamily(input) {

@@ -39,7 +39,7 @@ The following public API and deployment decisions remain separate and are not im
 
 This contract does not define:
 - public login, logout or refresh endpoint paths or transport;
-- how a refresh token is initially minted, encoded, delivered or bound to a client;
+- the public response envelope, transport protections and client-side storage/delivery guidance for the refresh bearer; the source session issuer now creates the opaque bearer and its tenant/subject/client/session-bound digest family internally;
 - access-token claims, issuer, signing algorithm, key identifier, lifetime, JWKS or validation protocol;
 - introspection or immediate access-token revocation semantics;
 - DII authorization transport integrity, signed decision assertions or policy freshness limits;
@@ -56,6 +56,7 @@ The repository interfaces must provide:
 - atomic consume-and-successor insertion for rotation;
 - tenant/subject/client/session/family binding on every lookup and mutation;
 - uniqueness preventing duplicate active token digests;
+- a tenant-scoped, digest-prefix-sharded SHA-256 locator that resolves an opaque presented bearer to its subject/family without requiring caller-supplied subject or family references; create and successor locator writes are atomic with their digest records, and consumed-token locators remain available for replay detection;
 - durable replay markers and family compromise handling;
 - expected-version compare-and-swap and cross-instance visibility;
 - tested backup/restore behaviour that does not resurrect consumed tokens or revoked sessions.
