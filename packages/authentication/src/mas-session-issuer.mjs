@@ -71,7 +71,7 @@ export function createMasSessionIssuer({
         const effectiveFamilyExpiry = new Date(Math.min(Date.parse(expiry.absoluteExpiresAt), Date.parse(expiry.idleExpiresAt))).toISOString();
         await refreshTokenService.createTokenFamily({
           familyRecord: {
-            familyId, tenantId: input.tenantId, subjectRef: input.subjectRef, sessionId,
+            familyId, tenantId: input.tenantId, subjectRef: input.subjectRef, clientId: input.clientId, sessionId,
             subjectEpoch: epoch.epoch, status: 'active', version: 1, generation: 0,
             createdAt, expiresAt: effectiveFamilyExpiry,
             absoluteExpiresAt: expiry.absoluteExpiresAt, idleExpiresAt: expiry.idleExpiresAt,
