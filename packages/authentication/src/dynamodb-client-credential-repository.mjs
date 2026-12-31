@@ -5,9 +5,9 @@ function required(value,field,max=256) {
 }
 function encoded(value){return Buffer.from(value,'utf8').toString('base64url');}
 function validScopes(value){
-  return Array.isArray(value)&&value.length<=256&&
+  return Array.isArray(value)&&value.length>=1&&value.length<=256&&
     value.every(scope=>typeof scope==='string'&&scope.length>0&&scope.length<=256&&scope.trim()===scope&&
-      /^[\\x21\\x23-\\x5B\\x5D-\\x7E]+$/.test(scope))&&new Set(value).size===value.length;
+      /^[\x21\x23-\x5B\x5D-\x7E]+$/.test(scope))&&new Set(value).size===value.length;
 }
 
 /** Read-only client credential lookup in the existing MAS DynamoDB single table. */
