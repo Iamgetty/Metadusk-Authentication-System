@@ -18,7 +18,7 @@ function harness(overrides = {}) {
   const calls = [];
   const presented = createMasRefreshToken({ random: () => Buffer.alloc(32, 1) });
   const refreshTokenService = {
-    async findTokenLocator(input) { calls.push(['locator', input]); return { tenantId: 'tenant-a', subjectRef: 'subject-a', familyId: 'family-a' }; },
+    async findTokenLocator(input) { calls.push(['locator', input]); return { tenantId: 'tenant-a', clientId: 'client-a', subjectRef: 'subject-a', familyId: 'family-a' }; },
     async findTokenFamily(input) { calls.push(['family', input]); return family; },
     async rotateToken(input) { calls.push(['rotate', input]); return { outcome: 'rotated', version: 2, successorTokenDigest: input.successorTokenDigest }; },
     ...overrides.refreshTokenService,
