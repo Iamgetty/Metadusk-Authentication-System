@@ -57,13 +57,13 @@ test('accepts only the approved private DII listeners and explicit MAS productio
 test('rejects public or incorrect DII endpoints and cross-host trust paths', () => {
   assert.throws(() => validateMasProductionEnvironment(environment({
     MAS_DII_REGISTRATION_URL: 'https://dii.example.com:8790/v1/mas/identities',
-  })), /private DII URL/);
+  })), /exact private DII listener/);
   assert.throws(() => validateMasProductionEnvironment(environment({
     MAS_DII_AUTHORIZATION_URL: 'https://' + host + ':8790/v1/mas/authorization/decision',
-  })), /private DII URL/);
+  })), /exact private DII listener/);
   assert.throws(() => validateMasProductionEnvironment(environment({
     MAS_DII_AUTHORIZATION_URL: 'https://10.80.1.65:8791/v1/mas/authorization/decision',
-  })), /private DII URL/);
+  })), /exact private DII listener/);
 });
 
 test('requires explicit region, MFA and registration decisions', () => {
