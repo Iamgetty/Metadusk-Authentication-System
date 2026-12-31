@@ -64,7 +64,7 @@ function envBoolean(env, name) {
 }
 function parameterName(value, name) {
   const result = required(value, name, 256);
-  if (!result.startsWith(PARAMETER_PREFIX) || result.includes('..')) {
+  if (!/^\\/metadusk\\/mas\\/production\\/[A-Za-z0-9._/-]+$/.test(result) || result.includes('..') || result.includes('//') || result.endsWith('/')) {
     throw new TypeError(name + ' must remain inside the MAS production Parameter Store path.');
   }
   return result;
@@ -210,9 +210,9 @@ export async function createMasAuthenticationLambdaDependencies({ env = process.
   const ssmClient = new SSMClient({ region: REGION, useDualstackEndpoint: true, maxAttempts: 3 });
   const parameterCache = new Map();
 
-  async function parameter(name, secure) {
+  async function parameter(name, secure, cache = true) {
     const key = (secure ? 'secure:' : 'plain:') + name;
-    if (parameterCache.has(key)) return parameterCache.get(key);
+    if (cache && parameterCache.has(key)) return parameterCache.get(key);
     const pending = ssmClient.send(new GetParameterCommand({ Name: name, WithDecryption: secure }))
       .then(response => {
         const item = response?.Parameter;
@@ -222,9 +222,9 @@ export async function createMasAuthenticationLambdaDependencies({ env = process.
         }
         return item.Value;
       });
-    parameterCache.set(key, pending);
+    if (cache) parameterCache.set(key, pending);
     try { return await pending; }
-    catch (error) { parameterCache.delete(key); throw error; }
+    catch (error) { if (cache) parameterCache.delete(key); throw error; }
   }
 
   const [
@@ -257,9 +257,13 @@ export async function createMasAuthenticationLambdaDependencies({ env = process.
   const clientKey = Buffer.from(clientPrivateKeyPem);
   const serverCa = Buffer.from(serverCaPem);
   createSecureContext({ cert: clientCert, key: clientKey, ca: serverCa, minVersion: 'TLSv1.2' });
-  const tlsOptionsProvider = async () => Object.freeze({
-    cert: clientCert, key: clientKey, ca: serverCa, rejectUnauthorized: true, minVersion: 'TLSv1.2',
-  });
+  const tlsOptionsProvider = async () => {
+    certificateCurrent(clientCertificate, 'MAS client');
+    certificateCurrent(serverCertificate, 'DII server');
+    return Object.freeze({
+      cert: clientCert, key: clientKey, ca: serverCa, rejectUnauthorized: true, minVersion: 'TLSv1.2',
+    });
+  };
 
   const responsePublicKey = createPublicKey(responsePublicKeyPem);
   if (responsePublicKey.type !== 'public' || responsePublicKey.asymmetricKeyType !== 'ed25519') {
@@ -301,7 +305,7 @@ export async function createMasAuthenticationLambdaDependencies({ env = process.
     if (!config.registrationBinding) throw new Error('MAS identity registration is disabled.');
     const version = input.version ?? config.registrationBinding.activeVersion;
     if (!/^[A-Za-z0-9._-]{1,32}$/.test(version)) throw new TypeError('Identity-binding key version is invalid.');
-    const keyText = await parameter(config.registrationBinding.prefix + '/' + version, true);
+    let keyText = await parameter(config.registrationBinding.prefix + '/' + version, true, false);
     const key = Buffer.from(keyText, 'base64');
     if (key.length < 32 || key.toString('base64') !== keyText) throw new TypeError('Identity-binding key must be canonical base64 with at least 256 bits.');
     try {
@@ -309,7 +313,7 @@ export async function createMasAuthenticationLambdaDependencies({ env = process.
         keyVersion: version,
         mac: createHmac('sha256', key).update(canonicalMacInput(input), 'utf8').digest('hex'),
       });
-    } finally { key.fill(0); }
+    } finally { key.fill(0); keyText = ''; }
   }
 
   const subjectResolutionTransport = createMasDiiSubjectResolutionTransport({
@@ -396,6 +400,7 @@ export async function createMasAuthenticationLambdaDependencies({ env = process.
         subjectStatusTransport.healthCheck(),
         subjectResolutionTransport.healthCheck(),
         authorizationDecisionProvider.healthCheck(),
+        signedRegistrationTransport ? signedRegistrationTransport.healthCheck() : Promise.resolve(true),
         runtime.passwordCredentialRepository?.healthCheck?.() ?? Promise.resolve(false),
       ]);
       return results.every(value => value === true);
