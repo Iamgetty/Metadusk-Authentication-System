@@ -39,6 +39,7 @@
     "./create-mas-dynamodb-dii-evidence-runtime": "./src/create-mas-dynamodb-dii-evidence-runtime.mjs",
     "./dynamodb-refresh-token-repository": "./src/dynamodb-refresh-token-repository.mjs",
     "./dynamodb-session-epoch-repository": "./src/dynamodb-session-epoch-repository.mjs",
+    "./aws-dynamodb-mas-client": "./src/aws-dynamodb-mas-client.mjs",
     "./dynamodb-capacity-estimator": "./src/dynamodb-capacity-estimator.mjs",
     "./dynamodb-key-byte-limits": "./src/dynamodb-key-byte-limits.mjs",
     "./dynamodb-key-encoding": "./src/dynamodb-key-encoding.mjs",
@@ -73,6 +74,7 @@
     "@metadusk/mas-credentials": "0.1.0",
     "@metadusk/mas-auth-state": "0.1.0",
     "@aws-sdk/client-dynamodb": "3.1192.0",
+    "@aws-sdk/client-kms": "3.1192.0",
     "@aws-sdk/lib-dynamodb": "3.1192.0",
     "@misskey-dev/node-http-message-signatures": "1.1.3"
   }

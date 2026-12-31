@@ -334,7 +334,7 @@ export async function sendSignedDiiRequest({
   });
 }
 
-export { createMasDiiKmsRequestSigner, createMasDiiKmsRestClient } from './aws-kms-request-signer.mjs';
+export { createMasDiiKmsRequestSigner, createMasDiiKmsRestClient, createMasDiiKmsSdkClient } from './aws-kms-request-signer.mjs';
 
 
 function requiredEnvironment(env, name) {
