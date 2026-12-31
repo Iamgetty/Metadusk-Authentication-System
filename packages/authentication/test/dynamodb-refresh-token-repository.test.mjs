@@ -12,7 +12,7 @@ const digestB = 'sha256:v1:' + 'B'.repeat(43);
 
 function familyRecord() {
   return {
-    familyId: 'family-a', tenantId: 'tenant-a', subjectRef: 'subject-a',
+    familyId: 'family-a', tenantId: 'tenant-a', subjectRef: 'subject-a', clientId: 'client-a',
     sessionId: 'session-a', subjectEpoch: 4, status: 'active', version: 1,
     generation: 0, createdAt: at, expiresAt: later,
     absoluteExpiresAt: later, idleExpiresAt: '2026-12-27T10:00:00.000Z',
@@ -147,6 +147,7 @@ test('family creation atomically checks epoch and session and creates family plu
   const storedFamily = captured.input.TransactItems[2].Put.Item;
   // The adapter must recover sessionId from family reads to locate and validate the parent session.
   assert.equal(storedFamily.sessionId, record.sessionId);
+  assert.equal(storedFamily.clientId, record.clientId);
   assert.equal(Object.hasOwn(storedFamily, 'sessionHash'), false);
   const locator = captured.input.TransactItems[4].Put.Item;
   assert.equal(locator.entityType, 'refresh_token_locator');

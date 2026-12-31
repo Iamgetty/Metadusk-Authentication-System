@@ -37,6 +37,7 @@ test('creates an epoch-bound durable session before issuing a DII-authorized acc
   assert.ok(h.calls.find(x=>x.issueAccessToken));
   const family=h.calls.find(x=>x.createTokenFamily)?.createTokenFamily;
   assert.equal(family.familyRecord.familyId,'family-a');
+  assert.equal(family.familyRecord.clientId,'client-a');
   assert.equal(family.familyRecord.sessionId,'session-a');
   assert.equal(family.initialDigestRecord.tokenDigest.startsWith('sha256:v1:'),true);
   assert.equal(h.calls.some(x=>x.revokeSession),false);

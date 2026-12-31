@@ -73,9 +73,9 @@ function familyMatches(record, expected) {
 }
 function family(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new TypeError('familyRecord must be an object.');
-  const keys = ['familyId', 'tenantId', 'subjectRef', 'sessionId', 'subjectEpoch', 'status', 'version', 'generation', 'createdAt', 'expiresAt', 'absoluteExpiresAt', 'idleExpiresAt'];
-  if (Object.keys(value).some(key => !keys.includes(key)) || ['familyId', 'tenantId', 'subjectRef', 'sessionId', 'subjectEpoch', 'status', 'version', 'generation', 'createdAt', 'expiresAt'].some(key => !Object.hasOwn(value, key))) throw new TypeError('familyRecord has an invalid shape.');
-  for (const field of ['familyId', 'tenantId', 'subjectRef', 'sessionId']) id(value[field], field);
+  const keys = ['familyId', 'tenantId', 'subjectRef', 'clientId', 'sessionId', 'subjectEpoch', 'status', 'version', 'generation', 'createdAt', 'expiresAt', 'absoluteExpiresAt', 'idleExpiresAt'];
+  if (Object.keys(value).some(key => !keys.includes(key)) || ['familyId', 'tenantId', 'subjectRef', 'clientId', 'sessionId', 'subjectEpoch', 'status', 'version', 'generation', 'createdAt', 'expiresAt'].some(key => !Object.hasOwn(value, key))) throw new TypeError('familyRecord has an invalid shape.');
+  for (const field of ['familyId', 'tenantId', 'subjectRef', 'clientId', 'sessionId']) id(value[field], field);
   if (!Number.isSafeInteger(value.subjectEpoch) || value.subjectEpoch < 0) throw new TypeError('subjectEpoch must be a non-negative safe integer.');
   if (value.status !== 'active' || value.version !== 1 || value.generation !== 0) throw new TypeError('New token families must be active at version 1 and generation 0.');
   utc(value.createdAt, 'createdAt'); utc(value.expiresAt, 'expiresAt');
@@ -133,6 +133,7 @@ export class DynamoDbRefreshTokenRepository {
     const storedSession = hydrateIdentityRecord(sessionState.Item, 'session', { tenantId, subjectRef, sessionId });
     if (storedEpoch?.epoch !== record.subjectEpoch ||
         storedSession?.status !== 'active' ||
+        storedSession.clientId !== record.clientId ||
         storedSession.subjectEpoch !== record.subjectEpoch ||
         Date.parse(storedSession.expiresAt ?? 0) <= Date.parse(record.createdAt) ||
         Date.parse(record.absoluteExpiresAt) > Date.parse(storedSession.expiresAt) ||
@@ -152,12 +153,12 @@ export class DynamoDbRefreshTokenRepository {
         {
           ConditionCheck: {
             TableName: this.tableName, Key: sessionKey(tenantId, subjectRef, sessionId),
-            ConditionExpression: `#entityType = :session AND #status = :active AND #subjectEpoch = :zero AND #expiresAt >= :familyAbsoluteExpiresAt AND #expiresAt > :createdAt AND #sessionId = :sessionId AND ${buildMasIdentityCondition(['tenantId', 'subjectRef'])}`,
-            ExpressionAttributeNames: { '#entityType': 'entityType', '#status': 'status', '#subjectEpoch': 'subjectEpoch', '#expiresAt': 'expiresAt', '#tenantId': 'tenantId', '#subjectRef': 'subjectRef', '#tenantRef': 'tenantRef', '#subjectHash': 'subjectHash', '#sessionId': 'sessionId' },
-            ExpressionAttributeValues: { ':session': 'session', ':active': 'active', ':zero': record.subjectEpoch, ':createdAt': record.createdAt, ':familyAbsoluteExpiresAt': record.absoluteExpiresAt, ':tenantId': tenantId, ':subjectRef': subjectRef, ':tenantRef': identityRefs.tenantRef, ':subjectHash': identityRefs.subjectHash, ':sessionId': sessionId },
+            ConditionExpression: `#entityType = :session AND #status = :active AND #subjectEpoch = :zero AND #expiresAt >= :familyAbsoluteExpiresAt AND #expiresAt > :createdAt AND #sessionId = :sessionId AND #clientId = :clientId AND ${buildMasIdentityCondition(['tenantId', 'subjectRef'])}`,
+            ExpressionAttributeNames: { '#entityType': 'entityType', '#status': 'status', '#subjectEpoch': 'subjectEpoch', '#expiresAt': 'expiresAt', '#tenantId': 'tenantId', '#subjectRef': 'subjectRef', '#tenantRef': 'tenantRef', '#subjectHash': 'subjectHash', '#sessionId': 'sessionId', '#clientId': 'clientId' },
+            ExpressionAttributeValues: { ':session': 'session', ':active': 'active', ':zero': record.subjectEpoch, ':createdAt': record.createdAt, ':familyAbsoluteExpiresAt': record.absoluteExpiresAt, ':tenantId': tenantId, ':subjectRef': subjectRef, ':tenantRef': identityRefs.tenantRef, ':subjectHash': identityRefs.subjectHash, ':sessionId': sessionId, ':clientId': record.clientId },
           },
         },
-        { Put: { TableName: this.tableName, Item: { ...familyKey(tenantId, subjectRef, record.familyId), entityType: 'refresh_family', ...compactMasRecordAttributes(record, ['tenantId', 'subjectRef', 'familyId']) }, ConditionExpression: 'attribute_not_exists(pk) AND attribute_not_exists(sk)' } },
+        { Put: { TableName: this.tableName, Item: { ...familyKey(tenantId, subjectRef, record.familyId), entityType: 'refresh_family', ...compactMasRecordAttributes(record, ['tenantId', 'subjectRef', 'familyId']), clientId: record.clientId }, ConditionExpression: 'attribute_not_exists(pk) AND attribute_not_exists(sk)' } },
         { Put: { TableName: this.tableName, Item: { ...digestKey(tenantId, subjectRef, record.familyId, initial.tokenDigest), entityType: 'refresh_digest', ...compactMasRecordAttributes(initial, ['tenantId', 'subjectRef', 'familyId', 'sessionId', 'tokenDigest']) }, ConditionExpression: 'attribute_not_exists(pk) AND attribute_not_exists(sk)' } },
         { Put: { TableName: this.tableName, Item: { ...tenantDigestLocatorKey(tenantId, initial.tokenDigest), entityType: 'refresh_token_locator', ...compactMasRecordAttributes({ tenantId, subjectRef, familyId: record.familyId, tokenDigest: initial.tokenDigest }, ['tenantId', 'subjectRef', 'familyId', 'tokenDigest']), subjectRef, familyId: record.familyId }, ConditionExpression: 'attribute_not_exists(pk) AND attribute_not_exists(sk)' } },
       ] }));
