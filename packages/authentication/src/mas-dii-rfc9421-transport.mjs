@@ -52,15 +52,27 @@ function rejectDuplicateRawHeaders(rawHeaders = []) {
 function digestHeader(body) {
   return 'sha-256=:' + createHash('sha256').update(body).digest('base64') + ':';
 }
-function ed25519Key({ active, keyId, privateKey }) {
+function ed25519Key({ active, keyId, privateKey, sign }) {
   assert(active === true, 'The MAS signing key is not active.');
   assert(typeof keyId === 'string' && keyId.length > 0, 'A trusted service key ID is required.');
-  assert(privateKey && privateKey.asymmetricKeyType === 'ed25519', 'The message signing key must be Ed25519.');
+  assert(!(privateKey && typeof sign === 'function'), 'Provide either a KMS signer or a local Ed25519 private key, not both.');
+  assert(
+    (privateKey && privateKey.asymmetricKeyType === 'ed25519') || typeof sign === 'function',
+    'The message signing key must be an active Ed25519 key or a KMS-backed signer.',
+  );
   return {
     keyId,
     algorithm: Object.freeze({ name: 'Ed25519' }),
     signatureAlgorithm: 'ed25519',
-    signer: async ({ signingString }) => cryptoSign(null, Buffer.from(signingString, 'utf8'), privateKey),
+    signer: async ({ signingString }) => {
+      const input = Buffer.from(signingString, 'utf8');
+      const signature = privateKey
+        ? cryptoSign(null, input, privateKey)
+        : await sign(new Uint8Array(input));
+      assert(signature instanceof Uint8Array && signature.length === 64,
+        'Ed25519 signer must return an exact 64-byte signature.');
+      return Buffer.from(signature);
+    },
   };
 }
 function assertSignatureProfile(parsed, { keyId, now, maxAgeSeconds, maxFutureSkewSeconds }) {
@@ -273,6 +285,41 @@ export async function authenticateDiiMtlsPeer(socket, { resolvePeer }) {
   });
   assert(peer?.active === true && peer?.serviceIdentity === 'mas', 'The mTLS peer is not an active MAS workload.');
   return Object.freeze({ serviceIdentity: peer.serviceIdentity, keyId: peer.keyId });
+}
+
+/**
+ * Second, subject-bound lifecycle fence for password authentication. It
+ * re-resolves the original tenant/principal/client tuple through DII and
+ * requires the same active subject reference; MAS never asserts lifecycle
+ * state from its own credential store.
+ */
+export function createMasDiiSubjectLifecycleGuard({ subjectResolutionTransport } = {}) {
+  assert(subjectResolutionTransport && typeof subjectResolutionTransport.resolveSubject === 'function',
+    'An authenticated MAS-to-DII subject-resolution transport is required.');
+  return Object.freeze({
+    async assertSubjectNotRevoked(input) {
+      assert(input && typeof input === 'object' && !Array.isArray(input) &&
+        Object.keys(input).length === 5 &&
+        ['tenantId', 'subjectRef', 'principalType', 'principalRef', 'clientId'].every(key => Object.hasOwn(input, key)),
+      'DII subject lifecycle context is invalid.');
+      requiredText(input.tenantId, 'tenantId', 256);
+      requiredText(input.subjectRef, 'subjectRef', 512);
+      requiredText(input.principalRef, 'principalRef', 512);
+      requiredText(input.clientId, 'clientId', 256);
+      assert(['person', 'service', 'organisation'].includes(input.principalType),
+        'DII subject lifecycle principal type is invalid.');
+      const current = await subjectResolutionTransport.resolveSubject({
+        tenantId: input.tenantId,
+        principalType: input.principalType,
+        principalRef: input.principalRef,
+        clientId: input.clientId,
+      });
+      assert(current?.status === 'active' && current.tenantId === input.tenantId &&
+        current.subjectRef === input.subjectRef,
+      'DII subject is no longer active or its subject binding changed.');
+      return true;
+    },
+  });
 }
 
 /**
