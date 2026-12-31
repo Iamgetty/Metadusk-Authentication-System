@@ -455,8 +455,9 @@ export class DynamoDbRefreshTokenRepository {
     catch { return null; }
     if (result.tenantId !== tenantId || result.tokenDigest !== tokenDigest ||
         typeof result.subjectRef !== 'string' || !result.subjectRef ||
+        typeof result.clientId !== 'string' || !result.clientId ||
         typeof result.familyId !== 'string' || !result.familyId) return null;
-    return Object.freeze({ tenantId, subjectRef: result.subjectRef, familyId: result.familyId, tokenDigest });
+    return Object.freeze({ tenantId, subjectRef: result.subjectRef, clientId: result.clientId, familyId: result.familyId, tokenDigest });
   }
 
   async findTokenFamily({ tenantId, subjectRef, familyId }) {
