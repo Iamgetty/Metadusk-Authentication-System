@@ -195,3 +195,24 @@ test('partial DII evidence-administration configuration still fails closed',()=>
     authorization:async()=>true,
   }),/purpose-restricted external MAS KMS signing provider/);
 });
+
+test('default client policy resolver reads explicit token context from the tenant-bound credential record',async()=>{
+  const item={
+    pk:'CLIENT#Y2xpZW50LWE',sk:'CREDENTIAL',entityType:'client_credential',
+    clientId:'client-a',tenantId:'tenant-a',status:'active',secretVerifier:'$argon2id$verifier',
+    audience:'https://api.example.test',resource:'api://example',requestedScopes:['read','write'],
+  };
+  const runtime=createMasDynamoDbRuntime({
+    documentClient:{async send(){return {Item:item};}},
+    tableName:'metadusk-mas-session-state',
+  });
+  assert.deepEqual(await runtime.clientPolicyResolver.resolveClientPolicy({
+    tenantId:'tenant-a',clientId:'client-a',
+  }),{
+    tenantId:'tenant-a',clientId:'client-a',audience:'https://api.example.test',
+    resource:'api://example',requestedScopes:['read','write'],
+  });
+  await assert.rejects(runtime.clientPolicyResolver.resolveClientPolicy({
+    tenantId:'tenant-b',clientId:'client-a',
+  }),/unavailable for this tenant/);
+});
