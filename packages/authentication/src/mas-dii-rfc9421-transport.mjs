@@ -290,8 +290,7 @@ export function createMasDiiSignedTransport({
         if (!tls?.cert || !tls?.key || !tls?.ca || tls.rejectUnauthorized !== true) return false;
         if (!expectedDiiResponseKeyId) return false;
         const responseKey = await resolveDiiResponseKey({ keyId: expectedDiiResponseKeyId });
-        if (responseKey?.active !== true || responseKey.serviceIdentity !== 'dii' ||
-            responseKey.keyId !== expectedDiiResponseKeyId || !responseKey.publicKey) return false;
+        if (responseKey?.active !== true || responseKey.serviceIdentity !== 'dii' || !responseKey.publicKey) return false;
         if (typeof replayLedger.healthCheck !== 'function' || await replayLedger.healthCheck() !== true) return false;
         return true;
       } catch { return false; }
