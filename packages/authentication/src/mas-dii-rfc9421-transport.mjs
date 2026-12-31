@@ -175,13 +175,15 @@ export function createMasDiiSignedTransport({
   resolveDiiResponseKey,
   freshness,
   replayLedger,
+  expectedDiiResponseKeyId,
   now = Date.now,
   requestImpl = https.request,
 }) {
   const target = new URL(endpoint);
-  assert(target.protocol === 'https:' && target.pathname === '/v1/mas/identities' &&
+  assert(target.protocol === 'https:' && ['/v1/mas/identities', '/v1/mas/subjects/status'].includes(target.pathname) &&
     !target.username && !target.password && !target.search && !target.hash,
-  'DII endpoint must be the exact HTTPS registration endpoint.');
+  'DII endpoint must be an exact approved HTTPS MAS service endpoint.');
+  if (expectedDiiResponseKeyId !== undefined) requiredText(expectedDiiResponseKeyId, 'expectedDiiResponseKeyId', 256);
   assert(typeof signingKeyProvider === 'function', 'An active MAS Ed25519 signing-key provider is required.');
   assert(typeof tlsOptionsProvider === 'function', 'An mTLS credential provider is required.');
   assert(typeof resolveDiiResponseKey === 'function', 'A trusted DII response-key resolver is required.');
@@ -262,11 +264,13 @@ export function createMasDiiSignedTransport({
         req.on('error', reject);
         req.end(body);
       });
-      if (![200, 201, 400, 409].includes(response.status)) {
-        throw new Error('DII registration authority is unavailable.');
+      const allowedStatuses = target.pathname === '/v1/mas/identities'
+        ? [200, 201, 400, 409] : [200, 403, 404, 409];
+      if (!allowedStatuses.includes(response.status)) {
+        throw new Error('DII MAS service authority is unavailable.');
       }
       const verifiedResponse = await verifySignedMessage(response, response.body, {
-        expectedKeyId: undefined,
+        expectedKeyId: expectedDiiResponseKeyId,
         resolvePublicKey: async context => resolveDiiResponseKey(context),
         now,
         ...freshness,
@@ -278,6 +282,19 @@ export function createMasDiiSignedTransport({
       assert(verifiedResponse.correlationId === correlationId,
         'DII response is not bound to this request correlation.');
       return { status: response.status, body: response.body, correlationId };
+    },
+    async healthCheck() {
+      try {
+        ed25519Key(await signingKeyProvider({ audience: target.origin }));
+        const tls = await tlsOptionsProvider({ audience: target.origin });
+        if (!tls?.cert || !tls?.key || !tls?.ca || tls.rejectUnauthorized !== true) return false;
+        if (!expectedDiiResponseKeyId) return false;
+        const responseKey = await resolveDiiResponseKey({ keyId: expectedDiiResponseKeyId });
+        if (responseKey?.active !== true || responseKey.serviceIdentity !== 'dii' ||
+            responseKey.keyId !== expectedDiiResponseKeyId || !responseKey.publicKey) return false;
+        if (typeof replayLedger.healthCheck !== 'function' || await replayLedger.healthCheck() !== true) return false;
+        return true;
+      } catch { return false; }
     },
   });
 }
