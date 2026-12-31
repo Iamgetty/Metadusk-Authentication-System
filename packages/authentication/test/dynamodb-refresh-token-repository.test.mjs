@@ -12,7 +12,7 @@ const digestB = 'sha256:v1:' + 'B'.repeat(43);
 
 function familyRecord() {
   return {
-    familyId: 'family-a', tenantId: 'tenant-a', subjectRef: 'subject-a',
+    familyId: 'family-a', tenantId: 'tenant-a', subjectRef: 'subject-a', clientId: 'client-a',
     sessionId: 'session-a', subjectEpoch: 4, status: 'active', version: 1,
     generation: 0, createdAt: at, expiresAt: later,
     absoluteExpiresAt: later, idleExpiresAt: '2026-12-27T10:00:00.000Z',
