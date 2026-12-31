@@ -92,11 +92,12 @@ test('password factor succeeds only after trusted DII subject resolution and act
   assert.equal(result.subjectRef, 'dii-subject-1');
   assert.equal(result.tenantId, context.tenantId);
   assert.deepEqual(calls.map((call) => call[0]), [
-    'abuseCheck', 'resolveSubject', 'assertSubjectNotRevoked', 'findPasswordCredential',
+    'abuseCheck', 'resolveSubject', 'assertSubjectNotRevoked', 'abuseCheck', 'findPasswordCredential',
     'verifyPassword', 'riskEvaluate', 'audit',
   ]);
-  assert.equal(calls[4][1], 'correct-password');
+  assert.equal(calls[5][1], 'correct-password');
   assert.deepEqual(calls[2][1], { tenantId: context.tenantId, subjectRef: 'dii-subject-1' });
+  assert.deepEqual(calls[3][1], { ...calls[0][1], subjectRef: 'dii-subject-1' });
   assert.equal(Object.hasOwn(calls[1][1], 'password'), false);
   assert.equal(Object.hasOwn(calls[2][1], 'password'), false);
   assert.equal(Object.hasOwn(calls.at(-1)[1], 'password'), false);
@@ -114,6 +115,24 @@ test('inactive or ambiguous DII subject fails closed before credential lookup', 
   assert.equal(result.outcome, 'denied');
   assert.equal(Object.hasOwn(result, 'subjectRef'), false);
   assert.equal(calls.some((call) => call[0] === 'findPasswordCredential'), false);
+});
+
+test('subject abuse limit is enforced after DII resolution and before credential lookup', async () => {
+  let checks = 0;
+  const { service, calls } = harness({
+    abuseGuard: {
+      async check(input) {
+        calls.push(['abuseCheck', input]);
+        checks += 1;
+        return checks === 1;
+      },
+    },
+  });
+  const result = await service.authenticate({ context, password: 'correct-password' });
+  assert.equal(result.outcome, 'denied');
+  assert.equal(calls.filter(([name]) => name === 'abuseCheck').length, 2);
+  assert.equal(calls.some(([name]) => name === 'findPasswordCredential'), false);
+  assert.equal(calls.at(-1)[1].subjectRef, 'dii-subject-1');
 });
 
 test('invalid password returns identity-neutral denial', async () => {
