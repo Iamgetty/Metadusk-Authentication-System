@@ -36,7 +36,7 @@ function digest(body) {
 }
 function replayLedger() {
   const used = new Set();
-  return { async consume({ scope, keyId, nonce }) {
+  return { async healthCheck() { return true; }, async consume({ scope, keyId, nonce }) {
     const id = [scope, keyId, nonce].join('|');
     if (used.has(id)) return false;
     used.add(id);
@@ -125,6 +125,23 @@ function provider({ decision = 'allow', overrides = {} } = {}) {
     requestImpl: responseTransport({ mas, dii, decision, overrides }),
   });
 }
+
+test('DII authorization readiness requires active signer, mTLS material and replay ledger', async () => {
+  assert.equal(await provider().healthCheck(), true);
+  const mas = generateKeyPairSync('ed25519');
+  const dii = generateKeyPairSync('ed25519');
+  const unavailable = createMasDiiAuthorizationDecisionProvider({
+    endpoint:'https://dii.internal/v1/mas/authorization/decision',
+    signingKeyProvider:async()=>({active:true,keyId:'mas-key',privateKey:mas.privateKey}),
+    tlsOptionsProvider:async()=>({cert:'client-cert',key:'client-key',ca:'client-ca',rejectUnauthorized:true}),
+    resolveDiiResponseKey:async()=>({active:true,serviceIdentity:'dii',publicKey:dii.publicKey}),
+    freshness:{maxAgeSeconds:60,maxFutureSkewSeconds:5},
+    replayLedger:{async consume(){return true;},async healthCheck(){return false;}},
+    now,
+    requestImpl:responseTransport({mas,dii}),
+  });
+  assert.equal(await unavailable.healthCheck(),false);
+});
 
 test('sends the v0.1 authorization request over signed mTLS and verifies DII allow decision', async () => {
   const result = await provider().evaluateAuthorization(input);
