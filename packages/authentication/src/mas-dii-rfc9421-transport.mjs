@@ -593,7 +593,8 @@ export function createMasDiiSubjectResolutionTransport({
           replayLedger.healthCheck?.(),
         ]);
         return signer?.active === true && typeof signer.keyId === 'string' &&
-          typeof signer.sign === 'function' && tls?.cert && tls?.key && tls?.ca &&
+          (signer.privateKey?.asymmetricKeyType === 'ed25519' || typeof signer.sign === 'function') &&
+          tls?.cert && tls?.key && tls?.ca &&
           tls.rejectUnauthorized === true && replayReady === true;
       } catch { return false; }
     },
@@ -773,7 +774,8 @@ export function createMasDiiAuthorizationDecisionProvider({
           replayLedger.healthCheck?.(),
         ]);
         return signer?.active === true && typeof signer.keyId === 'string' &&
-          typeof signer.sign === 'function' && tls?.cert && tls?.key && tls?.ca &&
+          (signer.privateKey?.asymmetricKeyType === 'ed25519' || typeof signer.sign === 'function') &&
+          tls?.cert && tls?.key && tls?.ca &&
           tls.rejectUnauthorized === true && replayReady === true;
       } catch { return false; }
     },
