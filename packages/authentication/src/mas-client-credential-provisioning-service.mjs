@@ -29,8 +29,16 @@ export function createMasClientCredentialProvisioningService({
   }
   return Object.freeze({
     async provision(input) {
-      exact(input,['tenantId'],'MAS client provisioning request');
+      exact(input,['tenantId','audience','resource','requestedScopes'],'MAS client provisioning request');
       required(input.tenantId,'tenantId');
+      required(input.audience,'audience',1024);
+      required(input.resource,'resource',1024);
+      if(!Array.isArray(input.requestedScopes)||input.requestedScopes.length<1||input.requestedScopes.length>256||
+          input.requestedScopes.some(scope=>typeof scope!=='string'||!scope||scope.length>256||scope.trim()!==scope||
+            !/^[\x21\x23-\x5B\x5D-\x7E]+$/.test(scope))||
+          new Set(input.requestedScopes).size!==input.requestedScopes.length) {
+        throw new TypeError('requestedScopes must be a unique, explicit scope list.');
+      }
       const clientId='mas_'+createId();
       required(clientId,'clientId');
       const clientSecret='mascs_'+createSecret();
@@ -40,7 +48,7 @@ export function createMasClientCredentialProvisioningService({
       const instant=clock();
       if(!(instant instanceof Date)||!Number.isFinite(instant.getTime())) throw new TypeError('Clock must return a valid Date.');
       const createdAt=instant.toISOString();
-      await repository.createClientCredential({clientId,tenantId:input.tenantId,secretVerifier,createdAt});
+      await repository.createClientCredential({clientId,tenantId:input.tenantId,secretVerifier,createdAt,audience:input.audience,resource:input.resource,requestedScopes:[...input.requestedScopes]});
       const eventRef=createId();
       required(eventRef,'eventRef');
       try {

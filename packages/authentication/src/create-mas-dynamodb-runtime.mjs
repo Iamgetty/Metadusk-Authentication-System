@@ -25,6 +25,26 @@ import { createMasPasswordAuthenticationService } from './password-authenticatio
  */
 export function createMasDynamoDbRuntime(options = {}) {
   const sessionRefresh = createMasDynamoDbSessionRefreshRuntime(options);
+  const clientCredentialRepository = new DynamoDbClientCredentialRepository({
+    documentClient: options.documentClient,
+    tableName: options.tableName,
+  });
+  const clientPolicyResolver = options.clientPolicyResolver ?? Object.freeze({
+    async resolveClientPolicy({ tenantId, clientId } = {}) {
+      if (typeof tenantId !== 'string' || !tenantId || typeof clientId !== 'string' || !clientId) {
+        throw new TypeError('A trusted tenant and client identity is required to resolve token context.');
+      }
+      const record = await clientCredentialRepository.findClientCredential({ clientId });
+      if (!record || record.status !== 'active' || record.tenantId !== tenantId) {
+        throw new Error('MAS client token context is unavailable for this tenant.');
+      }
+      return Object.freeze({
+        tenantId, clientId, audience: record.audience, resource: record.resource,
+        requestedScopes: record.requestedScopes,
+      });
+    },
+    async healthCheck() { return clientCredentialRepository.healthCheck(); },
+  });
   const diiResponseReplayLedger = new DynamoDbDiiResponseReplayLedger({
     documentClient: options.documentClient, tableName: options.tableName,
     ...(options.clock ? { clock: options.clock } : {}),
@@ -40,11 +60,11 @@ export function createMasDynamoDbRuntime(options = {}) {
       })
     : null;
   const refreshTokenRepository = refreshTokenService ?? sessionRefresh.refreshTokenRepository;
-  const refreshService = refreshTokenService && options.clientPolicyResolver && options.accessTokenIssuanceService
+  const refreshService = refreshTokenService && clientPolicyResolver && options.accessTokenIssuanceService
     ? createMasRefreshTokenService({
         refreshTokenService,
         sessionRepository: sessionRefresh.sessionRepository,
-        clientPolicyResolver: options.clientPolicyResolver,
+        clientPolicyResolver,
         accessTokenIssuanceService: options.accessTokenIssuanceService,
         ...(options.clock ? { clock: options.clock } : {}),
         ...(options.createRefreshOperationId ? { createId: options.createRefreshOperationId } : {}),
@@ -81,18 +101,11 @@ export function createMasDynamoDbRuntime(options = {}) {
     : null;
   const clientContextProvider = options.dummyClientSecretVerifier !== undefined
     ? createMasBasicClientContextProvider({
-        clientCredentialRepository: new DynamoDbClientCredentialRepository({
-          documentClient: options.documentClient,
-          tableName: options.tableName,
-        }),
+        clientCredentialRepository,
         dummySecretVerifier: options.dummyClientSecretVerifier,
         ...(options.verifyClientSecret ? { verifySecret: options.verifyClientSecret } : {}),
       })
     : null;
-  const clientCredentialRepository = new DynamoDbClientCredentialRepository({
-    documentClient: options.documentClient,
-    tableName: options.tableName,
-  });
   const clientCredentialProvisioningService = options.auditSink !== undefined
     ? createMasClientCredentialProvisioningService({
         repository: clientCredentialRepository,
@@ -145,7 +158,7 @@ export function createMasDynamoDbRuntime(options = {}) {
     : null;
   const healthCheck = async () => {
     const checks = await Promise.all([
-      sessionRefresh.healthCheck(), diiResponseReplayLedger.healthCheck(),
+      sessionRefresh.healthCheck(), diiResponseReplayLedger.healthCheck(), clientCredentialRepository.healthCheck(),
       ...(evidence ? [evidence.healthCheck()] : []),
       ...(refreshTokenService ? [refreshTokenService.healthCheck()] : []),
       ...(registration ? [registration.healthCheck()] : []),
@@ -166,6 +179,7 @@ export function createMasDynamoDbRuntime(options = {}) {
     ...(logoutService ? { logoutService } : {}),
     ...(clientContextProvider ? { requestContextProvider: clientContextProvider } : {}),
     clientCredentialRepository,
+    clientPolicyResolver,
     passwordCredentialRepository,
     ...(options.auditSink ? { auditSink: options.auditSink } : {}),
     ...(options.abuseGuard ? { abuseGuard: options.abuseGuard } : {}),
