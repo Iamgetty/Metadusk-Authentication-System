@@ -45,8 +45,7 @@ export function createDiiMasRefreshTokenService({
 
   return Object.freeze({
     async healthCheck() {
-      try { return await stateAuthorityRuntime.healthCheck() === true &&
-        await stateAuthorityRuntime.subjectReferenceRegistry.healthCheck() === true; }
+      try { return await stateAuthorityRuntime.healthCheck() === true; }
       catch { return false; }
     },
 
