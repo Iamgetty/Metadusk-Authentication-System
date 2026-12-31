@@ -198,6 +198,8 @@ test('rotation atomically consumes predecessor, creates one successor and record
   const sessionCheck = transaction.input.TransactItems[1].ConditionCheck;
   assert.match(sessionCheck.ConditionExpression, /#sessionId = :sessionId/);
   assert.equal(sessionCheck.ExpressionAttributeValues[':sessionId'], 'session-a');
+  assert.match(sessionCheck.ConditionExpression, /#clientId = :clientId/);
+  assert.equal(sessionCheck.ExpressionAttributeValues[':clientId'], 'client-a');
   for (const check of transaction.input.TransactItems.slice(0, 2)) {
     assert.match(check.ConditionCheck.ConditionExpression, /#tenantId = :tenantId/);
     assert.match(check.ConditionCheck.ConditionExpression, /#subjectRef = :subjectRef/);
