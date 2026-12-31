@@ -403,6 +403,12 @@ export function createMasDiiSubjectLifecycleGuard({ subjectResolutionTransport }
   assert(subjectResolutionTransport && typeof subjectResolutionTransport.resolveSubject === 'function',
     'An authenticated MAS-to-DII subject-resolution transport is required.');
   return Object.freeze({
+    async healthCheck() {
+      try {
+        return typeof subjectResolutionTransport.healthCheck === 'function' &&
+          await subjectResolutionTransport.healthCheck() === true;
+      } catch { return false; }
+    },
     async assertSubjectNotRevoked(input) {
       assert(input && typeof input === 'object' && !Array.isArray(input) &&
         Object.keys(input).length === 5 &&
@@ -578,6 +584,18 @@ export function createMasDiiSubjectResolutionTransport({
         'DII subject-resolution result scope mismatch.');
       if (result.status === 'active') requiredText(result.subjectRef, 'subjectRef', 512);
       return Object.freeze({ ...result });
+    },
+    async healthCheck() {
+      try {
+        const [signer, tls, replayReady] = await Promise.all([
+          signingKeyProvider({ audience: target.origin }),
+          tlsOptionsProvider({ audience: target.origin }),
+          replayLedger.healthCheck?.(),
+        ]);
+        return signer?.active === true && typeof signer.keyId === 'string' &&
+          typeof signer.sign === 'function' && tls?.cert && tls?.key && tls?.ca &&
+          tls.rejectUnauthorized === true && replayReady === true;
+      } catch { return false; }
     },
   });
 }
