@@ -52,15 +52,27 @@ function rejectDuplicateRawHeaders(rawHeaders = []) {
 function digestHeader(body) {
   return 'sha-256=:' + createHash('sha256').update(body).digest('base64') + ':';
 }
-function ed25519Key({ active, keyId, privateKey }) {
+function ed25519Key({ active, keyId, privateKey, sign }) {
   assert(active === true, 'The MAS signing key is not active.');
   assert(typeof keyId === 'string' && keyId.length > 0, 'A trusted service key ID is required.');
-  assert(privateKey && privateKey.asymmetricKeyType === 'ed25519', 'The message signing key must be Ed25519.');
+  assert(!(privateKey && typeof sign === 'function'), 'Provide either a KMS signer or a local Ed25519 private key, not both.');
+  assert(
+    (privateKey && privateKey.asymmetricKeyType === 'ed25519') || typeof sign === 'function',
+    'The message signing key must be an active Ed25519 key or a KMS-backed signer.',
+  );
   return {
     keyId,
     algorithm: Object.freeze({ name: 'Ed25519' }),
     signatureAlgorithm: 'ed25519',
-    signer: async ({ signingString }) => cryptoSign(null, Buffer.from(signingString, 'utf8'), privateKey),
+    signer: async ({ signingString }) => {
+      const input = Buffer.from(signingString, 'utf8');
+      const signature = privateKey
+        ? cryptoSign(null, input, privateKey)
+        : await sign(new Uint8Array(input));
+      assert(signature instanceof Uint8Array && signature.length === 64,
+        'Ed25519 signer must return an exact 64-byte signature.');
+      return Buffer.from(signature);
+    },
   };
 }
 function assertSignatureProfile(parsed, { keyId, now, maxAgeSeconds, maxFutureSkewSeconds }) {
