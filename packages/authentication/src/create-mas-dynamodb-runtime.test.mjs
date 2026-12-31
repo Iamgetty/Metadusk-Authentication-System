@@ -78,6 +78,7 @@ test('unified runtime composes session and refresh issuance only with a DII Stat
     authorization:async()=>true,
     signWithKms:async()=>'signature',
     accessTokenIssuanceService:{async issueAccessToken(){return {accessToken:'token'};}},
+    clientPolicyResolver:{async resolveClientPolicy({tenantId,clientId}){return {tenantId,clientId,audience:'https://api.example',resource:'orders',requestedScopes:['orders.read']};}},
   };
   assert.equal(createMasDynamoDbRuntime({...options,sessionLifetimeSeconds:3600}).sessionIssuer,undefined);
   const stateAuthorityRuntime={
@@ -89,6 +90,7 @@ test('unified runtime composes session and refresh issuance only with a DII Stat
   const runtime=createMasDynamoDbRuntime({...options,stateAuthorityRuntime,sessionLifetimeSeconds:3600});
   assert.equal(typeof runtime.sessionIssuer.issue,'function');
   assert.equal(typeof runtime.refreshTokenService.createTokenFamily,'function');
+  assert.equal(typeof runtime.refreshService.refresh,'function');
 });
 
 test('unified runtime composes the TOTP step-up verifier only with explicit window policy',()=>{
