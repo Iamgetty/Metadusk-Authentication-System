@@ -147,6 +147,9 @@ export function createMasDynamoDbRuntime(options = {}) {
       ...(registration ? [registration.healthCheck()] : []),
       ...(totpRuntime ? [totpRuntime.healthCheck()] : []),
       ...(clientContextProvider ? [clientContextProvider.healthCheck()] : []),
+      ...(typeof options.auditSink?.healthCheck === 'function' ? [options.auditSink.healthCheck()] : []),
+      ...(typeof options.abuseGuard?.healthCheck === 'function' ? [options.abuseGuard.healthCheck()] : []),
+      ...(typeof options.riskPolicy?.healthCheck === 'function' ? [options.riskPolicy.healthCheck()] : []),
     ]);
     return checks.every(value => value === true);
   };
@@ -160,6 +163,9 @@ export function createMasDynamoDbRuntime(options = {}) {
     ...(clientContextProvider ? { requestContextProvider: clientContextProvider } : {}),
     clientCredentialRepository,
     passwordCredentialRepository,
+    ...(options.auditSink ? { auditSink: options.auditSink } : {}),
+    ...(options.abuseGuard ? { abuseGuard: options.abuseGuard } : {}),
+    ...(options.riskPolicy ? { riskPolicy: options.riskPolicy } : {}),
     ...(passwordAuthenticationService ? { passwordAuthenticationService } : {}),
     ...(clientCredentialProvisioningService ? { clientCredentialProvisioningService } : {}),
     ...(totpStepUpService ? { totpStepUpService } : {}),
