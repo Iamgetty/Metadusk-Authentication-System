@@ -56,7 +56,7 @@ The repository interfaces must provide:
 - atomic consume-and-successor insertion for rotation;
 - tenant/subject/client/session/family binding on every lookup and mutation;
 - uniqueness preventing duplicate active token digests;
-- a tenant-partitioned SHA-256 digest locator that resolves an opaque presented bearer to its subject/family without requiring caller-supplied subject or family references; create and successor locator writes are atomic with their digest records;
+- a tenant-scoped, digest-prefix-sharded SHA-256 locator that resolves an opaque presented bearer to its subject/family without requiring caller-supplied subject or family references; create and successor locator writes are atomic with their digest records, and consumed-token locators remain available for replay detection;
 - durable replay markers and family compromise handling;
 - expected-version compare-and-swap and cross-instance visibility;
 - tested backup/restore behaviour that does not resurrect consumed tokens or revoked sessions.
