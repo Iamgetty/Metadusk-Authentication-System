@@ -186,6 +186,29 @@ test('MAS resolves a DII subject over signed mTLS and validates the exact active
  assert.deepEqual(result,{contractVersion:'0.1',tenantId:'tenant-a',status:'active',subjectRef:'mas-subject-a'});
 });
 
+test('MAS DII subject transport signs through a KMS callback without receiving private-key bytes', async () => {
+ const mas=generateKeyPairSync('ed25519'),dii=generateKeyPairSync('ed25519');
+ const signingInputs=[];
+ const transport=createMasDiiSubjectResolutionTransport({
+  endpoint:'https://dii.internal/v1/mas/subjects/resolve',
+  signingKeyProvider:async()=>({
+   active:true,keyId:'mas-kms-key',
+   async sign(bytes){signingInputs.push(Buffer.from(bytes));return cryptoSign(null,Buffer.from(bytes),mas.privateKey);}
+  }),
+  tlsOptionsProvider:async()=>({cert:'client-cert',key:'client-key',ca:'trusted-ca',rejectUnauthorized:true}),
+  resolveDiiResponseKey:async()=>({active:true,serviceIdentity:'dii',publicKey:dii.publicKey}),
+  freshness:{maxAgeSeconds:60,maxFutureSkewSeconds:5},
+  replayLedger:createReplayLedger(),
+  requestImpl:subjectResolutionRequestImpl({mas,dii,status:'active',subjectRef:'mas-subject-kms'}),
+ });
+ const result=await transport.resolveSubject({
+  tenantId:'tenant-a',principalType:'person',principalRef:'dii_prn_abcdefghijklmnopqrstuvwx12345678',clientId:'client-a',
+ });
+ assert.equal(result.subjectRef,'mas-subject-kms');
+ assert.equal(signingInputs.length,1);
+ assert.equal(signingInputs[0] instanceof Buffer,true);
+});
+
 test('MAS accepts signed privacy-safe inactive outcomes without a subject reference',async()=>{
  const mas=generateKeyPairSync('ed25519'),dii=generateKeyPairSync('ed25519');
  for(const status of ['disabled','not_found','ambiguous']){
