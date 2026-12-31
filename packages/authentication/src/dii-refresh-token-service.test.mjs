@@ -37,10 +37,11 @@ test('checks live DII subject state before rotating a refresh token', async () =
   assert.equal(h.calls[0][0], 'rotate');
 });
 
-test('denies suspended, mismatched and unavailable DII subjects without repository writes', async () => {
+test('denies inactive, cross-tenant, cross-client and unavailable DII subjects without repository writes', async () => {
   const cases = [
     async () => ({ status: 'disabled', tenantId: 'tenant-a', subjectRef: 'subject-a', clientId: 'client-a' }),
     async () => ({ status: 'active', tenantId: 'tenant-b', subjectRef: 'subject-a', clientId: 'client-a' }),
+    async () => ({ status: 'active', tenantId: 'tenant-a', subjectRef: 'subject-a', clientId: 'client-b' }),
     async () => { throw new Error('authority unavailable'); },
   ];
   for (const resolve of cases) {
