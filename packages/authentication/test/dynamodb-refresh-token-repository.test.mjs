@@ -150,8 +150,8 @@ test('family creation atomically checks epoch and session and creates family plu
   assert.equal(Object.hasOwn(storedFamily, 'sessionHash'), false);
   const locator = captured.input.TransactItems[4].Put.Item;
   assert.equal(locator.entityType, 'refresh_token_locator');
-  assert.equal(locator.familyRef, encodeDynamoDbKeyPart('family-a', 'family-ref'));
-  assert.equal(locator.tokenDigestHash, encodeDynamoDbKeyPart(digestA, 'token-digest-ref'));
+  assert.equal(locator.familyRef, encodeDynamoDbKeyPart('family-a', 'family-id'));
+  assert.equal(locator.tokenDigestHash, encodeDynamoDbKeyPart(digestA, 'token-digest'));
 });
 
 test('rotation atomically consumes predecessor, creates one successor and records exact idempotency', async () => {
@@ -207,7 +207,7 @@ test('rotation atomically consumes predecessor, creates one successor and record
   assert.match(transaction.input.TransactItems[4].Put.ConditionExpression, /attribute_not_exists/);
   const locator = transaction.input.TransactItems[5].Put.Item;
   assert.equal(locator.entityType, 'refresh_token_locator');
-  assert.equal(locator.tokenDigestHash, encodeDynamoDbKeyPart(digestB, 'token-digest-ref'));
+  assert.equal(locator.tokenDigestHash, encodeDynamoDbKeyPart(digestB, 'token-digest'));
   const rotation = transaction.input.TransactItems[6].Put.Item;
   assert.equal(rotation.successorDigestHash, encodeDynamoDbKeyPart(digestB, 'successor-digest-ref'));
   assert.equal(Object.hasOwn(rotation, 'successorDigestRef'), false);
