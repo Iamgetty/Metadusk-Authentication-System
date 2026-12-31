@@ -24,7 +24,7 @@
 - Session records contain references and lifecycle metadata only. Do not persist access-token or refresh-token bearer values in session records.
 - Refresh tokens contain at least 256 bits of CSPRNG entropy, use the opaque `masrt_` representation, and are persisted only as `sha256:v1:<base64url-digest>` values bound to tenant, subject, client, session and family. The presented value is transient.
 - Rotation is a single atomic durable operation: consume the current token, advance the family version, and store exactly one successor digest. Only return the successor bearer after the durable commit succeeds.
-- Concurrent use of the same refresh token must not produce two valid successors. Reuse of a consumed token must trigger the approved family-compromise policy, including family/session revocation and a security event.
+- Concurrent use of the same refresh token must not produce two valid successors. Reuse of a consumed token must trigger the approved family-compromise policy, including atomic family/session revocation and a tenant-scoped durable security event.
 - A failed, timed-out or ambiguous rotation must never return a successor token. There is no client-visible retry grace period: after a lost successful response, the client must authenticate again. Internal reconciliation may confirm the original transaction but must not make the consumed bearer reusable.
 - Session and family revocation must be durable and visible across all MAS instances within an approved propagation objective. Cache invalidation alone is not authoritative.
 - Subject disablement or relevant DII authorization changes must trigger the approved session/family invalidation policy. The exact event or polling mechanism remains to be agreed.

@@ -88,6 +88,6 @@ export const SESSION_REVOCATION_POLICY = Object.freeze({
   epochRead: 'strongly_consistent',
   sessionCreate: 'transactional_epoch_condition',
   refreshValidation: 'strongly_consistent_epoch_match',
-  replay: 'typed_fail_closed_no_automatic_revocation',
+  replay: 'atomic_family_session_revocation_with_tenant_scoped_audit',
   ambiguousRetry: 'reconcile_exact_idempotency_reference_before_success',
 });

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import { buildMasIdentityCondition, compactMasRecordAttributes, hydrateMasRecordAttributes } from './dynamodb-record-attributes.mjs';
 import { assertDynamoDbKeyByteLimits } from './dynamodb-key-byte-limits.mjs';
@@ -223,7 +224,7 @@ export class DynamoDbRefreshTokenRepository {
     const priorDigest = await this.documentClient.send(new GetCommand({ TableName: this.tableName, Key: currentKey, ConsistentRead: true }));
     if (priorDigest.Item?.entityType === 'refresh_digest') priorDigest.Item = { entityType: 'refresh_digest', ...hydrateMasRecordAttributes(clean(priorDigest.Item), { tenantId, subjectRef, familyId, tokenDigest: currentTokenDigest }) };
     if (priorDigest.Item?.entityType === 'refresh_digest' && priorDigest.Item.status === 'consumed') {
-      return Object.freeze({ outcome: 'replay_detected', tenantId, subjectRef, familyId, detectedAt: rotatedAt });
+      return this.revokeFamilySessionForReplay({ tenantId, subjectRef, familyId, replayedAt: rotatedAt, replayReason: 'refresh_token_replay' });
     }
     const familyResponse = await this.documentClient.send(new GetCommand({ TableName: this.tableName, Key: fKey, ConsistentRead: true }));
     const familyRecord = familyResponse.Item?.entityType === 'refresh_family' ? hydrateMasRecordAttributes(clean(familyResponse.Item), { tenantId, subjectRef, familyId }) : null;
@@ -340,10 +341,58 @@ export class DynamoDbRefreshTokenRepository {
       const predecessor = await this.documentClient.send(new GetCommand({ TableName: this.tableName, Key: currentKey, ConsistentRead: true })).catch(() => ({}));
       if (predecessor.Item?.entityType === 'refresh_digest') predecessor.Item = { entityType: 'refresh_digest', ...hydrateMasRecordAttributes(clean(predecessor.Item), { tenantId, subjectRef, familyId, tokenDigest: currentTokenDigest }) };
       if (predecessor.Item?.entityType === 'refresh_digest' && predecessor.Item.status === 'consumed') {
-        return Object.freeze({ outcome: 'replay_detected', tenantId, subjectRef, familyId, detectedAt: rotatedAt });
+        return this.revokeFamilySessionForReplay({ tenantId, subjectRef, familyId, replayedAt: rotatedAt, replayReason: 'refresh_token_replay' });
       }
       if (conditional(error)) return Object.freeze({ outcome: 'version_conflict', familyId });
       throw new Error('MAS refresh rotation outcome is unknown; exact idempotency reconciliation did not prove success.');
+    }
+  }
+
+  async revokeFamilySessionForReplay(input) {
+    for (const field of ['tenantId', 'subjectRef', 'familyId', 'replayedAt']) id(input?.[field], field);
+    utc(input.replayedAt, 'replayedAt');
+    const { tenantId, subjectRef, familyId, replayedAt } = input;
+    const eventId = createHash('sha256').update([tenantId, subjectRef, familyId, 'refresh_token_replay'].join('\\0')).digest('base64url');
+    const eventKey = assertDynamoDbKeyByteLimits({ pk: partition(tenantId, subjectRef), sk: 'SECURITY_EVENT#' + eventId });
+    const [familyResponse, eventResponse] = await Promise.all([
+      this.documentClient.send(new GetCommand({ TableName: this.tableName, Key: familyKey(tenantId, subjectRef, familyId), ConsistentRead: true })),
+      this.documentClient.send(new GetCommand({ TableName: this.tableName, Key: eventKey, ConsistentRead: true })),
+    ]);
+    const familyRecord = familyResponse.Item?.entityType === 'refresh_family' ? hydrateMasRecordAttributes(clean(familyResponse.Item), { tenantId, subjectRef, familyId }) : null;
+    if (!familyMatches(familyRecord, { tenantId, subjectRef, familyId })) return Object.freeze({ outcome: 'version_conflict', familyId });
+    if (eventResponse.Item?.entityType === 'security_audit_outbox') {
+      const priorEvent = hydrateMasRecordAttributes(clean(eventResponse.Item), { tenantId, subjectRef, familyId, sessionId: familyRecord.sessionId });
+      if (priorEvent.eventId !== eventId || priorEvent.eventType !== 'mas.refresh_token.replay_detected' || priorEvent.reasonCode !== 'refresh_token_replay') throw new Error('MAS replay audit event identity mismatch.');
+      return Object.freeze({ outcome: 'replay_revoked', familyId, sessionId: priorEvent.sessionId, auditEventId: eventId, reconciled: true });
+    }
+    const sessionId = familyRecord.sessionId;
+    const sessionResponse = await this.documentClient.send(new GetCommand({ TableName: this.tableName, Key: sessionKey(tenantId, subjectRef, sessionId), ConsistentRead: true }));
+    const session = hydrateIdentityRecord(sessionResponse.Item, 'session', { tenantId, subjectRef, sessionId });
+    if (!session || session.sessionId !== sessionId || session.subjectEpoch !== familyRecord.subjectEpoch || !Number.isSafeInteger(session.version) || session.version < 1 || !['active', 'revoked'].includes(session.status)) return Object.freeze({ outcome: 'revocation_unavailable', familyId });
+    const identityRefs = compactMasRecordAttributes({ tenantId, subjectRef, familyId }, ['tenantId', 'subjectRef', 'familyId']);
+    const sessionIdentityRefs = compactMasRecordAttributes({ tenantId, subjectRef }, ['tenantId', 'subjectRef']);
+    const familyWrite = familyRecord.status === 'active'
+      ? { Update: { TableName: this.tableName, Key: familyKey(tenantId, subjectRef, familyId), UpdateExpression: 'SET #status = :revoked, #version = #version + :one, #revokedAt = :at, #reason = :reason', ConditionExpression: `#entityType = :family AND #status = :active AND #version = :version AND ${buildMasIdentityCondition(['tenantId', 'subjectRef', 'familyId'])}`, ExpressionAttributeNames: { '#entityType': 'entityType', '#status': 'status', '#version': 'version', '#revokedAt': 'revokedAt', '#reason': 'revocationReasonCode', '#tenantId': 'tenantId', '#subjectRef': 'subjectRef', '#familyId': 'familyId', '#tenantRef': 'tenantRef', '#subjectHash': 'subjectHash', '#familyRef': 'familyRef' }, ExpressionAttributeValues: { ':family': 'refresh_family', ':active': 'active', ':revoked': 'revoked', ':one': 1, ':version': familyRecord.version, ':at': replayedAt, ':reason': 'refresh_token_replay', ':tenantId': tenantId, ':subjectRef': subjectRef, ':familyId': familyId, ':tenantRef': identityRefs.tenantRef, ':subjectHash': identityRefs.subjectHash, ':familyRef': identityRefs.familyRef } } }
+      : { ConditionCheck: { TableName: this.tableName, Key: familyKey(tenantId, subjectRef, familyId), ConditionExpression: `#entityType = :family AND #status = :revoked AND ${buildMasIdentityCondition(['tenantId', 'subjectRef', 'familyId'])}`, ExpressionAttributeNames: { '#entityType': 'entityType', '#status': 'status', '#tenantId': 'tenantId', '#subjectRef': 'subjectRef', '#familyId': 'familyId', '#tenantRef': 'tenantRef', '#subjectHash': 'subjectHash', '#familyRef': 'familyRef' }, ExpressionAttributeValues: { ':family': 'refresh_family', ':revoked': 'revoked', ':tenantId': tenantId, ':subjectRef': subjectRef, ':familyId': familyId, ':tenantRef': identityRefs.tenantRef, ':subjectHash': identityRefs.subjectHash, ':familyRef': identityRefs.familyRef } } };
+    const sessionWrite = session.status === 'active'
+      ? { Update: { TableName: this.tableName, Key: sessionKey(tenantId, subjectRef, sessionId), UpdateExpression: 'SET #status = :revoked, #version = #version + :one, #revokedAt = :at, #reason = :reason', ConditionExpression: `#entityType = :session AND #status = :active AND #version = :version AND #sessionId = :sessionId AND ${buildMasIdentityCondition(['tenantId', 'subjectRef'])}`, ExpressionAttributeNames: { '#entityType': 'entityType', '#status': 'status', '#version': 'version', '#revokedAt': 'revokedAt', '#reason': 'revocationReasonCode', '#sessionId': 'sessionId', '#tenantId': 'tenantId', '#subjectRef': 'subjectRef', '#tenantRef': 'tenantRef', '#subjectHash': 'subjectHash' }, ExpressionAttributeValues: { ':session': 'session', ':active': 'active', ':revoked': 'revoked', ':one': 1, ':version': session.version, ':at': replayedAt, ':reason': 'refresh_token_replay', ':sessionId': sessionId, ':tenantId': tenantId, ':subjectRef': subjectRef, ':tenantRef': sessionIdentityRefs.tenantRef, ':subjectHash': sessionIdentityRefs.subjectHash } } }
+      : { ConditionCheck: { TableName: this.tableName, Key: sessionKey(tenantId, subjectRef, sessionId), ConditionExpression: `#entityType = :session AND #status = :revoked AND #sessionId = :sessionId AND ${buildMasIdentityCondition(['tenantId', 'subjectRef'])}`, ExpressionAttributeNames: { '#entityType': 'entityType', '#status': 'status', '#sessionId': 'sessionId', '#tenantId': 'tenantId', '#subjectRef': 'subjectRef', '#tenantRef': 'tenantRef', '#subjectHash': 'subjectHash' }, ExpressionAttributeValues: { ':session': 'session', ':revoked': 'revoked', ':sessionId': sessionId, ':tenantId': tenantId, ':subjectRef': subjectRef, ':tenantRef': sessionIdentityRefs.tenantRef, ':subjectHash': sessionIdentityRefs.subjectHash } } };
+    const auditEvent = { tenantId, subjectRef, familyId, sessionId, eventId, eventType: 'mas.refresh_token.replay_detected', occurredAt: replayedAt, reasonCode: 'refresh_token_replay', status: 'pending' };
+    try {
+      await this.documentClient.send(new TransactWriteCommand({ TransactItems: [
+        familyWrite, sessionWrite,
+        { Put: { TableName: this.tableName, Item: { ...eventKey, entityType: 'security_audit_outbox', ...compactMasRecordAttributes(auditEvent, ['tenantId', 'subjectRef', 'familyId', 'sessionId']) }, ConditionExpression: 'attribute_not_exists(pk) AND attribute_not_exists(sk)' } },
+      ] }));
+      return Object.freeze({ outcome: 'replay_revoked', familyId, sessionId, auditEventId: eventId });
+    } catch (error) {
+      const [familyNow, sessionNow, eventNow] = await Promise.all([
+        this.documentClient.send(new GetCommand({ TableName: this.tableName, Key: familyKey(tenantId, subjectRef, familyId), ConsistentRead: true })).catch(() => ({})),
+        this.documentClient.send(new GetCommand({ TableName: this.tableName, Key: sessionKey(tenantId, subjectRef, sessionId), ConsistentRead: true })).catch(() => ({})),
+        this.documentClient.send(new GetCommand({ TableName: this.tableName, Key: eventKey, ConsistentRead: true })).catch(() => ({})),
+      ]);
+      if (eventNow.Item?.entityType === 'security_audit_outbox' && familyNow.Item?.status === 'revoked' && sessionNow.Item?.status === 'revoked') return Object.freeze({ outcome: 'replay_revoked', familyId, sessionId, auditEventId: eventId, reconciled: true });
+      if (conditional(error)) return Object.freeze({ outcome: 'revocation_conflict', familyId });
+      throw new Error('MAS replay revocation and audit transaction outcome is unknown.');
     }
   }
 

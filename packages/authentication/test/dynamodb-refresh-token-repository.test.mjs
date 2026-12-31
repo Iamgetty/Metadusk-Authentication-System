@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DynamoDbRefreshTokenRepository } from '../src/dynamodb-refresh-token-repository.mjs';
@@ -29,7 +30,7 @@ function epochItem(epoch = 4, overrides = {}) {
 function sessionItem(subjectEpoch = 4, expiresAt = later, overrides = {}) {
   return {
     entityType: 'session',
-    ...compactMasRecordAttributes({ tenantId: 'tenant-a', subjectRef: 'subject-a', sessionId: 'session-a', status: 'active', subjectEpoch, expiresAt }, ['tenantId', 'subjectRef']),
+    ...compactMasRecordAttributes({ tenantId: 'tenant-a', subjectRef: 'subject-a', sessionId: 'session-a', clientId: 'client-a', status: 'active', version: 1, subjectEpoch, createdAt: at, expiresAt }, ['tenantId', 'subjectRef']),
     ...overrides,
   };
 }
@@ -205,7 +206,7 @@ test('rotation atomically consumes predecessor, creates one successor and record
   assert.equal(Object.hasOwn(rotation, 'successorDigestRef'), false);
 });
 
-test('reused predecessor digest returns typed replay_detected and does not authorize rotation', async () => {
+test('reused predecessor digest atomically revokes its family and session', async () => {
   let transactionCalls = 0;
   const repository = new DynamoDbRefreshTokenRepository({
     tableName: 'mas-test',
@@ -219,7 +220,7 @@ test('reused predecessor digest returns typed replay_detected and does not autho
       }
       if (command.constructor.name === 'TransactWriteCommand') {
         transactionCalls += 1;
-        const error = new Error('transaction cancelled'); error.name = 'TransactionCanceledException'; throw error;
+        return {};
       }
       return {};
     } },
@@ -229,8 +230,8 @@ test('reused predecessor digest returns typed replay_detected and does not autho
     currentTokenDigest: digestA, successorTokenDigest: digestB,
     expectedVersion: 1, rotatedAt: at, idempotencyRef: 'request-replay-001',
   });
-  assert.equal(transactionCalls, 0);
-  assert.equal(result.outcome, 'replay_detected');
+  assert.equal(transactionCalls, 1);
+  assert.equal(result.outcome, 'replay_revoked');
 });
 
 test('old idempotency receipt cannot return a successor after the family has rotated again', async () => {
@@ -478,4 +479,55 @@ test('rejects legacy HMAC refresh digests before any DynamoDB access', async () 
     expectedVersion: 1, rotatedAt: at, idempotencyRef: 'legacy-hmac',
   }), /versioned SHA-256 digest/);
   assert.equal(reads, 0);
+});
+
+
+test('replay revocation atomically disables the family and session and persists a tenant-scoped audit outbox event', async () => {
+  let transaction;
+  const family = familyRecord();
+  const repository = new DynamoDbRefreshTokenRepository({
+    tableName: 'mas-test',
+    documentClient: { send: async command => {
+      if (command.constructor.name === 'GetCommand') {
+        const key = command.input.Key.sk;
+        if (key.startsWith('FAMILY#')) return { Item: { entityType: 'refresh_family', ...compactMasRecordAttributes(family, ['tenantId', 'subjectRef', 'familyId']) } };
+        if (key.startsWith('SESSION#')) return { Item: sessionItem() };
+        return {};
+      }
+      if (command.constructor.name === 'TransactWriteCommand') { transaction = command.input; return {}; }
+      throw new Error('Unexpected command');
+    } },
+  });
+  const result = await repository.revokeFamilySessionForReplay({ tenantId: 'tenant-a', subjectRef: 'subject-a', familyId: 'family-a', replayedAt: at });
+  assert.equal(result.outcome, 'replay_revoked');
+  assert.equal(transaction.TransactItems.length, 3);
+  assert.equal(transaction.TransactItems[0].Update.ExpressionAttributeValues[':reason'], 'refresh_token_replay');
+  assert.equal(transaction.TransactItems[1].Update.ExpressionAttributeValues[':reason'], 'refresh_token_replay');
+  const auditPut = transaction.TransactItems[2].Put;
+  assert.equal(auditPut.Item.entityType, 'security_audit_outbox');
+  assert.equal(auditPut.Item.eventType, 'mas.refresh_token.replay_detected');
+  assert.equal(auditPut.Item.tenantRef, compactMasRecordAttributes({ tenantId: 'tenant-a' }, ['tenantId']).tenantRef);
+  assert.equal(auditPut.Item.status, 'pending');
+  assert.equal(JSON.stringify(auditPut.Item).includes(digestA), false);
+});
+
+test('replay revocation reconciles an already-persisted audit event without returning a second action', async () => {
+  let reads = 0;
+  const eventId = createHash('sha256').update(['tenant-a', 'subject-a', 'family-a', 'refresh_token_replay'].join('\\0')).digest('base64url');
+  const priorEvent = { ...compactMasRecordAttributes({ tenantId: 'tenant-a', subjectRef: 'subject-a', familyId: 'family-a', sessionId: 'session-a', eventType: 'mas.refresh_token.replay_detected', occurredAt: at, reasonCode: 'refresh_token_replay', status: 'pending' }, ['tenantId', 'subjectRef', 'familyId', 'sessionId']), eventId };
+  const repository = new DynamoDbRefreshTokenRepository({
+    tableName: 'mas-test',
+    documentClient: { send: async command => {
+      reads += 1;
+      if (command.constructor.name !== 'GetCommand') throw new Error('An existing audit event must not be rewritten.');
+      if (command.input.Key.sk.startsWith('FAMILY#')) return { Item: { entityType: 'refresh_family', ...compactMasRecordAttributes({ ...familyRecord(), status: 'revoked', version: 2 }, ['tenantId', 'subjectRef', 'familyId']) } };
+      if (command.input.Key.sk.startsWith('SECURITY_EVENT#')) return { Item: { entityType: 'security_audit_outbox', ...priorEvent } };
+      return {};
+    } },
+  });
+  const result = await repository.revokeFamilySessionForReplay({ tenantId: 'tenant-a', subjectRef: 'subject-a', familyId: 'family-a', replayedAt: at });
+  assert.equal(result.outcome, 'replay_revoked');
+  assert.equal(result.reconciled, true);
+  assert.equal(result.sessionId, 'session-a');
+  assert.equal(reads, 2);
 });
