@@ -15,9 +15,10 @@ test('unified runtime exposes the DII-gated refresh repository when State Author
     stateAuthorityRuntime: {
       tenantId: 'tenant-a',
       subjectReferenceRegistry: {
-        async resolve({ tenantId, subjectRef }) {
-          return { status: 'suspended', tenantId, subjectRef, identityId: 'identity-a' };
+        async resolve({ tenantId, subjectRef, clientId }) {
+          return { status: 'disabled', tenantId, subjectRef, clientId };
         },
+        async healthCheck() { return true; },
       },
       async healthCheck() { return true; },
     },
@@ -28,6 +29,7 @@ test('unified runtime exposes the DII-gated refresh repository when State Author
   assert.deepEqual(await runtime.refreshTokenRepository.rotateToken({
     tenantId: 'tenant-a',
     subjectRef: 'subject-a',
+    clientId: 'client-a',
     familyId: 'family-a',
   }), { outcome: 'denied' });
   assert.equal(writes, 0);
@@ -83,7 +85,7 @@ test('unified runtime composes session and refresh issuance only with a DII Stat
   assert.equal(createMasDynamoDbRuntime({...options,sessionLifetimeSeconds:3600}).sessionIssuer,undefined);
   const stateAuthorityRuntime={
     tenantId:'tenant-a',
-    subjectReferenceRegistry:{async resolve({tenantId,subjectRef}){return {status:'active',tenantId,subjectRef,identityId:'identity-a'};}},
+    subjectReferenceRegistry:{async resolve({tenantId,subjectRef,clientId}){return {status:'active',tenantId,subjectRef,clientId};},async healthCheck(){return true;}},
     async healthCheck(){return true;},
   };
   assert.throws(()=>createMasDynamoDbRuntime({...options,stateAuthorityRuntime}),/lifetime/);
