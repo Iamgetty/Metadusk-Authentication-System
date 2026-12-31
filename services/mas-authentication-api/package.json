@@ -6,7 +6,8 @@
   "exports": {
     ".": "./src/http-server.mjs",
     "./lambda-handler": "./src/lambda-handler.mjs",
-    "./lambda-entrypoint": "./src/lambda-entrypoint.mjs"
+    "./lambda-entrypoint": "./src/lambda-entrypoint.mjs",
+    "./production-dependencies": "./src/production-dependencies.mjs"
   },
   "scripts": {
     "test": "node --test"
