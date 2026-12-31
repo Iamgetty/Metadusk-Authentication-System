@@ -99,6 +99,18 @@ test('does not issue access or successor tokens when rotation is denied or repla
   }
 });
 
+test('does not retry or return a successor when access-token issuance fails after committed rotation', async () => {
+  const h = harness({ accessTokenIssuanceService: { async issueAccessToken() {
+    throw new Error('DII authorization unavailable');
+  } } });
+  await assert.rejects(
+    h.service.refresh({ refreshToken: h.presented }, identity),
+    /DII authorization unavailable/,
+  );
+  assert.equal(h.calls.filter(x => x[0] === 'rotate').length, 1);
+  assert.equal(h.calls.filter(x => x[0] === 'access').length, 1);
+});
+
 test('rejects caller-controlled tenant/client fields and malformed refresh bearers', async () => {
   const h = harness();
   await assert.rejects(h.service.refresh({ refreshToken: h.presented, tenantId: 'tenant-b' }, identity), /unsupported fields/);
