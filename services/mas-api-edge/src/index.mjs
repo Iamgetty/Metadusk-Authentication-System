@@ -1,4 +1,5 @@
 const MAX_BODY_BYTES = 16 * 1024;
+const MAX_RESPONSE_BYTES = 64 * 1024;
 const MONTHLY_INVOCATION_LIMIT = 100_000;
 const QUOTA_SHARDS = 64;
 const PER_SHARD_LIMIT = Math.floor(MONTHLY_INVOCATION_LIMIT / QUOTA_SHARDS);
@@ -220,8 +221,11 @@ export default {
         return json({ error: 'service_unavailable' }, 503);
       }
       let result;
-      try { result = await invokeResponse.json(); }
-      catch { return json({ error: 'service_unavailable' }, 503); }
+      try {
+        const raw = await invokeResponse.text();
+        if (new TextEncoder().encode(raw).byteLength > MAX_RESPONSE_BYTES) return json({ error: 'service_unavailable' }, 503);
+        result = JSON.parse(raw);
+      } catch { return json({ error: 'service_unavailable' }, 503); }
       return lambdaPayload(result);
     } catch {
       return json({ error: 'service_unavailable' }, 503);
