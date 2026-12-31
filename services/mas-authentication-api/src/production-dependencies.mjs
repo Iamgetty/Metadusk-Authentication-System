@@ -198,7 +198,7 @@ function canonicalMacInput(input) {
     clientId: required(input.clientId, 'clientId', 512),
     enrollmentRequestRef: required(input.enrollmentRequestRef, 'enrollmentRequestRef', 512),
     identity: {
-      email: required(identity.email, 'identity.email', 254).toLowerCase(),
+      email: required(identity.email, 'identity.email', 254),
       displayName: required(identity.displayName, 'identity.displayName', 100),
     },
   });
