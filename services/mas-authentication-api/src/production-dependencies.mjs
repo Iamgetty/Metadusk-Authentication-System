@@ -253,7 +253,7 @@ export async function createMasAuthenticationLambdaDependencies({ env = process.
   const serverFingerprint = serverCertificate.fingerprint256.replaceAll(':', '').toUpperCase();
   if (serverFingerprint !== config.serverFingerprint) throw new TypeError('DII server certificate fingerprint mismatch.');
   const host = new URL(config.endpoints.registration).hostname;
-  const hostMatch = isIP(host) ? serverCertificate.checkIP(host) : serverCertificate.checkHost(host);
+  const hostMatch = isIP(host) ? serverCertificate.checkIP(host) : serverCertificate.checkHost(host, { subject: 'never' });
   if (!hostMatch) throw new TypeError('DII server certificate does not match the private endpoint hostname.');
   const clientCert = Buffer.from(clientCertificatePem);
   const clientKey = Buffer.from(clientPrivateKeyPem);
