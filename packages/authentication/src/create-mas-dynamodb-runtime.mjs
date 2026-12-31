@@ -3,6 +3,7 @@ import { createMasDynamoDbIdentityRegistrationRuntime } from './create-mas-dynam
 import { createMasDynamoDbSessionRefreshRuntime } from './create-mas-dynamodb-session-refresh-runtime.mjs';
 import { DynamoDbDiiResponseReplayLedger } from './dynamodb-dii-response-replay-ledger.mjs';
 import { createDiiMasRefreshTokenService } from './dii-refresh-token-service.mjs';
+import { createMasRefreshTokenService } from './mas-refresh-token-service.mjs';
 import { createMasDynamoDbTotpRuntime } from './create-mas-dynamodb-totp-runtime.mjs';
 import { createMasSessionIssuer } from './mas-session-issuer.mjs';
 import { createMasLogoutService } from './mas-logout-service.mjs';
@@ -36,6 +37,17 @@ export function createMasDynamoDbRuntime(options = {}) {
       })
     : null;
   const refreshTokenRepository = refreshTokenService ?? sessionRefresh.refreshTokenRepository;
+  const refreshService = refreshTokenService && options.clientPolicyResolver && options.accessTokenIssuanceService
+    ? createMasRefreshTokenService({
+        refreshTokenService,
+        sessionRepository: sessionRefresh.sessionRepository,
+        clientPolicyResolver: options.clientPolicyResolver,
+        accessTokenIssuanceService: options.accessTokenIssuanceService,
+        ...(options.clock ? { clock: options.clock } : {}),
+        ...(options.createRefreshOperationId ? { createId: options.createRefreshOperationId } : {}),
+        ...(options.refreshTokenRandomBytes ? { randomBytes: options.refreshTokenRandomBytes } : {}),
+      })
+    : null;
   const sessionIssuer = options.accessTokenIssuanceService !== undefined && refreshTokenService
     ? createMasSessionIssuer({
         sessionRepository: sessionRefresh.sessionRepository,
@@ -142,6 +154,7 @@ export function createMasDynamoDbRuntime(options = {}) {
     sessionRepository: sessionRefresh.sessionRepository,
     refreshTokenRepository,
     ...(refreshTokenService ? { refreshTokenService } : {}),
+    ...(refreshService ? { refreshService } : {}),
     ...(sessionIssuer ? { sessionIssuer } : {}),
     ...(logoutService ? { logoutService } : {}),
     ...(clientContextProvider ? { requestContextProvider: clientContextProvider } : {}),
