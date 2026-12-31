@@ -316,7 +316,7 @@ export class DynamoDbRefreshTokenRepository {
           operation.Item.committedVersion === expectedVersion + 1) {
         const committedFamily = await this.documentClient.send(new GetCommand({ TableName: this.tableName, Key: fKey, ConsistentRead: true }));
         const storedFamily = committedFamily.Item?.entityType === 'refresh_family' ? hydrateMasRecordAttributes(clean(committedFamily.Item), { tenantId, subjectRef, familyId }) : null;
-        if (!familyMatches(storedFamily, { tenantId, subjectRef, familyId }) || storedFamily.status !== 'active' || Date.parse(storedFamily.expiresAt) <= Date.parse(rotatedAt)) {
+        if (!familyMatches(storedFamily, { tenantId, subjectRef, familyId }) || storedFamily.clientId !== clientId || storedFamily.status !== 'active' || Date.parse(storedFamily.expiresAt) <= Date.parse(rotatedAt)) {
           return Object.freeze({ outcome: 'revoked', familyId });
         }
         if (storedFamily.version !== expectedVersion + 1 || storedFamily.generation !== expectedVersion) {
