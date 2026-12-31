@@ -72,6 +72,13 @@ test('unknown or cross-tenant locator is denied without rotating', async () => {
   } } });
   assert.deepEqual(await crossTenant.service.refresh({ refreshToken: crossTenant.presented }, identity), { outcome: 'denied' });
   assert.equal(crossTenant.calls.some(x => x[0] === 'rotate'), false);
+
+  const crossClient = harness({ refreshTokenService: { async findTokenLocator() {
+    return { tenantId: 'tenant-a', clientId: 'client-b', subjectRef: 'subject-a', familyId: 'family-a' };
+  } } });
+  assert.deepEqual(await crossClient.service.refresh({ refreshToken: crossClient.presented }, identity), { outcome: 'denied' });
+  assert.equal(crossClient.calls.some(x => x[0] === 'family'), false);
+  assert.equal(crossClient.calls.some(x => x[0] === 'rotate'), false);
 });
 
 test('client binding and active session are required before rotation', async () => {
