@@ -9,15 +9,25 @@ import {
 
 const MAX_BODY_BYTES = 16 * 1024;
 const DII_MAS_SIGNATURE_LABEL = 'mas-dii-v1';
-const REQUIRED_REQUEST_COMPONENTS = Object.freeze([
+const REGISTRATION_REQUEST_COMPONENTS = Object.freeze([
   '@method', '@authority', '@path', 'content-type', 'content-digest',
   'x-dii-mas-correlation-id',
 ]);
-const REQUIRED_RESPONSE_COMPONENTS = Object.freeze([
+const REGISTRATION_RESPONSE_COMPONENTS = Object.freeze([
   '@status', 'content-type', 'content-digest',
   ['@method', { req: true }], ['@authority', { req: true }], ['@path', { req: true }],
   ['content-type', { req: true }], ['content-digest', { req: true }],
   ['x-dii-mas-correlation-id', { req: true }],
+]);
+const AUTHORIZATION_REQUEST_COMPONENTS = Object.freeze([
+  '@method', '@authority', '@path', 'content-type', 'content-digest',
+  'x-mas-dii-correlation-id',
+]);
+const AUTHORIZATION_RESPONSE_COMPONENTS = Object.freeze([
+  '@status', 'content-type', 'content-digest',
+  ['@method', { req: true }], ['@authority', { req: true }], ['@path', { req: true }],
+  ['content-type', { req: true }], ['content-digest', { req: true }],
+  ['x-mas-dii-correlation-id', { req: true }],
 ]);
 
 function assert(condition, message) {
@@ -198,7 +208,7 @@ export function createMasDiiSignedTransport({
       await signAsRFC9421ToRequestOrResponse(request, {
         [DII_MAS_SIGNATURE_LABEL]: {
           key,
-          identifiers: REQUIRED_REQUEST_COMPONENTS,
+          identifiers: REGISTRATION_REQUEST_COMPONENTS,
           created,
           expiresAfter: freshness.maxAgeSeconds,
           nonce: randomBytes(24).toString('base64url'),
@@ -261,7 +271,7 @@ export function createMasDiiSignedTransport({
         ...freshness,
         replayLedger,
         replayScope: 'dii-response:' + target.origin + target.pathname,
-        requiredComponents: REQUIRED_RESPONSE_COMPONENTS,
+        requiredComponents: REGISTRATION_RESPONSE_COMPONENTS,
         requireRequestBinding: true,
       });
       assert(verifiedResponse.correlationId === correlationId,
@@ -365,7 +375,7 @@ export function createMasDiiSubjectResolutionTransport({
     await signAsRFC9421ToRequestOrResponse(request, {
       [DII_MAS_SIGNATURE_LABEL]: {
         key,
-        identifiers: REQUIRED_REQUEST_COMPONENTS,
+        identifiers: REGISTRATION_REQUEST_COMPONENTS,
         created,
         expiresAfter: freshness.maxAgeSeconds,
         nonce: randomBytes(24).toString('base64url'),
@@ -418,7 +428,7 @@ export function createMasDiiSubjectResolutionTransport({
       now, ...freshness,
       replayLedger,
       replayScope: 'dii-response:' + target.origin + target.pathname,
-      requiredComponents: REQUIRED_RESPONSE_COMPONENTS,
+      requiredComponents: REGISTRATION_RESPONSE_COMPONENTS,
       requireRequestBinding: true,
     });
     assert(verifiedResponse.correlationId === correlationId,
@@ -541,7 +551,7 @@ export function createMasDiiAuthorizationDecisionProvider({
       await signAsRFC9421ToRequestOrResponse(request, {
         [DII_MAS_SIGNATURE_LABEL]: {
           key,
-          identifiers: REQUIRED_REQUEST_COMPONENTS,
+          identifiers: AUTHORIZATION_REQUEST_COMPONENTS,
           created,
           expiresAfter: freshness.maxAgeSeconds,
           nonce: randomBytes(24).toString('base64url'),
@@ -594,7 +604,7 @@ export function createMasDiiAuthorizationDecisionProvider({
         now, ...freshness,
         replayLedger,
         replayScope: 'dii-response:' + target.origin + target.pathname,
-        requiredComponents: REQUIRED_RESPONSE_COMPONENTS,
+        requiredComponents: AUTHORIZATION_RESPONSE_COMPONENTS,
         requireRequestBinding: true,
       });
       assert(verifiedResponse.correlationId === correlationId,
