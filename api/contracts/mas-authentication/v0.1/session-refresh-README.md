@@ -39,7 +39,7 @@ The following public API and deployment decisions remain separate and are not im
 
 This contract does not define:
 - public login, logout or refresh endpoint paths or transport;
-- how a refresh token is initially minted, encoded, delivered or bound to a client;
+- the public response envelope, transport protections and client-side storage/delivery guidance for the refresh bearer; the source session issuer now creates the opaque bearer and its tenant/subject/client/session-bound digest family internally;
 - access-token claims, issuer, signing algorithm, key identifier, lifetime, JWKS or validation protocol;
 - introspection or immediate access-token revocation semantics;
 - DII authorization transport integrity, signed decision assertions or policy freshness limits;
