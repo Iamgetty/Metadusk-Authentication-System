@@ -62,12 +62,12 @@ import { createMasDiiSignedTransport } from '../src/mas-dii-rfc9421-transport.mj
 
 function createReplayLedger(){const consumed=new Set();return {async consume({scope,keyId,nonce}){const value=[scope,keyId,nonce].join('|');if(consumed.has(value))return false;consumed.add(value);return true;}}}
 
-const requestComponents=['@method','@authority','@path','content-type','content-digest','x-mas-dii-correlation-id'];
+const requestComponents=['@method','@authority','@path','content-type','content-digest','x-dii-mas-correlation-id'];
 const responseComponents=['@status','content-type','content-digest',
  ['@method',new Map([['req',true]])],['@authority',new Map([['req',true]])],
  ['@path',new Map([['req',true]])],['content-type',new Map([['req',true]])],
  ['content-digest',new Map([['req',true]])],
- ['x-mas-dii-correlation-id',new Map([['req',true]])]];
+ ['x-dii-mas-correlation-id',new Map([['req',true]])]];
 function digest(body){return 'sha-256=:'+createHash('sha256').update(body).digest('base64')+':'}
 function flat(headers){return Object.entries(headers).flatMap(([key,value])=>[key,value])}
 

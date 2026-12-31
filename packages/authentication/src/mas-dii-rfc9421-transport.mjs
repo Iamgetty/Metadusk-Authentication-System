@@ -9,11 +9,21 @@ import {
 
 const MAX_BODY_BYTES = 16 * 1024;
 const DII_MAS_SIGNATURE_LABEL = 'mas-dii-v1';
-const REQUIRED_REQUEST_COMPONENTS = Object.freeze([
+const REGISTRATION_REQUEST_COMPONENTS = Object.freeze([
+  '@method', '@authority', '@path', 'content-type', 'content-digest',
+  'x-dii-mas-correlation-id',
+]);
+const REGISTRATION_RESPONSE_COMPONENTS = Object.freeze([
+  '@status', 'content-type', 'content-digest',
+  ['@method', { req: true }], ['@authority', { req: true }], ['@path', { req: true }],
+  ['content-type', { req: true }], ['content-digest', { req: true }],
+  ['x-dii-mas-correlation-id', { req: true }],
+]);
+const AUTHORIZATION_REQUEST_COMPONENTS = Object.freeze([
   '@method', '@authority', '@path', 'content-type', 'content-digest',
   'x-mas-dii-correlation-id',
 ]);
-const REQUIRED_RESPONSE_COMPONENTS = Object.freeze([
+const AUTHORIZATION_RESPONSE_COMPONENTS = Object.freeze([
   '@status', 'content-type', 'content-digest',
   ['@method', { req: true }], ['@authority', { req: true }], ['@path', { req: true }],
   ['content-type', { req: true }], ['content-digest', { req: true }],
@@ -43,7 +53,7 @@ function rejectDuplicateRawHeaders(rawHeaders = []) {
   const seen = new Set();
   for (let i = 0; i < rawHeaders.length; i += 2) {
     const name = String(rawHeaders[i]).toLowerCase();
-    if (['signature', 'signature-input', 'content-digest', 'content-type', 'x-mas-dii-correlation-id'].includes(name)) {
+    if (['signature', 'signature-input', 'content-digest', 'content-type', 'x-dii-mas-correlation-id', 'x-mas-dii-correlation-id'].includes(name)) {
       assert(!seen.has(name), 'Duplicate security header.');
       seen.add(name);
     }
@@ -94,6 +104,7 @@ function assertSignatureProfile(parsed, { keyId, now, maxAgeSeconds, maxFutureSk
 async function verifySignedMessage(message, rawBody, {
   expectedKeyId, resolvePublicKey, now, maxAgeSeconds, maxFutureSkewSeconds,
   replayLedger, replayScope, requiredComponents, requireRequestBinding = false,
+  correlationHeader = 'x-dii-mas-correlation-id',
 }) {
   bytes(rawBody, 'Message body');
   rejectDuplicateRawHeaders(message.rawHeaders ?? []);
@@ -105,7 +116,7 @@ async function verifySignedMessage(message, rawBody, {
   const requestHeaders = requireRequestBinding
     ? (typeof message.req?.getHeaders === 'function' ? message.req.getHeaders() : message.req?.headers)
     : message.headers;
-  const correlationId = headerValue(requestHeaders, 'x-mas-dii-correlation-id');
+  const correlationId = headerValue(requestHeaders, correlationHeader);
   assert(/^[A-Za-z0-9_-]{24,128}$/.test(correlationId), 'Correlation identifier is invalid.');
   const parseErrors = [];
   let parsed;
@@ -119,7 +130,7 @@ async function verifySignedMessage(message, rawBody, {
   }
   if (requireRequestBinding) {
     const base = parsed.value[0]?.[1]?.base ?? '';
-    for (const component of ['\"@status\":', '\"content-type\":', '\"content-digest\":', '\"@method\";req:', '\"@authority\";req:', '\"@path\";req:', '\"content-type\";req:', '\"content-digest\";req:', '\"x-mas-dii-correlation-id\";req:']) {
+    for (const component of ['\"@status\":', '\"content-type\":', '\"content-digest\":', '\"@method\";req:', '\"@authority\";req:', '\"@path\";req:', '\"content-type\";req:', '\"content-digest\";req:', `\"${correlationHeader}\";req:`]) {
       assert(base.includes(component), 'DII response is not bound to the original request.');
     }
   }
@@ -190,7 +201,7 @@ export function createMasDiiSignedTransport({
         host: target.host,
         'content-type': 'application/json',
         'content-digest': digestHeader(body),
-        'x-mas-dii-correlation-id': correlationId,
+        'x-dii-mas-correlation-id': correlationId,
         accept: 'application/json',
       };
       const request = { method, url: target.href, headers, body };
@@ -198,7 +209,7 @@ export function createMasDiiSignedTransport({
       await signAsRFC9421ToRequestOrResponse(request, {
         [DII_MAS_SIGNATURE_LABEL]: {
           key,
-          identifiers: REQUIRED_REQUEST_COMPONENTS,
+          identifiers: REGISTRATION_REQUEST_COMPONENTS,
           created,
           expiresAfter: freshness.maxAgeSeconds,
           nonce: randomBytes(24).toString('base64url'),
@@ -261,7 +272,7 @@ export function createMasDiiSignedTransport({
         ...freshness,
         replayLedger,
         replayScope: 'dii-response:' + target.origin + target.pathname,
-        requiredComponents: REQUIRED_RESPONSE_COMPONENTS,
+        requiredComponents: REGISTRATION_RESPONSE_COMPONENTS,
         requireRequestBinding: true,
       });
       assert(verifiedResponse.correlationId === correlationId,
@@ -357,7 +368,7 @@ export function createMasDiiSubjectResolutionTransport({
       host: target.host,
       'content-type': 'application/json',
       'content-digest': digestHeader(body),
-      'x-mas-dii-correlation-id': correlationId,
+      'x-dii-mas-correlation-id': correlationId,
       accept: 'application/json',
     };
     const request = { method: 'POST', url: target.href, headers, body };
@@ -365,7 +376,7 @@ export function createMasDiiSubjectResolutionTransport({
     await signAsRFC9421ToRequestOrResponse(request, {
       [DII_MAS_SIGNATURE_LABEL]: {
         key,
-        identifiers: REQUIRED_REQUEST_COMPONENTS,
+        identifiers: REGISTRATION_REQUEST_COMPONENTS,
         created,
         expiresAfter: freshness.maxAgeSeconds,
         nonce: randomBytes(24).toString('base64url'),
@@ -418,7 +429,7 @@ export function createMasDiiSubjectResolutionTransport({
       now, ...freshness,
       replayLedger,
       replayScope: 'dii-response:' + target.origin + target.pathname,
-      requiredComponents: REQUIRED_RESPONSE_COMPONENTS,
+      requiredComponents: REGISTRATION_RESPONSE_COMPONENTS,
       requireRequestBinding: true,
     });
     assert(verifiedResponse.correlationId === correlationId,
@@ -541,7 +552,7 @@ export function createMasDiiAuthorizationDecisionProvider({
       await signAsRFC9421ToRequestOrResponse(request, {
         [DII_MAS_SIGNATURE_LABEL]: {
           key,
-          identifiers: REQUIRED_REQUEST_COMPONENTS,
+          identifiers: AUTHORIZATION_REQUEST_COMPONENTS,
           created,
           expiresAfter: freshness.maxAgeSeconds,
           nonce: randomBytes(24).toString('base64url'),
@@ -594,8 +605,9 @@ export function createMasDiiAuthorizationDecisionProvider({
         now, ...freshness,
         replayLedger,
         replayScope: 'dii-response:' + target.origin + target.pathname,
-        requiredComponents: REQUIRED_RESPONSE_COMPONENTS,
+        requiredComponents: AUTHORIZATION_RESPONSE_COMPONENTS,
         requireRequestBinding: true,
+        correlationHeader: 'x-mas-dii-correlation-id',
       });
       assert(verifiedResponse.correlationId === correlationId,
         'DII authorization response is not bound to this request correlation.');
