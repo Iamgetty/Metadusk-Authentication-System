@@ -18,7 +18,7 @@ function harness(overrides = {}) {
   const calls = [];
   const presented = createMasRefreshToken({ random: () => Buffer.alloc(32, 1) });
   const refreshTokenService = {
-    async findTokenLocator(input) { calls.push(['locator', input]); return { tenantId: 'tenant-a', subjectRef: 'subject-a', familyId: 'family-a' }; },
+    async findTokenLocator(input) { calls.push(['locator', input]); return { tenantId: 'tenant-a', clientId: 'client-a', subjectRef: 'subject-a', familyId: 'family-a' }; },
     async findTokenFamily(input) { calls.push(['family', input]); return family; },
     async rotateToken(input) { calls.push(['rotate', input]); return { outcome: 'rotated', version: 2, successorTokenDigest: input.successorTokenDigest }; },
     ...overrides.refreshTokenService,
@@ -72,6 +72,13 @@ test('unknown or cross-tenant locator is denied without rotating', async () => {
   } } });
   assert.deepEqual(await crossTenant.service.refresh({ refreshToken: crossTenant.presented }, identity), { outcome: 'denied' });
   assert.equal(crossTenant.calls.some(x => x[0] === 'rotate'), false);
+
+  const crossClient = harness({ refreshTokenService: { async findTokenLocator() {
+    return { tenantId: 'tenant-a', clientId: 'client-b', subjectRef: 'subject-a', familyId: 'family-a' };
+  } } });
+  assert.deepEqual(await crossClient.service.refresh({ refreshToken: crossClient.presented }, identity), { outcome: 'denied' });
+  assert.equal(crossClient.calls.some(x => x[0] === 'family'), false);
+  assert.equal(crossClient.calls.some(x => x[0] === 'rotate'), false);
 });
 
 test('client binding and active session are required before rotation', async () => {
