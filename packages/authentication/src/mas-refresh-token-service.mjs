@@ -80,6 +80,7 @@ export function createMasRefreshTokenService({
       });
       if (!family || family.status !== 'active' || family.tenantId !== identity.tenantId ||
           family.subjectRef !== locator.subjectRef || family.familyId !== locator.familyId ||
+          family.clientId !== identity.clientId ||
           !Number.isSafeInteger(family.version) || family.version < 1 ||
           isMasRefreshFamilyExpired({ now, absoluteExpiresAt: family.absoluteExpiresAt, idleExpiresAt: family.idleExpiresAt })) {
         return Object.freeze({ outcome: 'denied' });
@@ -106,6 +107,7 @@ export function createMasRefreshTokenService({
       const rotation = await refreshTokenService.rotateToken({
         tenantId: identity.tenantId,
         subjectRef: family.subjectRef,
+        clientId: identity.clientId,
         familyId: family.familyId,
         currentTokenDigest: currentDigest,
         successorTokenDigest: successorDigest,
