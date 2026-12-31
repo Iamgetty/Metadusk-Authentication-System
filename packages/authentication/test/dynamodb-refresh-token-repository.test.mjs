@@ -77,7 +77,7 @@ test('rotation rejects compact epoch and session identity mismatches before tran
       } },
     });
     await assert.rejects(repository.rotateToken({
-      tenantId: 'tenant-a', subjectRef: 'subject-a', familyId: 'family-a',
+      tenantId: 'tenant-a', subjectRef: 'subject-a', clientId: 'client-a', familyId: 'family-a',
       currentTokenDigest: digestA, successorTokenDigest: digestB,
       expectedVersion: 1, rotatedAt: at, idempotencyRef: 'request-identity-check',
     }), /identity binding mismatch/);
