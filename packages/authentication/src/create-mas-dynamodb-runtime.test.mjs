@@ -167,6 +167,26 @@ test('unified runtime composes password authentication only with explicit DII, l
   assert.equal(runtime.passwordAuthenticationService.challengeService,runtime.totpRuntime.challengeService);
 });
 
+test('password authentication readiness requires the DII subject-resolution trust path', async () => {
+  const base = {
+    documentClient:{async send(){return {};}},
+    tableName:'metadusk-mas-session-state',
+    totpEnvelopeEncryption:{async encrypt(){return {};},async decrypt(){return Buffer.from('0123456789abcdef');}},
+    totpChallengeTtlSeconds:120,
+    subjectResolutionTransport:{async resolveSubject(){return {};},async healthCheck(){return true;}},
+    subjectLifecycleGuard:{async assertSubjectNotRevoked(){},async healthCheck(){return true;}},
+    abuseGuard:{async check(){return true;},async healthCheck(){return true;}},
+    riskPolicy:{async evaluate(){return {outcome:'allow'};},async healthCheck(){return true;}},
+    auditSink:{async append(){},async healthCheck(){return true;}},
+  };
+  const ready=createMasDynamoDbRuntime(base);
+  assert.equal(await ready.healthCheck(),true);
+  const missingTransportHealth=createMasDynamoDbRuntime({
+    ...base,subjectResolutionTransport:{async resolveSubject(){return {};}},
+  });
+  assert.equal(await missingTransportHealth.healthCheck(),false);
+});
+
 test('partial password authentication configuration fails closed',()=>{
   assert.throws(()=>createMasDynamoDbRuntime({
     documentClient:{async send(){return {};}},
