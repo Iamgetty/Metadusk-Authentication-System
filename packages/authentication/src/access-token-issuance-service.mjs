@@ -108,6 +108,25 @@ export class MasAccessTokenIssuanceService {
     this.createId = createId;
   }
 
+  async healthCheck() {
+    try {
+      const dependencies = [
+        this.sessionRepository.healthCheck,
+        this.authorizationDecisionProvider.healthCheck,
+        this.signingKeyProvider.healthCheck,
+      ];
+      if (dependencies.some(check => typeof check !== 'function')) return false;
+      const results = await Promise.all([
+        this.sessionRepository.healthCheck(),
+        this.authorizationDecisionProvider.healthCheck(),
+        this.signingKeyProvider.healthCheck(),
+      ]);
+      return results.every(value => value === true);
+    } catch {
+      return false;
+    }
+  }
+
   async issueAccessToken(input = {}) {
     exactKeys(input, ['tenantId', 'subjectRef', 'sessionId', 'audience', 'resource', 'requestedScopes'], 'Access-token request');
     text(input.tenantId, 'tenantId', 256);

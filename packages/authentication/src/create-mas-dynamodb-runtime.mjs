@@ -161,6 +161,10 @@ export function createMasDynamoDbRuntime(options = {}) {
       sessionRefresh.healthCheck(), diiResponseReplayLedger.healthCheck(), clientCredentialRepository.healthCheck(),
       ...(evidence ? [evidence.healthCheck()] : []),
       ...(refreshTokenService ? [refreshTokenService.healthCheck()] : []),
+      ...(options.accessTokenIssuanceService ? [
+        typeof options.accessTokenIssuanceService.healthCheck === 'function'
+          ? options.accessTokenIssuanceService.healthCheck() : false,
+      ] : []),
       ...(registration ? [registration.healthCheck()] : []),
       ...(totpRuntime ? [totpRuntime.healthCheck()] : []),
       ...(clientContextProvider ? [clientContextProvider.healthCheck()] : []),

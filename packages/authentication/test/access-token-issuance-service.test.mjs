@@ -25,7 +25,7 @@ function fixture(overrides = {}) {
   };
   let sessionReads = 0;
   const service = createMasAccessTokenIssuanceService({
-    sessionRepository: { async findSession(key) {
+    sessionRepository: { async healthCheck() { return overrides.sessionHealth !== false; }, async findSession(key) {
       assert.equal(key.tenantId, 'tenant-01');
       assert.equal(key.subjectRef, 'subject-01');
       assert.equal(key.sessionId, 'session-01');
@@ -33,12 +33,14 @@ function fixture(overrides = {}) {
       return { ...session, ...overrides.session, ...(sessionReads > 1 ? overrides.sessionAfterAuthorization : {}) };
     } },
     authorizationDecisionProvider: {
+      async healthCheck() { return overrides.authorizationHealth !== false; },
       async evaluateAuthorization(value) {
         assert.equal(value.subjectRef, session.subjectRef);
         return { ...decision, ...overrides.decision };
       },
     },
     signingKeyProvider: {
+      async healthCheck() { return overrides.signingHealth !== false; },
       async getActiveSigningKey() { return { kid: 'mas-test-key-01', privateKey: pair.privateKey }; },
     },
     policy: {
@@ -53,6 +55,15 @@ function fixture(overrides = {}) {
   });
   return { service, request, pair, session };
 }
+
+test('readiness requires healthy DynamoDB sessions, DII authorization and KMS signing', async () => {
+  const healthy = fixture();
+  assert.equal(await healthy.service.healthCheck(), true);
+  for (const dependency of ['sessionHealth', 'authorizationHealth', 'signingHealth']) {
+    const unhealthy = fixture({ [dependency]: false });
+    assert.equal(await unhealthy.service.healthCheck(), false, dependency);
+  }
+});
 
 test('issues a short-lived token only after active session and matching DII allow', async () => {
   const f = fixture();
