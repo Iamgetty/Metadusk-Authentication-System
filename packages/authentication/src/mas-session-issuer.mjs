@@ -25,13 +25,14 @@ export function createMasSessionIssuer({
   if(typeof accessTokenIssuanceService?.issueAccessToken!=='function') {
     throw new TypeError('A DII-backed MAS access-token issuance service is required.');
   }
-  if(typeof refreshTokenService?.createTokenFamily!=='function') {
-    throw new TypeError('A DII-guarded durable MAS refresh-token service is required.');
-  }
   if(randomBytes!==undefined&&typeof randomBytes!=='function') throw new TypeError('Refresh-token entropy provider must be a function.');
   if(!Number.isSafeInteger(sessionLifetimeSeconds)||sessionLifetimeSeconds<60||sessionLifetimeSeconds>86400) {
     throw new TypeError('MAS session lifetime must be explicitly configured between 60 and 86400 seconds.');
   }
+  if(typeof refreshTokenService?.createTokenFamily!=='function') {
+    throw new TypeError('A DII-guarded durable MAS refresh-token service is required.');
+  }
+  if(randomBytes!==undefined&&typeof randomBytes!=='function') throw new TypeError('Refresh-token entropy provider must be a function.');
   if(typeof clock!=='function'||typeof createId!=='function') throw new TypeError('Clock and session identifier providers are required.');
 
   return Object.freeze({
