@@ -6,9 +6,16 @@
   "exports": {
     ".": "./src/http-server.mjs",
     "./lambda-handler": "./src/lambda-handler.mjs",
-    "./lambda-entrypoint": "./src/lambda-entrypoint.mjs"
+    "./lambda-entrypoint": "./src/lambda-entrypoint.mjs",
+    "./production-dependencies": "./src/production-dependencies.mjs"
   },
   "scripts": {
     "test": "node --test"
+  },
+  "dependencies": {
+    "@aws-sdk/client-kms": "3.1192.0",
+    "@aws-sdk/client-ssm": "3.1192.0",
+    "@metadusk/mas-authentication": "0.1.0",
+    "@metadusk/mas-http-message-signatures": "0.1.0"
   }
 }
