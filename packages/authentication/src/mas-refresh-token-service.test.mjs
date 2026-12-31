@@ -6,7 +6,7 @@ import { createMasRefreshToken, digestMasRefreshToken } from './mas-refresh-toke
 const now = new Date('2026-12-30T12:00:00.000Z');
 const identity = Object.freeze({ tenantId: 'tenant-a', clientId: 'client-a' });
 const family = Object.freeze({
-  tenantId: 'tenant-a', subjectRef: 'subject-a', familyId: 'family-a', sessionId: 'session-a',
+  tenantId: 'tenant-a', subjectRef: 'subject-a', clientId: 'client-a', familyId: 'family-a', sessionId: 'session-a',
   status: 'active', version: 1, absoluteExpiresAt: '2027-01-29T12:00:00.000Z',
   idleExpiresAt: '2027-01-06T12:00:00.000Z',
 });
@@ -57,6 +57,7 @@ test('resolves a tenant-scoped opaque token, rotates once and issues a fresh acc
   assert.equal(h.calls.find(x => x[0] === 'locator')[1].tenantId, 'tenant-a');
   assert.equal(h.calls.find(x => x[0] === 'locator')[1].tokenDigest, digestMasRefreshToken(h.presented));
   assert.equal(h.calls.find(x => x[0] === 'rotate')[1].expectedVersion, 1);
+  assert.equal(h.calls.find(x => x[0] === 'rotate')[1].clientId, 'client-a');
   assert.equal(h.calls.find(x => x[0] === 'rotate')[1].successorTokenDigest, digestMasRefreshToken(result.refreshToken));
   assert.equal(h.calls.find(x => x[0] === 'access')[1].sessionId, 'session-a');
 });
