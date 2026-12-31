@@ -288,6 +288,41 @@ export async function authenticateDiiMtlsPeer(socket, { resolvePeer }) {
 }
 
 /**
+ * Second, subject-bound lifecycle fence for password authentication. It
+ * re-resolves the original tenant/principal/client tuple through DII and
+ * requires the same active subject reference; MAS never asserts lifecycle
+ * state from its own credential store.
+ */
+export function createMasDiiSubjectLifecycleGuard({ subjectResolutionTransport } = {}) {
+  assert(subjectResolutionTransport && typeof subjectResolutionTransport.resolveSubject === 'function',
+    'An authenticated MAS-to-DII subject-resolution transport is required.');
+  return Object.freeze({
+    async assertSubjectNotRevoked(input) {
+      assert(input && typeof input === 'object' && !Array.isArray(input) &&
+        Object.keys(input).length === 5 &&
+        ['tenantId', 'subjectRef', 'principalType', 'principalRef', 'clientId'].every(key => Object.hasOwn(input, key)),
+      'DII subject lifecycle context is invalid.');
+      requiredText(input.tenantId, 'tenantId', 256);
+      requiredText(input.subjectRef, 'subjectRef', 512);
+      requiredText(input.principalRef, 'principalRef', 512);
+      requiredText(input.clientId, 'clientId', 256);
+      assert(['person', 'service', 'organisation'].includes(input.principalType),
+        'DII subject lifecycle principal type is invalid.');
+      const current = await subjectResolutionTransport.resolveSubject({
+        tenantId: input.tenantId,
+        principalType: input.principalType,
+        principalRef: input.principalRef,
+        clientId: input.clientId,
+      });
+      assert(current?.status === 'active' && current.tenantId === input.tenantId &&
+        current.subjectRef === input.subjectRef,
+      'DII subject is no longer active or its subject binding changed.');
+      return true;
+    },
+  });
+}
+
+/**
  * MAS client for the dedicated DII subject-resolution endpoint. The same
  * independently supplied mTLS identity, RFC 9421 key trust, response trust and
  * freshness policy used by registration are required; no fallback is created.
