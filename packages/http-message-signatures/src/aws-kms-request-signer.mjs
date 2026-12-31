@@ -1,3 +1,7 @@
+import {
+  KMSClient, DescribeKeyCommand, GetPublicKeyCommand, ListResourceTagsCommand,
+  SignCommand, GenerateDataKeyCommand, DecryptCommand,
+} from '@aws-sdk/client-kms';
 import { createHash, createHmac, createPublicKey, verify as verifyEd25519 } from 'node:crypto';
 
 const sha256 = value => createHash('sha256').update(value).digest('hex');
@@ -22,6 +26,47 @@ function credentialShape(value) {
     sessionToken: value.Token,
     expiration,
   };
+}
+
+const KMS_COMMANDS = Object.freeze({
+  DescribeKey: DescribeKeyCommand,
+  GetPublicKey: GetPublicKeyCommand,
+  ListResourceTags: ListResourceTagsCommand,
+  Sign: SignCommand,
+  GenerateDataKey: GenerateDataKeyCommand,
+  Decrypt: DecryptCommand,
+});
+
+/**
+ * AWS SDK v3 KMS client for Lambda/private dual-stack runtimes. Credentials
+ * come only from the AWS SDK default provider chain (Lambda execution role);
+ * no IMDS probing or static credentials are used. Dual-stack is mandatory
+ * for the no-NAT MAS private-subnet egress design.
+ */
+export function createMasDiiKmsSdkClient({ region, client, clientFactory } = {}) {
+  region = required(region, 'AWS region');
+  if (region !== 'eu-north-1') throw new TypeError('MAS KMS runtime is restricted to eu-north-1.');
+  if (client !== undefined && typeof client?.send !== 'function') throw new TypeError('An AWS SDK KMS client is required.');
+  const sdkClient = client ?? (typeof clientFactory === 'function'
+    ? clientFactory({ region, useDualstackEndpoint: true })
+    : new KMSClient({ region, useDualstackEndpoint: true }));
+  if (!sdkClient || typeof sdkClient.send !== 'function') throw new TypeError('AWS KMS client factory returned an invalid client.');
+  return Object.freeze({
+    send(commandOrOperation) {
+      if (commandOrOperation && typeof commandOrOperation.operation === 'string') {
+        const Command = KMS_COMMANDS[commandOrOperation.operation];
+        if (!Command) throw new TypeError('Unsupported MAS KMS operation.');
+        return sdkClient.send(new Command(commandOrOperation.input ?? {}));
+      }
+      if (!commandOrOperation || typeof commandOrOperation.resolveMiddleware !== 'function') {
+        throw new TypeError('An AWS KMS command or supported operation is required.');
+      }
+      return sdkClient.send(commandOrOperation);
+    },
+    destroy() {
+      if (typeof sdkClient.destroy === 'function') sdkClient.destroy();
+    },
+  });
 }
 
 export function createMasDiiKmsRestClient({ region, fetchImpl = fetch } = {}) {
@@ -113,7 +158,9 @@ export async function createMasDiiKmsRequestSigner({ env = process.env, client, 
   const region = required(env.AWS_REGION, 'AWS_REGION');
   const kmsKeyId = required(env.MAS_DII_REQUEST_SIGNING_KMS_KEY_ID, 'MAS_DII_REQUEST_SIGNING_KMS_KEY_ID');
   const keyId = required(env.MAS_DII_REQUEST_SIGNING_KEY_ID, 'MAS_DII_REQUEST_SIGNING_KEY_ID');
-  const kms = client ?? createMasDiiKmsRestClient({ region, fetchImpl });
+  const kms = client ?? (env.AWS_LAMBDA_FUNCTION_NAME
+    ? createMasDiiKmsSdkClient({ region })
+    : createMasDiiKmsRestClient({ region, fetchImpl }));
   const send = (operation, input) => kms.send({ operation, input });
   const [description, publicResponse, tagResponse] = await Promise.all([
     send('DescribeKey', { KeyId: kmsKeyId }),
