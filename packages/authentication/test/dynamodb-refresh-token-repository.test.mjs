@@ -147,6 +147,7 @@ test('family creation atomically checks epoch and session and creates family plu
   const storedFamily = captured.input.TransactItems[2].Put.Item;
   // The adapter must recover sessionId from family reads to locate and validate the parent session.
   assert.equal(storedFamily.sessionId, record.sessionId);
+  assert.equal(storedFamily.clientId, record.clientId);
   assert.equal(Object.hasOwn(storedFamily, 'sessionHash'), false);
   const locator = captured.input.TransactItems[4].Put.Item;
   assert.equal(locator.entityType, 'refresh_token_locator');
