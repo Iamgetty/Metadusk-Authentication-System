@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import worker, { PER_SHARD_LIMIT } from '../src/index.mjs';
 
-function harness({ quotaDenied = false, quotaFailure = false, lambdaFailure = false, missingLambda = false } = {}) {
+function harness({ quotaDenied = false, quotaFailure = false, lambdaFailure = false, missingLambda = false, diiFingerprint } = {}) {
   const calls = [];
   const binding = {
     async fetch(url, init) {
@@ -29,7 +29,7 @@ function harness({ quotaDenied = false, quotaFailure = false, lambdaFailure = fa
       throw new Error('unexpected AWS host');
     },
   };
-  return { env: { MAS_AWS: missingLambda ? undefined : binding }, calls };
+  return { env: { MAS_AWS: missingLambda ? undefined : binding, DII_MTLS_CLIENT_CERT_SHA256: diiFingerprint }, calls };
 }
 
 test('routes allowlisted MAS HTTP requests through AWS federation without forwarding edge or AWS headers', async () => {
@@ -122,4 +122,90 @@ test('fails closed when Lambda invocation fails or the federated binding is abse
   const unavailable = await worker.fetch(new Request('https://edge.example/health/live'), missing.env);
   assert.equal(unavailable.status, 503);
   assert.equal(missing.calls.length, 0);
+});
+
+
+function withTlsClientAuth(request, fingerprint, overrides = {}) {
+  Object.defineProperty(request, 'cf', {
+    value: {
+      tlsClientAuth: {
+        certPresented: '1',
+        certVerified: 'SUCCESS',
+        certRevoked: '0',
+        certFingerprintSHA256: fingerprint,
+        ...overrides,
+      },
+    },
+  });
+  return request;
+}
+
+test('DII lifecycle route requires a verified, non-revoked, pinned client certificate before AWS invocation', async () => {
+  const fingerprint = 'A'.repeat(64);
+  const h = harness({ diiFingerprint: fingerprint });
+  const makeRequest = () => new Request('https://edge.example/v1/internal/dii/identity-lifecycle', {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      signature: 'dii-mas-v1=:AQIDBA==:',
+      'signature-input': 'dii-mas-v1=("\\\"@method\\\"" );created=1800000000;expires=1800000030;keyid="dii-mas-lifecycle-request-ed25519-v1";alg="ed25519"',
+      'content-digest': 'sha-256=:AQIDBA==:',
+      'x-mas-dii-correlation-id': 'correlation-test-123456',
+    },
+    body: JSON.stringify({ eventId: 'dii_evt_0123456789abcdef01234567' }),
+  });
+  const noCertificate = await worker.fetch(makeRequest(), h.env);
+  assert.equal(noCertificate.status, 401);
+  assert.equal(h.calls.length, 0);
+
+  const revoked = withTlsClientAuth(makeRequest(), fingerprint, { certRevoked: '1' });
+  const revokedResponse = await worker.fetch(revoked, h.env);
+  assert.equal(revokedResponse.status, 401);
+  assert.equal(h.calls.length, 0);
+
+  const wrongPeer = withTlsClientAuth(makeRequest(), 'B'.repeat(64));
+  const wrongPeerResponse = await worker.fetch(wrongPeer, h.env);
+  assert.equal(wrongPeerResponse.status, 401);
+  assert.equal(h.calls.length, 0);
+
+  const unconfigured = harness();
+  const unconfiguredResponse = await worker.fetch(
+    withTlsClientAuth(makeRequest(), fingerprint),
+    unconfigured.env,
+  );
+  assert.equal(unconfiguredResponse.status, 503);
+  assert.equal(unconfigured.calls.length, 0);
+});
+
+test('DII lifecycle route forwards only signed headers and Cloudflare-verified peer identity through IAM Lambda invocation', async () => {
+  const fingerprint = 'A'.repeat(64);
+  const h = harness({ diiFingerprint: fingerprint });
+  const request = withTlsClientAuth(new Request('https://edge.example/v1/internal/dii/identity-lifecycle', {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      signature: 'dii-mas-v1=:AQIDBA==:',
+      'signature-input': 'dii-mas-v1=("\\\"@method\\\"" );created=1800000000;expires=1800000030;keyid="dii-mas-lifecycle-request-ed25519-v1";alg="ed25519"',
+      'content-digest': 'sha-256=:AQIDBA==:',
+      'x-mas-dii-correlation-id': 'correlation-test-123456',
+      authorization: 'Basic should-not-forward',
+      cookie: 'session=should-not-forward',
+    },
+    body: JSON.stringify({ eventId: 'dii_evt_0123456789abcdef01234567' }),
+  }), fingerprint);
+  const response = await worker.fetch(request, h.env);
+  assert.equal(response.status, 200);
+  const event = h.calls.find(call => call.event)?.event;
+  assert.equal(event.path, '/v1/internal/dii/identity-lifecycle');
+  assert.equal(event.headers.host, 'edge.example');
+  assert.equal(event.headers.signature, request.headers.get('signature'));
+  assert.equal(event.headers['signature-input'], request.headers.get('signature-input'));
+  assert.equal(event.headers['content-digest'], request.headers.get('content-digest'));
+  assert.equal(event.headers['x-mas-dii-correlation-id',], undefined);
+  assert.equal(event.headers.authorization, undefined);
+  assert.equal(event.headers.cookie, undefined);
+  assert.equal(event.peerIdentity.serviceIdentity, 'spiffe://metadusk/dii/production');
+  assert.equal(event.peerIdentity.certificateFingerprintSha256, fingerprint);
+  assert.ok(Number.isFinite(Date.parse(event.peerIdentity.verifiedAt)));
+  assert.equal(atob(event.body), JSON.stringify({ eventId: 'dii_evt_0123456789abcdef01234567' }));
 });
