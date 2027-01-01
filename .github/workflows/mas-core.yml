@@ -25,7 +25,7 @@ jobs:
       - name: Install cfn-lint
         run: python -m pip install --disable-pip-version-check cfn-lint
       - name: Validate MAS production CloudFormation
-        run: cfn-lint --strict infra/mas-production-lambda.yaml
+        run: cfn-lint --regions eu-north-1 infra/mas-production-lambda.yaml
       - name: Start ephemeral DynamoDB Local
         run: |
           docker run --detach --name mas-dynamodb-local -p 8000:8000 amazon/dynamodb-local:latest -jar DynamoDBLocal.jar -sharedDb -inMemory
