@@ -5,7 +5,7 @@ WORKDIR ${LAMBDA_TASK_ROOT}
 
 # Copy workspace manifests and source together: the production composition
 # imports the MAS authentication and message-signature workspace packages.
-COPY package.json package-lock.json ./
+COPY package.json ./
 COPY packages/ ./packages/
 COPY services/ ./services/
 
