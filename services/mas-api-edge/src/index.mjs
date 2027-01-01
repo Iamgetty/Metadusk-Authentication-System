@@ -184,7 +184,7 @@ function forwardedLifecycleHeaders(request, url) {
     ['signature', /^dii-mas-v1=:/],
     ['signature-input', /^dii-mas-v1=\(/],
     ['content-digest', /^sha-256=:/],
-    ['x-mas-dii-correlation-id', /^[A-Za-z0-9._:-]{16,128}$/],
+    ['x-mas-dii-correlation-id', /^[A-Za-z0-9_-]{32,128}$/],
   ];
   for (const [name, pattern] of required) {
     const value = request.headers.get(name);
