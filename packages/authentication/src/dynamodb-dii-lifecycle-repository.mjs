@@ -42,7 +42,11 @@ function eventPayload(input) {
     'principalType', 'subjectRef', 'eventType', 'status', 'statusVersion',
     'reasonCode', 'createdAt',
   ];
-  return validateLifecycleEvent(Object.fromEntries(fields.map(field => [field, input[field]])));
+  const event = validateLifecycleEvent(Object.fromEntries(fields.map(field => [field, input[field]])));
+  if (event.identityId !== event.principalRef) {
+    throw new TypeError('DII lifecycle identity and principal references must match.');
+  }
+  return event;
 }
 function eventDigest(event) {
   const canonical = JSON.stringify([
