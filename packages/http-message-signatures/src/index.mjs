@@ -200,6 +200,9 @@ async function verifyMessage({ message, rawBody, request, role, tenantContext, p
   }
   const parsedValue = parsed.value[0][1];
   assertFreshnessParameters(parsedValue, { now, validateFreshness: options.validateFreshness, expectedKeyId: options.expectedKeyId });
+  if (options.requireCorrelationNonce === true && parsedValue.nonce !== correlation) {
+    fail('The RFC 9421 nonce must match the signed correlation identifier.', 'MAS_DII_CORRELATION_NONCE_MISMATCH');
+  }
   let verified = false;
   try {
     verified = await verifyRFC9421Signature(parsed.value, {
@@ -235,10 +238,11 @@ async function verifyMessage({ message, rawBody, request, role, tenantContext, p
     correlationId: correlation,
     created: parsedValue.created,
     expires: parsedValue.expires,
+    nonce: parsedValue.nonce ?? null,
   });
 }
 
-export async function signMasRequest({ request, rawBody, keyId, signer, created, expiresAfter }) {
+export async function signMasRequest({ request, rawBody, keyId, signer, created, expiresAfter, nonce }) {
   assertBytes(rawBody);
   if (!request || !keyId || typeof signer !== 'function' ||
       !Number.isSafeInteger(created) || !Number.isSafeInteger(expiresAfter) || expiresAfter <= 0) {
@@ -247,6 +251,9 @@ export async function signMasRequest({ request, rawBody, keyId, signer, created,
   requireSingleHeaders(request, ['host', 'content-type', CORRELATION_HEADER]);
   if (!getHeader(request, CORRELATION_HEADER)) fail('Correlation identifier is required.');
   setHeader(request, 'Content-Digest', await contentDigest(rawBody));
+  if (nonce !== undefined && (typeof nonce !== 'string' || !/^[A-Za-z0-9_-]{32,128}$/.test(nonce))) {
+    fail('Optional RFC 9421 nonce must be a base64url request correlation identifier.', 'MAS_DII_NONCE_INVALID');
+  }
   const key = {
     keyId,
     algorithm: { name: 'Ed25519' },
@@ -263,6 +270,7 @@ export async function signMasRequest({ request, rawBody, keyId, signer, created,
       identifiers: [...REQUEST_COMPONENTS],
       created,
       expiresAfter,
+      ...(nonce ? { nonce } : {}),
     },
   });
   return request;
