@@ -133,12 +133,21 @@ export function createMasAuthenticationHttpServer({ application, publicKeyProvid
           return send(response, 503, { error: 'dii_lifecycle_unavailable' });
         }
         const { value, rawBody } = await readJsonPayload(request);
-        const acknowledgement = await diiLifecycleIngress.handle(Object.freeze({
-          request,
-          rawBody: new Uint8Array(rawBody),
-          event: value,
-          peerIdentity: request.peerIdentity,
-        }));
+        let acknowledgement;
+        try {
+          acknowledgement = await diiLifecycleIngress.handle(Object.freeze({
+            request,
+            rawBody: new Uint8Array(rawBody),
+            event: value,
+            peerIdentity: request.peerIdentity,
+          }));
+        } catch (error) {
+          const status = [400, 401, 409].includes(error?.status) ? error.status : 503;
+          const code = status === 400 ? 'invalid_request'
+            : status === 401 ? 'dii_lifecycle_unauthorized'
+              : status === 409 ? 'dii_lifecycle_replayed' : 'dii_lifecycle_unavailable';
+          return send(response, status, { error: code });
+        }
         if (!validLifecycleAcknowledgement(acknowledgement) ||
             acknowledgement.eventId !== value.eventId) {
           return send(response, 503, { error: 'dii_lifecycle_unavailable' });
