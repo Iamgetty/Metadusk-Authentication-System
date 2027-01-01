@@ -50,7 +50,23 @@ Parameters:
   ResponsePublicKeyParameter:
     Type: String
     Default: /metadusk/mas/production/dii-authorization/response-public-key-pem
-    AllowedPattern: '^/metadusk/mas/production/[A-Za-z0-9._/-]+
+    AllowedPattern: '^/metadusk/mas/production/[A-Za-z0-9._/-]+$'
+  DiiLifecycleRequestPublicKeyParameter:
+    Type: String
+    Default: /metadusk/mas/production/dii-lifecycle/request-public-key-pem
+    AllowedPattern: '^/metadusk/mas/production/[A-Za-z0-9._/-]+$'
+  DiiLifecycleRequestKeyId:
+    Type: String
+    Default: ''
+    AllowedPattern: '^$|^[A-Za-z0-9._-]{1,128}$'
+  DiiLifecycleClientCertificateSha256:
+    Type: String
+    Default: ''
+    AllowedPattern: '^$|^[A-Fa-f0-9:]{64,95}$'
+  DiiLifecycleAuthority:
+    Type: String
+    Default: ''
+    AllowedPattern: '^$|^[A-Za-z0-9.-]{1,255}$'
   DummyClientVerifierParameter:
     Type: String
     AllowedPattern: '^/metadusk/mas/production/[A-Za-z0-9._/-]+$'
