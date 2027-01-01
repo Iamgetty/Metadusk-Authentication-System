@@ -137,6 +137,7 @@ export function createMasAuthenticationHttpServer({ application, publicKeyProvid
           request,
           rawBody: new Uint8Array(rawBody),
           event: value,
+          peerIdentity: request.peerIdentity,
         }));
         if (!validLifecycleAcknowledgement(acknowledgement) ||
             acknowledgement.eventId !== value.eventId) {
