@@ -23,7 +23,7 @@ function send(response, status, body, extraHeaders = {}) {
   response.end(payload);
 }
 
-async function readJson(request) {
+async function readJsonPayload(request) {
   const contentType = request.headers['content-type'] ?? '';
   if (!/^application\/json(?:\s*;|$)/i.test(contentType)) {
     const error = new Error('unsupported_media_type');
@@ -49,12 +49,22 @@ async function readJson(request) {
   try {
     const value = JSON.parse(Buffer.concat(chunks, length).toString('utf8'));
     if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error();
-    return value;
+    return Object.freeze({ value, rawBody: Buffer.concat(chunks, length) });
   } catch {
     const error = new Error('invalid_request');
     error.status = 400;
     throw error;
   }
+}
+
+async function readJson(request) {
+  return (await readJsonPayload(request)).value;
+}
+
+function validLifecycleAcknowledgement(value) {
+  return value && typeof value === 'object' && !Array.isArray(value) &&
+    value.acknowledged === true && typeof value.eventId === 'string' &&
+    ['applied', 'duplicate', 'stale'].includes(value.outcome);
 }
 
 function publicJwk(entry) {
@@ -75,7 +85,7 @@ function publicJwk(entry) {
  * by an operator-composed application; this server has no memory fallback,
  * fake identity, token shortcut, or DII trust bypass.
  */
-export function createMasAuthenticationHttpServer({ application, publicKeyProvider, requestContextProvider, clock = () => new Date() } = {}) {
+export function createMasAuthenticationHttpServer({ application, publicKeyProvider, requestContextProvider, diiLifecycleIngress, clock = () => new Date() } = {}) {
   if (!application || typeof application.healthCheck !== 'function') {
     throw new TypeError('A fully composed MAS authentication application is required.');
   }
@@ -91,6 +101,10 @@ export function createMasAuthenticationHttpServer({ application, publicKeyProvid
   if (!requestContextProvider || typeof requestContextProvider.resolve !== 'function' || typeof requestContextProvider.healthCheck !== 'function') {
     throw new TypeError('An authenticated MAS request-context provider is required.');
   }
+  if (diiLifecycleIngress && (typeof diiLifecycleIngress.handle !== 'function' ||
+      typeof diiLifecycleIngress.healthCheck !== 'function')) {
+    throw new TypeError('A fully authenticated DII lifecycle ingress provider is required.');
+  }
   if (typeof clock !== 'function') throw new TypeError('A valid clock function is required.');
 
   return createServer(async (request, response) => {
@@ -101,10 +115,10 @@ export function createMasAuthenticationHttpServer({ application, publicKeyProvid
         return send(response, 200, { status: 'live' });
       }
       if (request.method === 'GET' && path === '/health/ready') {
-        const [appReady, keysReady, clientAuthReady] = await Promise.all([
-          application.healthCheck(), publicKeyProvider.healthCheck(), requestContextProvider.healthCheck(),
-        ]);
-        const ready = appReady === true && keysReady === true && clientAuthReady === true;
+        const checks = [application.healthCheck(), publicKeyProvider.healthCheck(), requestContextProvider.healthCheck()];
+        if (diiLifecycleIngress) checks.push(diiLifecycleIngress.healthCheck());
+        const results = await Promise.all(checks);
+        const ready = results.every(value => value === true);
         return send(response, ready ? 200 : 503, { status: ready ? 'ready' : 'not_ready' });
       }
       if (request.method === 'GET' && path === '/.well-known/jwks.json') {
@@ -113,6 +127,22 @@ export function createMasAuthenticationHttpServer({ application, publicKeyProvid
           return send(response, 503, { error: 'key_set_unavailable' });
         }
         return send(response, 200, { keys: keys.map(publicJwk) });
+      }
+      if (request.method === 'POST' && path === '/v1/internal/dii/identity-lifecycle') {
+        if (!diiLifecycleIngress) {
+          return send(response, 503, { error: 'dii_lifecycle_unavailable' });
+        }
+        const { value, rawBody } = await readJsonPayload(request);
+        const acknowledgement = await diiLifecycleIngress.handle(Object.freeze({
+          request,
+          rawBody: new Uint8Array(rawBody),
+          event: value,
+        }));
+        if (!validLifecycleAcknowledgement(acknowledgement) ||
+            acknowledgement.eventId !== value.eventId) {
+          return send(response, 503, { error: 'dii_lifecycle_unavailable' });
+        }
+        return send(response, 200, acknowledgement);
       }
       const method = ROUTES.get(route);
       if (!method) return send(response, 404, { error: 'not_found' });
