@@ -33,38 +33,6 @@ Resources:
         - Key: Workload
           Value: MAS
 
-  MasAuthenticationLifecyclePolicy:
-    Type: AWS::ECR::LifecyclePolicy
-    Properties:
-      RepositoryName: !Ref MasAuthenticationRepository
-      LifecyclePolicyText: |
-        {
-          "rules": [
-            {
-              "rulePriority": 1,
-              "description": "Retain the latest 30 release images",
-              "selection": {
-                "tagStatus": "tagged",
-                "tagPrefixList": ["sha-"],
-                "countType": "imageCountMoreThan",
-                "countNumber": 30
-              },
-              "action": {"type": "expire"}
-            },
-            {
-              "rulePriority": 2,
-              "description": "Expire untagged build artifacts after 7 days",
-              "selection": {
-                "tagStatus": "untagged",
-                "countType": "sinceImagePushed",
-                "countUnit": "days",
-                "countNumber": 7
-              },
-              "action": {"type": "expire"}
-            }
-          ]
-        }
-
   MasGitHubEcrPublisherRole:
     Type: AWS::IAM::Role
     Properties:
