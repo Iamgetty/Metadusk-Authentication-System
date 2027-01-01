@@ -140,7 +140,6 @@ export function validateMasProductionEnvironment(env = process.env) {
   if (!/^[A-F0-9]{64}$/.test(serverFingerprint)) throw new TypeError('MAS_DII_SERVER_CERT_SHA256 must be a SHA-256 fingerprint.');
 
   const lifecycleRaw = [
-    env.MAS_DII_LIFECYCLE_REQUEST_PUBLIC_KEY_PARAMETER,
     env.MAS_DII_LIFECYCLE_REQUEST_KEY_ID,
     env.MAS_DII_LIFECYCLE_CLIENT_CERT_SHA256,
     env.MAS_DII_LIFECYCLE_AUTHORITY,
