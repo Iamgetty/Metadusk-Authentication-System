@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { generateKeyPairSync, sign as cryptoSign } from 'node:crypto';
+import { webcrypto } from 'node:crypto';
 import { signMasRequest } from '@metadusk/mas-http-message-signatures';
 import { createDiiLifecycleIngress } from '../src/dii-lifecycle-ingress.mjs';
 
@@ -14,6 +14,9 @@ const peerIdentity = {
   certificateFingerprintSha256: fingerprint,
   verifiedAt: now.toISOString(),
 };
+const keyPair = await webcrypto.subtle.generateKey(
+  { name: 'Ed25519' }, true, ['sign', 'verify'],
+);
 const event = Object.freeze({
   eventId: 'dii_evt_0123456789abcdef01234567',
   tenantId: 'tenant-a',
@@ -30,7 +33,7 @@ const event = Object.freeze({
 });
 
 function harness() {
-  const { publicKey, privateKey } = generateKeyPairSync('ed25519');
+  const { publicKey, privateKey } = keyPair;
   const consumedCorrelations = new Set();
   const appliedEvents = new Map();
   const replayCalls = [];
@@ -85,7 +88,8 @@ function harness() {
       request,
       rawBody,
       keyId,
-      signer: bytes => cryptoSign(null, Buffer.from(bytes), privateKey),
+      signer: bytes => webcrypto.subtle.sign('Ed25519', privateKey, bytes)
+        .then(signature => new Uint8Array(signature)),
       created: nowSeconds,
       expiresAfter: 60,
     });
