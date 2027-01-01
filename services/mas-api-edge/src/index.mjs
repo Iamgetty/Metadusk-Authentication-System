@@ -180,16 +180,16 @@ function lifecyclePeerIdentity(request, env, now) {
 function forwardedLifecycleHeaders(request, url) {
   const headers = Object.create(null);
   const required = [
-    ['content-type', /^application\\/json(?:\\s*;|$)/i],
+    ['content-type', /^application\/json(?:\s*;|$)/i],
     ['signature', /^dii-mas-v1=:/],
-    ['signature-input', /^dii-mas-v1=\\(/],
+    ['signature-input', /^dii-mas-v1=\(/],
     ['content-digest', /^sha-256=:/],
     ['x-mas-dii-correlation-id', /^[A-Za-z0-9._:-]{16,128}$/],
   ];
   for (const [name, pattern] of required) {
     const value = request.headers.get(name);
     if (typeof value !== 'string' || value.length < 1 || value.length > 8192 ||
-        /[\\r\\n,]/.test(value) || !pattern.test(value)) {
+        /[\r\n,]/.test(value) || !pattern.test(value)) {
       throw new TypeError('invalid_signed_lifecycle_request');
     }
     headers[name] = value;
