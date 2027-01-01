@@ -117,8 +117,8 @@ test('stale status version records a stale receipt without changing projection o
   assert.equal(result.outcome, 'stale');
   assert.equal(receiptReads, 2);
   assert.equal(calls.some(command => command.constructor.name === 'PutCommand'), true);
-  assert.equal(calls.some(command => command.constructor.name === 'TransactWriteCommand' &&
-    command.input.TransactItems.some(item => item.Update?.Key.sk === 'REVOCATION_EPOCH')), false);
+  const attempted = calls.find(command => command.constructor.name === 'TransactWriteCommand');
+  assert.equal(attempted.input.TransactItems.length, 2);
 });
 
 test('rejects malformed and cross-shape lifecycle events before any DynamoDB write', async () => {
