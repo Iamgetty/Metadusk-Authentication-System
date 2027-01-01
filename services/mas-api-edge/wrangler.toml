@@ -4,6 +4,9 @@ compatibility_date = "2026-12-31"
 workers_dev = true
 preview_urls = false
 
+[vars]
+DII_MTLS_CLIENT_CERT_SHA256 = "0acdd7ee8f359c71745eb54befd1241d48765a238979a14663bdf4cb02627341"
+
 # Required non-secret runtime variable for the internal DII lifecycle route:
 # DII_MTLS_CLIENT_CERT_SHA256 must pin the DII workload certificate fingerprint.
 # Do not configure the route until the DII client certificate and hostname mTLS
