@@ -57,16 +57,23 @@ Parameters:
     AllowedPattern: '^/metadusk/mas/production/[A-Za-z0-9._/-]+$'
   DiiLifecycleRequestKeyId:
     Type: String
-    Default: ''
-    AllowedPattern: '^$|^[A-Za-z0-9._-]{1,128}$'
+    Description: Required DII Ed25519 lifecycle request signing key identifier.
+    MinLength: 1
+    MaxLength: 128
+    AllowedPattern: '^[A-Za-z0-9._-]{1,128}$'
   DiiLifecycleClientCertificateSha256:
     Type: String
-    Default: ''
-    AllowedPattern: '^$|^[A-Fa-f0-9:]{64,95}$'
+    Description: Required SHA-256 fingerprint of the DII production mTLS client certificate.
+    MinLength: 64
+    MaxLength: 95
+    AllowedPattern: '^[A-Fa-f0-9:]{64,95}$'
   DiiLifecycleAuthority:
     Type: String
-    Default: ''
-    AllowedPattern: '^$|^[A-Za-z0-9.-]{1,255}$'
+    Description: Required MAS public hostname used as the signed DII lifecycle request authority.
+    Default: metadusk-mas.trademate.cfd
+    MinLength: 1
+    MaxLength: 255
+    AllowedPattern: '^[A-Za-z0-9.-]{1,255}$'
   DummyClientVerifierParameter:
     Type: String
     AllowedPattern: '^/metadusk/mas/production/[A-Za-z0-9._/-]+$'
