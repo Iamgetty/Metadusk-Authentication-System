@@ -52,6 +52,7 @@ test('accepts only the approved private DII listeners and explicit MAS productio
   assert.equal(config.totpRequired, true);
   assert.equal(config.policy.maxTokenLifetimeSeconds, 300);
   assert.equal(config.endpoints.registration, 'https://' + host + ':8790/v1/mas/identities');
+  assert.equal(config.diiLifecycle, null);
 });
 
 test('rejects public or incorrect DII endpoints and cross-host trust paths', () => {
@@ -108,4 +109,41 @@ test('rejects non-HTTPS token issuers and malformed key identities', () => {
   assert.throws(() => validateMasProductionEnvironment(environment({
     MAS_DII_RESPONSE_KEY_ID: 'unknown-key',
   })), /approved production identities/);
+});
+
+
+test('keeps DII lifecycle ingress disabled unless all peer, key and authority trust inputs are supplied', () => {
+  assert.throws(() => validateMasProductionEnvironment(environment({
+    MAS_DII_LIFECYCLE_REQUEST_KEY_ID: 'test-dii-lifecycle-key-v1',
+  })), /complete set/);
+  const config = validateMasProductionEnvironment(environment({
+    MAS_DII_LIFECYCLE_REQUEST_PUBLIC_KEY_PARAMETER: prefix + 'dii-lifecycle/request-public-key-pem',
+    MAS_DII_LIFECYCLE_REQUEST_KEY_ID: 'test-dii-lifecycle-key-v1',
+    MAS_DII_LIFECYCLE_CLIENT_CERT_SHA256: 'A'.repeat(64),
+    MAS_DII_LIFECYCLE_AUTHORITY: 'metadusk-mas-api-edge.metadusk.workers.dev',
+  }));
+  assert.equal(config.diiLifecycle.keyId, 'test-dii-lifecycle-key-v1');
+  assert.equal(config.diiLifecycle.peerFingerprint, 'A'.repeat(64));
+  assert.equal(config.diiLifecycle.authority, 'metadusk-mas-api-edge.metadusk.workers.dev');
+});
+
+test('rejects malformed DII lifecycle public-key path, fingerprint and authority', () => {
+  const complete = {
+    MAS_DII_LIFECYCLE_REQUEST_PUBLIC_KEY_PARAMETER: prefix + 'dii-lifecycle/request-public-key-pem',
+    MAS_DII_LIFECYCLE_REQUEST_KEY_ID: 'test-dii-lifecycle-key-v1',
+    MAS_DII_LIFECYCLE_CLIENT_CERT_SHA256: 'A'.repeat(64),
+    MAS_DII_LIFECYCLE_AUTHORITY: 'metadusk-mas-api-edge.metadusk.workers.dev',
+  };
+  assert.throws(() => validateMasProductionEnvironment(environment({
+    ...complete,
+    MAS_DII_LIFECYCLE_REQUEST_PUBLIC_KEY_PARAMETER: '/outside/dii/key',
+  })), /MAS production Parameter Store path/);
+  assert.throws(() => validateMasProductionEnvironment(environment({
+    ...complete,
+    MAS_DII_LIFECYCLE_CLIENT_CERT_SHA256: 'not-a-fingerprint',
+  })), /SHA-256 fingerprint/);
+  assert.throws(() => validateMasProductionEnvironment(environment({
+    ...complete,
+    MAS_DII_LIFECYCLE_AUTHORITY: 'https://edge.example/path',
+  })), /hostname without a port or path/);
 });
