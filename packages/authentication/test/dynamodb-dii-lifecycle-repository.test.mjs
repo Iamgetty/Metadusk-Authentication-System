@@ -121,8 +121,11 @@ test('stale status version records a stale receipt without changing projection o
   assert.equal(attempted.input.TransactItems.length, 2);
 });
 
-test('rejects malformed and cross-shape lifecycle events before any DynamoDB write', async () => {
+test('rejects malformed and cross-principal lifecycle events before any DynamoDB write', async () => {
   const { repository, calls } = harness(async () => ({}));
   await assert.rejects(repository.applyDiiLifecycleEvent({ ...event, tenantId: '' }));
+  await assert.rejects(repository.applyDiiLifecycleEvent({
+    ...event, identityId: 'dii_prn_zyxwvutsrqponmlk',
+  }), /identity and principal references must match/);
   assert.equal(calls.length, 0);
 });
