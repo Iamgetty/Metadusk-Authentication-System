@@ -117,7 +117,14 @@ export function createMasAuthenticationLambdaHandler(dependencies = {}) {
       const request = Readable.from(body.length ? [body] : []);
       if (peerIdentity) request.peerIdentity = peerIdentity;
       request.method = event.method;
-      request.url = event.path;
+      if (isDiiLifecycle) {
+        if (!/^[A-Za-z0-9.-]+(?::[0-9]{1,5})?$/.test(headers.host)) {
+          throw new TypeError('DII lifecycle authority is invalid.');
+        }
+        request.url = 'https://' + headers.host + event.path;
+      } else {
+        request.url = event.path;
+      }
       request.headers = headers;
       request.rawHeaders = Object.entries(headers).flatMap(([name, value]) => [name, value]);
 
