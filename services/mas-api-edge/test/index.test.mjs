@@ -201,7 +201,7 @@ test('DII lifecycle route forwards only signed headers and Cloudflare-verified p
   assert.equal(event.headers.signature, request.headers.get('signature'));
   assert.equal(event.headers['signature-input'], request.headers.get('signature-input'));
   assert.equal(event.headers['content-digest'], request.headers.get('content-digest'));
-  assert.equal(event.headers['x-mas-dii-correlation-id',], undefined);
+  assert.equal(event.headers['x-mas-dii-correlation-id'], 'correlation-test-123456');
   assert.equal(event.headers.authorization, undefined);
   assert.equal(event.headers.cookie, undefined);
   assert.equal(event.peerIdentity.serviceIdentity, 'spiffe://metadusk/dii/production');
