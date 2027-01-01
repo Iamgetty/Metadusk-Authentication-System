@@ -147,8 +147,8 @@ test('DII lifecycle route requires a verified, non-revoked, pinned client certif
     method: 'POST',
     headers: {
       'content-type': 'application/json',
-      signature: 'dii-mas-v1=:AQIDBA==:',
-      'signature-input': 'dii-mas-v1=("@method" "@authority" "@path" "content-type" "content-digest" "x-mas-dii-correlation-id");created=1800000000;expires=1800000030;keyid="test-dii-key-v1";alg="ed25519"',
+      signature: 'mas-dii-v1=:AQIDBA==:',
+      'signature-input': 'mas-dii-v1=("@method" "@authority" "@path" "content-type" "content-digest" "x-mas-dii-correlation-id");created=1800000000;expires=1800000030;keyid="test-dii-key-v1";alg="ed25519"',
       'content-digest': 'sha-256=:AQIDBA==:',
       'x-mas-dii-correlation-id': '123e4567-e89b-12d3-a456-426614174000',
     },
@@ -184,8 +184,8 @@ test('DII lifecycle route forwards only signed headers and Cloudflare-verified p
     method: 'POST',
     headers: {
       'content-type': 'application/json',
-      signature: 'dii-mas-v1=:AQIDBA==:',
-      'signature-input': 'dii-mas-v1=("@method" "@authority" "@path" "content-type" "content-digest" "x-mas-dii-correlation-id");created=1800000000;expires=1800000030;keyid="test-dii-key-v1";alg="ed25519"',
+      signature: 'mas-dii-v1=:AQIDBA==:',
+      'signature-input': 'mas-dii-v1=("@method" "@authority" "@path" "content-type" "content-digest" "x-mas-dii-correlation-id");created=1800000000;expires=1800000030;keyid="test-dii-key-v1";alg="ed25519"',
       'content-digest': 'sha-256=:AQIDBA==:',
       'x-mas-dii-correlation-id': '123e4567-e89b-12d3-a456-426614174000',
       authorization: 'Basic should-not-forward',

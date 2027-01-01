@@ -181,8 +181,8 @@ function forwardedLifecycleHeaders(request, url) {
   const headers = Object.create(null);
   const required = [
     ['content-type', /^application\/json(?:\s*;|$)/i],
-    ['signature', /^dii-mas-v1=:/],
-    ['signature-input', /^dii-mas-v1=\(/],
+    ['signature', /^mas-dii-v1=:/],
+    ['signature-input', /^mas-dii-v1=\(/],
     ['content-digest', /^sha-256=:/],
     ['x-mas-dii-correlation-id', /^[A-Za-z0-9_-]{32,128}$/],
   ];
