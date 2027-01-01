@@ -4,6 +4,11 @@ compatibility_date = "2026-12-31"
 workers_dev = true
 preview_urls = false
 
+# Required non-secret runtime variable for the internal DII lifecycle route:
+# DII_MTLS_CLIENT_CERT_SHA256 must pin the DII workload certificate fingerprint.
+# Do not configure the route until the DII client certificate and hostname mTLS
+# policy have been provisioned and independently verified.
+
 [[federated_credentials]]
 binding = "MAS_AWS"
 provider = "aws"
