@@ -25,34 +25,6 @@ Resources:
         ScanOnPush: true
       EncryptionConfiguration:
         EncryptionType: AES256
-      ImageLifecyclePolicy:
-        LifecyclePolicyText: |
-          {
-            "rules": [
-              {
-                "rulePriority": 1,
-                "description": "Retain the latest 30 release images",
-                "selection": {
-                  "tagStatus": "tagged",
-                  "tagPrefixList": ["sha-"],
-                  "countType": "imageCountMoreThan",
-                  "countNumber": 30
-                },
-                "action": {"type": "expire"}
-              },
-              {
-                "rulePriority": 2,
-                "description": "Expire untagged build artifacts after 7 days",
-                "selection": {
-                  "tagStatus": "untagged",
-                  "countType": "sinceImagePushed",
-                  "countUnit": "days",
-                  "countNumber": 7
-                },
-                "action": {"type": "expire"}
-              }
-            ]
-          }
       Tags:
         - Key: Project
           Value: Metadusk MAS
@@ -60,6 +32,38 @@ Resources:
           Value: production
         - Key: Workload
           Value: MAS
+
+  MasAuthenticationLifecyclePolicy:
+    Type: AWS::ECR::LifecyclePolicy
+    Properties:
+      RepositoryName: !Ref MasAuthenticationRepository
+      LifecyclePolicyText: |
+        {
+          "rules": [
+            {
+              "rulePriority": 1,
+              "description": "Retain the latest 30 release images",
+              "selection": {
+                "tagStatus": "tagged",
+                "tagPrefixList": ["sha-"],
+                "countType": "imageCountMoreThan",
+                "countNumber": 30
+              },
+              "action": {"type": "expire"}
+            },
+            {
+              "rulePriority": 2,
+              "description": "Expire untagged build artifacts after 7 days",
+              "selection": {
+                "tagStatus": "untagged",
+                "countType": "sinceImagePushed",
+                "countUnit": "days",
+                "countNumber": 7
+              },
+              "action": {"type": "expire"}
+            }
+          ]
+        }
 
   MasGitHubEcrPublisherRole:
     Type: AWS::IAM::Role
@@ -111,5 +115,5 @@ Outputs:
     Description: Immutable MAS authentication image repository.
     Value: !GetAtt MasAuthenticationRepository.RepositoryUri
   PublisherRoleArn:
-    Description: Configure this exact role ARN in the MAS publishing workflow.
+    Description: Role ARN assumed by the MAS image publishing workflow.
     Value: !GetAtt MasGitHubEcrPublisherRole.Arn
