@@ -62,14 +62,20 @@ test('active transition records lifecycle state without incrementing the revocat
 });
 
 test('same event ID and same signed payload is acknowledged as duplicate without a transaction', async () => {
+  const { createHash } = await import('node:crypto');
+  const digest = createHash('sha256').update(JSON.stringify([
+    event.eventId, event.tenantId, event.identityId, event.principalRef,
+    event.clientId, event.principalType, event.subjectRef, event.eventType,
+    event.status, event.statusVersion, event.reasonCode, event.createdAt,
+  ])).digest('hex');
   const { repository, calls } = harness(async command => {
     if (command.constructor.name === 'GetCommand') {
-      return { Item: { entityType: 'dii_lifecycle_event_receipt', eventDigest: 'x' } };
+      return { Item: { entityType: 'dii_lifecycle_event_receipt', eventDigest: digest, outcome: 'applied' } };
     }
     throw new Error('unexpected write');
   });
-  // Digest is checked separately in the collision test; this fixture is replaced below.
-  await assert.rejects(repository.applyDiiLifecycleEvent(event), /different payload/);
+  const result = await repository.applyDiiLifecycleEvent(event);
+  assert.equal(result.outcome, 'duplicate');
   assert.equal(calls.length, 1);
 });
 
@@ -84,22 +90,35 @@ test('event ID reuse with different payload is rejected', async () => {
 });
 
 test('stale status version records a stale receipt without changing projection or epoch', async () => {
+  const { compactMasRecordAttributes } = await import('../src/dynamodb-record-attributes.mjs');
+  const subjectHash = compactMasRecordAttributes({
+    tenantId: event.tenantId, subjectRef: event.subjectRef,
+  }, ['tenantId', 'subjectRef']).subjectHash;
+  let receiptReads = 0;
   const { repository, calls } = harness(async command => {
-    if (command.constructor.name === 'GetCommand' && command.input.Key.sk === 'EVENT#' + Buffer.from(event.eventId).toString('base64url')) return {};
-    if (command.constructor.name === 'GetCommand') {
-      return { Item: { entityType: 'dii_identity_lifecycle_projection', subjectHash: 'not-used' } };
+    if (command.constructor.name === 'GetCommand' && command.input.Key.sk.startsWith('EVENT#')) {
+      receiptReads += 1;
+      return {};
     }
     if (command.constructor.name === 'TransactWriteCommand') {
       const error = new Error('conditional conflict'); error.name = 'TransactionCanceledException'; throw error;
     }
+    if (command.constructor.name === 'GetCommand') {
+      return { Item: {
+        entityType: 'dii_identity_lifecycle_projection',
+        subjectHash,
+        statusVersion: 9,
+      } };
+    }
     if (command.constructor.name === 'PutCommand') return {};
     return {};
   });
-  // This path is exercised by a lower-version conditional conflict; the
-  // repository must not create a revocation epoch for a stale event.
   const result = await repository.applyDiiLifecycleEvent({ ...event, status: 'active', statusVersion: 1 });
-  assert.equal(result.outcome, 'applied');
-  assert.equal(calls.some(command => command.constructor.name === 'PutCommand'), false);
+  assert.equal(result.outcome, 'stale');
+  assert.equal(receiptReads, 2);
+  assert.equal(calls.some(command => command.constructor.name === 'PutCommand'), true);
+  assert.equal(calls.some(command => command.constructor.name === 'TransactWriteCommand' &&
+    command.input.TransactItems.some(item => item.Update?.Key.sk === 'REVOCATION_EPOCH')), false);
 });
 
 test('rejects malformed and cross-shape lifecycle events before any DynamoDB write', async () => {
