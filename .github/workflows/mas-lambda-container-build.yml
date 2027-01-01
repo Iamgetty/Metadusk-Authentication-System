@@ -19,6 +19,12 @@ on:
       - ".dockerignore"
       - ".github/workflows/mas-lambda-container-build.yml"
   workflow_dispatch:
+    inputs:
+      publish_image:
+        description: "Publish an immutable MAS image to the dedicated ECR repository"
+        required: true
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -42,3 +48,43 @@ jobs:
           tags: metadusk/mas-authentication-api:ci
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+  publish-image:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.publish_image
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Configure AWS credentials with repository-scoped OIDC
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::661406600284:role/MetaduskMASGitHubActionsECRPublisherRole
+          aws-region: eu-north-1
+      - name: Log in to dedicated MAS ECR
+        uses: aws-actions/amazon-ecr-login@v2
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+      - name: Build and publish immutable MAS image
+        id: publish
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: services/mas-authentication-api/Dockerfile
+          platforms: linux/amd64
+          push: true
+          tags: 661406600284.dkr.ecr.eu-north-1.amazonaws.com/metadusk/mas-authentication:sha-${{ github.sha }}
+          provenance: mode=max
+          sbom: true
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Report immutable image reference
+        env:
+          IMAGE_DIGEST: ${{ steps.publish.outputs.digest }}
+        run: |
+          test -n "$IMAGE_DIGEST"
+          echo "MAS_IMAGE_URI=661406600284.dkr.ecr.eu-north-1.amazonaws.com/metadusk/mas-authentication@${IMAGE_DIGEST}" >> "$GITHUB_STEP_SUMMARY"
+          echo "Published immutable MAS image digest: ${IMAGE_DIGEST}"
