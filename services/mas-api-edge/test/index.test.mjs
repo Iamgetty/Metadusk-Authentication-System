@@ -150,7 +150,7 @@ test('DII lifecycle route requires a verified, non-revoked, pinned client certif
       signature: 'dii-mas-v1=:AQIDBA==:',
       'signature-input': 'dii-mas-v1=("@method" "@authority" "@path" "content-type" "content-digest" "x-mas-dii-correlation-id");created=1800000000;expires=1800000030;keyid="test-dii-key-v1";alg="ed25519"',
       'content-digest': 'sha-256=:AQIDBA==:',
-      'x-mas-dii-correlation-id': 'correlation-test-123456',
+      'x-mas-dii-correlation-id': '123e4567-e89b-12d3-a456-426614174000',
     },
     body: JSON.stringify({ eventId: 'dii_evt_0123456789abcdef01234567' }),
   });
@@ -187,7 +187,7 @@ test('DII lifecycle route forwards only signed headers and Cloudflare-verified p
       signature: 'dii-mas-v1=:AQIDBA==:',
       'signature-input': 'dii-mas-v1=("@method" "@authority" "@path" "content-type" "content-digest" "x-mas-dii-correlation-id");created=1800000000;expires=1800000030;keyid="test-dii-key-v1";alg="ed25519"',
       'content-digest': 'sha-256=:AQIDBA==:',
-      'x-mas-dii-correlation-id': 'correlation-test-123456',
+      'x-mas-dii-correlation-id': '123e4567-e89b-12d3-a456-426614174000',
       authorization: 'Basic should-not-forward',
       cookie: 'session=should-not-forward',
     },
@@ -201,7 +201,7 @@ test('DII lifecycle route forwards only signed headers and Cloudflare-verified p
   assert.equal(event.headers.signature, request.headers.get('signature'));
   assert.equal(event.headers['signature-input'], request.headers.get('signature-input'));
   assert.equal(event.headers['content-digest'], request.headers.get('content-digest'));
-  assert.equal(event.headers['x-mas-dii-correlation-id'], 'correlation-test-123456');
+  assert.equal(event.headers['x-mas-dii-correlation-id'], '123e4567-e89b-12d3-a456-426614174000');
   assert.equal(event.headers.authorization, undefined);
   assert.equal(event.headers.cookie, undefined);
   assert.equal(event.peerIdentity.serviceIdentity, 'spiffe://metadusk/dii/production');
