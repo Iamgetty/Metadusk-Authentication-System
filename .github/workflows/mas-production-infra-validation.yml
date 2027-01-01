@@ -1,21 +1,23 @@
-name: MAS production Lambda infrastructure validation
+name: MAS production infrastructure validation
 
 on:
   pull_request:
     paths:
       - "infra/mas-production-lambda.yaml"
+      - "infra/mas-ecr-publishing.yaml"
       - ".github/workflows/mas-production-infra-validation.yml"
   push:
     branches: ["main"]
     paths:
       - "infra/mas-production-lambda.yaml"
+      - "infra/mas-ecr-publishing.yaml"
       - ".github/workflows/mas-production-infra-validation.yml"
 
 permissions:
   contents: read
 
 jobs:
-  validate-template:
+  validate-templates:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -23,5 +25,7 @@ jobs:
         uses: actions/checkout@v4
       - name: Install cfn-lint
         run: python -m pip install --disable-pip-version-check cfn-lint
-      - name: Validate CloudFormation template
-        run: cfn-lint --non-zero-exit-code error -r eu-north-1 -t infra/mas-production-lambda.yaml
+      - name: Validate MAS production templates
+        run: >-
+          cfn-lint --non-zero-exit-code error -r eu-north-1
+          -t infra/mas-production-lambda.yaml infra/mas-ecr-publishing.yaml
