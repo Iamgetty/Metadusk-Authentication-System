@@ -25,7 +25,7 @@ function fixture(overrides = {}) {
     async healthCheck() { return true; },
     ...overrides.requestContextProvider,
   };
-  return { application, publicKeyProvider, requestContextProvider };
+  return { application, publicKeyProvider, requestContextProvider, diiLifecycleIngress: overrides.diiLifecycleIngress };
 }
 
 async function withServer(options, run) {
@@ -129,4 +129,100 @@ test('rejects unauthenticated client context before invoking application operati
     assert.deepEqual(await response.json(),{outcome:'denied'});
     assert.equal(invoked,false);
   });
+});
+
+test('DII lifecycle ingress is unavailable unless a fully composed verifier and consumer provider is injected', async () => {
+  await withServer(fixture(), async base => {
+    const response = await fetch(base + '/v1/internal/dii/identity-lifecycle', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ eventId: 'dii_evt_0123456789abcdef01234567' }),
+    });
+    assert.equal(response.status, 503);
+    assert.deepEqual(await response.json(), { error: 'dii_lifecycle_unavailable' });
+  });
+  const f = fixture({ diiLifecycleIngress: { async handle() { return {}; }, async healthCheck() { return true; } } });
+  await withServer(f, async base => {
+    const ready = await fetch(base + '/health/ready');
+    assert.equal(ready.status, 200);
+  });
+});
+
+test('DII lifecycle ingress passes exact raw bytes to the injected authenticated ingress and returns only a matching durable acknowledgement', async () => {
+  const event = {
+    eventId: 'dii_evt_0123456789abcdef01234567',
+    tenantId: 'tenant-a',
+    identityId: 'dii_prn_abcdefghijklmnop',
+    principalRef: 'dii_prn_abcdefghijklmnop',
+    clientId: 'client-a',
+    principalType: 'person',
+    subjectRef: 'dii_sub_abcdefghijklmnop',
+    eventType: 'identity.status.changed',
+    status: 'suspended',
+    statusVersion: 2,
+    reasonCode: 'risk.review',
+    createdAt: 1800000000,
+  };
+  const raw = JSON.stringify(event);
+  let received;
+  const f = fixture({
+    diiLifecycleIngress: {
+      async healthCheck() { return true; },
+      async handle(input) {
+        received = input;
+        return {
+          acknowledged: true,
+          eventId: event.eventId,
+          outcome: 'applied',
+          revokedSessions: 2,
+          revokedRefreshTokenFamilies: 1,
+        };
+      },
+    },
+  });
+  await withServer(f, async base => {
+    const response = await fetch(base + '/v1/internal/dii/identity-lifecycle', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-mas-dii-correlation-id': 'correlation-test-1' },
+      body: raw,
+    });
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), {
+      acknowledged: true,
+      eventId: event.eventId,
+      outcome: 'applied',
+      revokedSessions: 2,
+      revokedRefreshTokenFamilies: 1,
+    });
+    assert.equal(Buffer.from(received.rawBody).toString('utf8'), raw);
+    assert.deepEqual(received.event, event);
+    assert.equal(received.request.method, 'POST');
+    assert.equal(new URL(received.request.url, 'http://mas.internal').pathname, '/v1/internal/dii/identity-lifecycle');
+  });
+});
+
+test('DII lifecycle ingress fails closed on invalid acknowledgement and unhealthy verifier/consumer provider', async () => {
+  const eventId = 'dii_evt_0123456789abcdef01234567';
+  const f = fixture({
+    diiLifecycleIngress: {
+      async healthCheck() { return false; },
+      async handle() { return { acknowledged: true, eventId: 'dii_evt_999999999999999999999999', outcome: 'applied' }; },
+    },
+  });
+  await withServer(f, async base => {
+    const ready = await fetch(base + '/health/ready');
+    assert.equal(ready.status, 503);
+    const response = await fetch(base + '/v1/internal/dii/identity-lifecycle', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ eventId }),
+    });
+    assert.equal(response.status, 503);
+    assert.deepEqual(await response.json(), { error: 'dii_lifecycle_unavailable' });
+  });
+});
+
+test('requires a complete DII lifecycle ingress provider when the feature is enabled', () => {
+  const f = fixture({ diiLifecycleIngress: { async handle() { return {}; } } });
+  assert.throws(() => createMasAuthenticationHttpServer(f), /fully authenticated DII lifecycle ingress provider/);
 });
