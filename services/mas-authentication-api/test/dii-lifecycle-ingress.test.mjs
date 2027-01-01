@@ -71,6 +71,7 @@ function harness() {
   });
   async function signedRequest(bodyEvent = event, {
     correlationId = '123e4567-e89b-12d3-a456-426614174000',
+    nonce = correlationId,
     url = 'https://' + authority + '/v1/internal/dii/identity-lifecycle',
     signedBody = JSON.stringify(bodyEvent),
   } = {}) {
@@ -92,6 +93,7 @@ function harness() {
         .then(signature => new Uint8Array(signature)),
       created: nowSeconds,
       expiresAfter: 60,
+      nonce,
     });
     return { request, rawBody, event: bodyEvent, peerIdentity };
   }
@@ -158,5 +160,17 @@ test('rejects a mismatch between the parsed event and the exact signed body', as
     signedBody: JSON.stringify({ ...event, status: 'active' }),
   });
   await assert.rejects(h.ingress.handle(signed), error => error.status === 400);
+  assert.equal(h.repositoryCalls.length, 0);
+});
+
+
+test('rejects a signed RFC 9421 nonce that does not equal the signed correlation header', async () => {
+  const h = harness();
+  const mismatched = await h.signedRequest(event, {
+    correlationId: '123e4567-e89b-12d3-a456-426614174000',
+    nonce: '123e4567-e89b-12d3-a456-426614174099',
+  });
+  await assert.rejects(h.ingress.handle(mismatched), error => error.status === 401);
+  assert.equal(h.replayCalls.length, 0);
   assert.equal(h.repositoryCalls.length, 0);
 });
