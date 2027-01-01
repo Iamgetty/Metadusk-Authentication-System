@@ -223,6 +223,7 @@ Resources:
       MemorySize: !Ref FunctionMemorySize
       Timeout: !Ref FunctionTimeoutSeconds
       VpcConfig:
+        Ipv6AllowedForDualStack: true
         SubnetIds: !Ref SubnetIds
         SecurityGroupIds: !Ref SecurityGroupIds
       Environment:
