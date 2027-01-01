@@ -1,0 +1,85 @@
+name: MAS Lambda image publish
+
+on:
+  pull_request:
+    paths:
+      - "packages/**"
+      - "services/mas-authentication-api/**"
+      - "package.json"
+      - "package-lock.json"
+      - ".dockerignore"
+      - ".github/workflows/mas-lambda-image-publish.yml"
+  push:
+    branches: ["main"]
+    paths:
+      - "packages/**"
+      - "services/mas-authentication-api/**"
+      - "package.json"
+      - "package-lock.json"
+      - ".dockerignore"
+      - ".github/workflows/mas-lambda-image-publish.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: mas-image-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build and validate image
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+      - name: Build image without publishing
+        if: github.event_name == 'pull_request'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: services/mas-authentication-api/Dockerfile
+          platforms: linux/amd64
+          push: false
+          tags: metadusk/mas-authentication-api:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  publish:
+    name: Publish immutable image to MAS ECR
+    if: github.event_name != 'pull_request'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Configure AWS credentials through GitHub OIDC
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::661406600284:role/MetaduskMASGitHubActionsECRPublisherRole
+          aws-region: eu-north-1
+      - name: Log in to Amazon ECR
+        id: login-ecr
+        uses: aws-actions/amazon-ecr-login@v2
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+      - name: Build and push immutable commit image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: services/mas-authentication-api/Dockerfile
+          platforms: linux/amd64
+          push: true
+          tags: ${{ steps.login-ecr.outputs.registry }}/metadusk/mas-authentication:sha-${{ github.sha }}
+          provenance: true
+          sbom: true
+          cache-from: type=gha
