@@ -6,6 +6,8 @@ const PER_SHARD_LIMIT = Math.floor(MONTHLY_INVOCATION_LIMIT / QUOTA_SHARDS);
 const TABLE_NAME = 'metadusk-mas-session-state';
 const AWS_REGION = 'eu-north-1';
 const LAMBDA_ARN = 'arn:aws:lambda:eu-north-1:661406600284:function:metadusk-mas-authentication';
+const DII_LIFECYCLE_PATH = '/v1/internal/dii/identity-lifecycle';
+const DII_SERVICE_IDENTITY = 'spiffe://metadusk/dii/production';
 const ALLOWED_ROUTES = new Set([
   'GET /health/live',
   'GET /health/ready',
@@ -15,6 +17,7 @@ const ALLOWED_ROUTES = new Set([
   'POST /v1/token/refresh',
   'POST /v1/logout',
   'POST /v1/registration',
+  'POST ' + DII_LIFECYCLE_PATH,
 ]);
 const RESPONSE_HEADERS = new Set([
   'content-type', 'cache-control', 'x-content-type-options',
@@ -150,6 +153,52 @@ function forwardedHeaders(request) {
   return headers;
 }
 
+function lifecyclePeerIdentity(request, env, now) {
+  const expected = String(env?.DII_MTLS_CLIENT_CERT_SHA256 ?? '').replaceAll(':', '').toUpperCase();
+  if (!/^[A-F0-9]{64}$/.test(expected)) {
+    return { status: 503, error: 'service_unavailable' };
+  }
+  const tls = request.cf?.tlsClientAuth;
+  if (!tls || tls.certPresented !== '1' || tls.certVerified !== 'SUCCESS' ||
+      tls.certRevoked !== '0') {
+    return { status: 401, error: 'unauthorized' };
+  }
+  const fingerprint = String(tls.certFingerprintSHA256 ?? '').replaceAll(':', '').toUpperCase();
+  if (!/^[A-F0-9]{64}$/.test(fingerprint) || fingerprint !== expected) {
+    return { status: 401, error: 'unauthorized' };
+  }
+  return {
+    status: 200,
+    peerIdentity: Object.freeze({
+      serviceIdentity: DII_SERVICE_IDENTITY,
+      certificateFingerprintSha256: fingerprint,
+      verifiedAt: now.toISOString(),
+    }),
+  };
+}
+
+function forwardedLifecycleHeaders(request, url) {
+  const headers = Object.create(null);
+  const required = [
+    ['content-type', /^application\\/json(?:\\s*;|$)/i],
+    ['signature', /^dii-mas-v1=:/],
+    ['signature-input', /^dii-mas-v1=\\(/],
+    ['content-digest', /^sha-256=:/],
+    ['x-mas-dii-correlation-id', /^[A-Za-z0-9._:-]{16,128}$/],
+  ];
+  for (const [name, pattern] of required) {
+    const value = request.headers.get(name);
+    if (typeof value !== 'string' || value.length < 1 || value.length > 8192 ||
+        /[\\r\\n,]/.test(value) || !pattern.test(value)) {
+      throw new TypeError('invalid_signed_lifecycle_request');
+    }
+    headers[name] = value;
+  }
+  headers.host = url.host;
+  headers['x-request-id'] = crypto.randomUUID();
+  return headers;
+}
+
 function lambdaPayload(response) {
   if (!response || response.version !== 'mas-edge-response-v1' ||
       !Number.isInteger(response.statusCode) || response.statusCode < 100 || response.statusCode > 599 ||
@@ -183,6 +232,18 @@ export default {
       return json({ error: 'service_unavailable' }, 503);
     }
 
+    const isDiiLifecycle = url.pathname === DII_LIFECYCLE_PATH;
+    const now = new Date();
+    let peerIdentity;
+    let headers;
+    if (isDiiLifecycle) {
+      const peer = lifecyclePeerIdentity(request, env, now);
+      if (peer.status !== 200) return json({ error: peer.error }, peer.status);
+      peerIdentity = peer.peerIdentity;
+      try { headers = forwardedLifecycleHeaders(request, url); }
+      catch { return json({ error: 'invalid_request' }, 400); }
+    }
+
     let body;
     try { body = await boundedBody(request); }
     catch (error) {
@@ -196,7 +257,6 @@ export default {
     }
     if (!isPost && body.length > 0) return json({ error: 'invalid_request' }, 400);
 
-    const now = new Date();
     try {
       const allowed = await reserveMonthlyQuota(binding, now);
       if (!allowed) return json({ error: 'rate_limit_exceeded' }, 429, { 'retry-after': '3600' });
@@ -205,9 +265,10 @@ export default {
         version: 'mas-edge-v1',
         method: request.method,
         path: url.pathname,
-        headers: forwardedHeaders(request),
+        headers: isDiiLifecycle ? headers : forwardedHeaders(request),
         body: base64(body),
         isBase64Encoded: true,
+        ...(isDiiLifecycle ? { peerIdentity } : {}),
       };
       const invokeBody = JSON.stringify(payload);
       const invokeResponse = await awsRequest(
