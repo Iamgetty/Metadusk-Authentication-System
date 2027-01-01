@@ -154,6 +154,7 @@ test('Lambda edge adapter preserves signed DII headers and the pinned mTLS peer 
   assert.deepEqual(JSON.parse(response.body), { acknowledged: true, eventId, outcome: 'applied' });
   assert.deepEqual(received.peerIdentity, peerIdentity);
   assert.equal(received.request.headers.host, 'metadusk-mas-api-edge.metadusk.workers.dev');
+  assert.equal(received.request.url, 'https://metadusk-mas-api-edge.metadusk.workers.dev/v1/internal/dii/identity-lifecycle');
   assert.equal(received.request.headers.signature, 'dii-mas-v1=:AQIDBA==:');
   assert.equal(received.request.headers['signature-input'].startsWith('dii-mas-v1='), true);
   assert.equal(Buffer.from(received.rawBody).toString('utf8'), rawBody);
