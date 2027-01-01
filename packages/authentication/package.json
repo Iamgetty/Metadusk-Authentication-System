@@ -68,7 +68,8 @@
     "./mas-refresh-token-policy": "./src/mas-refresh-token-policy.mjs",
     "./mas-refresh-token-service": "./src/mas-refresh-token-service.mjs",
     "./mas-basic-client-context-provider": "./src/mas-basic-client-context-provider.mjs",
-    "./mas-client-credential-provisioning-service": "./src/mas-client-credential-provisioning-service.mjs"
+    "./mas-client-credential-provisioning-service": "./src/mas-client-credential-provisioning-service.mjs",
+    "./dynamodb-dii-lifecycle-repository": "./src/dynamodb-dii-lifecycle-repository.mjs"
   },
   "scripts": {
     "test": "node --test"
