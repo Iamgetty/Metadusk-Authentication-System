@@ -359,7 +359,9 @@ test('family lookup fails closed when stored tenant, subject or family bindings 
 });
 
 
-test('refresh-family lookup hydrates compact identity references before parent-session validation', async () => {
+test('refresh-family lookup hydrates compact identity references before parent-session validation', async t => {
+  // Keep the fixed fixture inside its validity window regardless of CI date.
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse(at) });
   const record = familyRecord();
   const storedFamily = compactMasRecordAttributes(record, ['tenantId', 'subjectRef', 'familyId']);
   const repository = new DynamoDbRefreshTokenRepository({
