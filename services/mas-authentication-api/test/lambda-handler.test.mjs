@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { generateKeyPairSync } from 'node:crypto';
 import { createMasAuthenticationLambdaHandler } from '../src/lambda-handler.mjs';
 
-function harness() {
+function harness({ diiLifecycleIngress } = {}) {
   const calls = [];
   const { publicKey } = generateKeyPairSync('ed25519');
   const application = {
@@ -30,7 +30,7 @@ function harness() {
     async healthCheck() { return true; },
   };
   return {
-    handler: createMasAuthenticationLambdaHandler({ application, publicKeyProvider, requestContextProvider }),
+    handler: createMasAuthenticationLambdaHandler({ application, publicKeyProvider, requestContextProvider, diiLifecycleIngress }),
     calls,
   };
 }
@@ -99,4 +99,103 @@ test('Lambda adapter enforces body limit and preserves the HTTP boundary 404 beh
     headers: {}, body: '', isBase64Encoded: false,
   });
   assert.equal(missing.statusCode, 404);
+});
+
+
+test('Lambda edge adapter preserves signed DII headers and the pinned mTLS peer assertion for the internal ingress', async () => {
+  const eventId = 'dii_evt_0123456789abcdef01234567';
+  const peerIdentity = {
+    serviceIdentity: 'spiffe://metadusk/dii/production',
+    certificateFingerprintSha256: 'A'.repeat(64),
+    verifiedAt: '2027-01-01T00:00:00.000Z',
+  };
+  let received;
+  const h = harness({
+    diiLifecycleIngress: {
+      async healthCheck() { return true; },
+      async handle(input) {
+        received = input;
+        return { acknowledged: true, eventId, outcome: 'applied' };
+      },
+    },
+  });
+  const rawBody = JSON.stringify({
+    eventId,
+    tenantId: 'tenant-a',
+    identityId: 'dii_prn_abcdefghijklmnop',
+    principalRef: 'dii_prn_abcdefghijklmnop',
+    clientId: 'mas-client-a',
+    principalType: 'person',
+    subjectRef: 'dii_sub_abcdefghijklmnop',
+    eventType: 'identity.status.changed',
+    status: 'suspended',
+    statusVersion: 2,
+    reasonCode: 'risk.review',
+    createdAt: 1800000000,
+  });
+  const response = await h.handler({
+    version: 'mas-edge-v1',
+    method: 'POST',
+    path: '/v1/internal/dii/identity-lifecycle',
+    headers: {
+      host: 'metadusk-mas-api-edge.metadusk.workers.dev',
+      'content-type': 'application/json',
+      signature: 'dii-mas-v1=:AQIDBA==:',
+      'signature-input': 'dii-mas-v1=("@method" "@authority" "@path" "content-type" "content-digest" "x-mas-dii-correlation-id");created=1800000000;expires=1800000030;keyid="test-dii-key-v1";alg="ed25519"',
+      'content-digest': 'sha-256=:AQIDBA==:',
+      'x-mas-dii-correlation-id': 'correlation-test-123456',
+      'x-request-id': 'edge-request-123',
+    },
+    body: Buffer.from(rawBody).toString('base64'),
+    isBase64Encoded: true,
+    peerIdentity,
+  });
+  assert.equal(response.statusCode, 200);
+  assert.deepEqual(JSON.parse(response.body), { acknowledged: true, eventId, outcome: 'applied' });
+  assert.deepEqual(received.peerIdentity, peerIdentity);
+  assert.equal(received.request.headers.host, 'metadusk-mas-api-edge.metadusk.workers.dev');
+  assert.equal(received.request.headers.signature, 'dii-mas-v1=:AQIDBA==:');
+  assert.equal(received.request.headers['signature-input'].startsWith('dii-mas-v1='), true);
+  assert.equal(Buffer.from(received.rawBody).toString('utf8'), rawBody);
+});
+
+test('Lambda edge adapter rejects internal lifecycle events without the exact DII peer assertion and signed headers', async () => {
+  const h = harness();
+  const base = {
+    version: 'mas-edge-v1',
+    method: 'POST',
+    path: '/v1/internal/dii/identity-lifecycle',
+    headers: {
+      host: 'metadusk-mas-api-edge.metadusk.workers.dev',
+      'content-type': 'application/json',
+      signature: 'dii-mas-v1=:AQIDBA==:',
+      'signature-input': 'dii-mas-v1=("@method");created=1800000000;expires=1800000030;keyid="test-dii-key-v1";alg="ed25519"',
+      'content-digest': 'sha-256=:AQIDBA==:',
+      'x-mas-dii-correlation-id': 'correlation-test-123456',
+    },
+    body: '{}',
+    isBase64Encoded: false,
+  };
+  const missingPeer = await h.handler(base);
+  assert.equal(missingPeer.statusCode, 400);
+  const badPeer = await h.handler({
+    ...base,
+    peerIdentity: {
+      serviceIdentity: 'spiffe://metadusk/other/production',
+      certificateFingerprintSha256: 'A'.repeat(64),
+      verifiedAt: '2027-01-01T00:00:00.000Z',
+    },
+  });
+  assert.equal(badPeer.statusCode, 400);
+  const missingHeader = await h.handler({
+    ...base,
+    headers: { host: base.headers.host, 'content-type': 'application/json' },
+    peerIdentity: {
+      serviceIdentity: 'spiffe://metadusk/dii/production',
+      certificateFingerprintSha256: 'A'.repeat(64),
+      verifiedAt: '2027-01-01T00:00:00.000Z',
+    },
+  });
+  assert.equal(missingHeader.statusCode, 400);
+  assert.equal(h.calls.length, 0);
 });

@@ -4,8 +4,13 @@ import { createMasAuthenticationHttpServer } from './http-server.mjs';
 const MAX_BODY_BYTES = 16 * 1024;
 const EDGE_EVENT_VERSION = 'mas-edge-v1';
 const EDGE_RESPONSE_VERSION = 'mas-edge-response-v1';
+const DII_LIFECYCLE_PATH = '/v1/internal/dii/identity-lifecycle';
+const DII_SERVICE_IDENTITY = 'spiffe://metadusk/dii/production';
 const ALLOWED_HEADERS = new Set([
   'authorization', 'content-type', 'x-request-id', 'accept', 'user-agent',
+]);
+const INTERNAL_HEADERS = new Set([
+  'host', 'signature', 'signature-input', 'content-digest', 'x-mas-dii-correlation-id',
 ]);
 
 function jsonResponse(statusCode, body) {
@@ -29,14 +34,14 @@ function exactObject(value, keys, field) {
   }
 }
 
-function normalizeHeaders(input) {
+function normalizeHeaders(input, { allowInternal = false } = {}) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) {
     throw new TypeError('MAS edge headers are required.');
   }
   const headers = Object.create(null);
   for (const [rawName, rawValue] of Object.entries(input)) {
     const name = rawName.toLowerCase();
-    if (!ALLOWED_HEADERS.has(name) || typeof rawValue !== 'string' ||
+    if (!(ALLOWED_HEADERS.has(name) || (allowInternal && INTERNAL_HEADERS.has(name))) || typeof rawValue !== 'string' ||
         rawValue.length > 8192 || rawValue.includes('\r') || rawValue.includes('\n') ||
         Object.hasOwn(headers, name)) {
       throw new TypeError('MAS edge headers are invalid.');
@@ -44,6 +49,23 @@ function normalizeHeaders(input) {
     headers[name] = rawValue;
   }
   return headers;
+}
+
+function validatePeerIdentity(value) {
+  exactObject(value, ['serviceIdentity', 'certificateFingerprintSha256', 'verifiedAt'], 'MAS DII peer identity');
+  if (value.serviceIdentity !== DII_SERVICE_IDENTITY ||
+      typeof value.certificateFingerprintSha256 !== 'string' ||
+      !/^[A-F0-9]{64}$/.test(value.certificateFingerprintSha256) ||
+      typeof value.verifiedAt !== 'string' ||
+      !Number.isFinite(Date.parse(value.verifiedAt)) ||
+      new Date(value.verifiedAt).toISOString() !== value.verifiedAt) {
+    throw new TypeError('MAS DII peer identity is invalid.');
+  }
+  return Object.freeze({
+    serviceIdentity: value.serviceIdentity,
+    certificateFingerprintSha256: value.certificateFingerprintSha256,
+    verifiedAt: value.verifiedAt,
+  });
 }
 
 function requestBody(event) {
@@ -70,7 +92,7 @@ export function createMasAuthenticationLambdaHandler(dependencies = {}) {
   const server = createMasAuthenticationHttpServer(dependencies);
   return async function handler(event) {
     try {
-      exactObject(event, ['version', 'method', 'path', 'headers', 'body', 'isBase64Encoded'], 'MAS edge event');
+      exactObject(event, ['version', 'method', 'path', 'headers', 'body', 'isBase64Encoded', 'peerIdentity'], 'MAS edge event');
       if (event.version !== EDGE_EVENT_VERSION ||
           typeof event.method !== 'string' || !/^(GET|POST)$/.test(event.method) ||
           typeof event.path !== 'string' || !/^\/[A-Za-z0-9._~!$&'()*+,;=:@%/-]*$/.test(event.path) ||
@@ -78,9 +100,22 @@ export function createMasAuthenticationLambdaHandler(dependencies = {}) {
           typeof event.isBase64Encoded !== 'boolean') {
         return jsonResponse(400, { error: 'invalid_request' });
       }
-      const headers = normalizeHeaders(event.headers);
+      const isDiiLifecycle = event.method === 'POST' && event.path === DII_LIFECYCLE_PATH;
+      if (!isDiiLifecycle && Object.hasOwn(event, 'peerIdentity')) {
+        throw new TypeError('Peer identity is only accepted for the internal DII lifecycle route.');
+      }
+      const peerIdentity = isDiiLifecycle ? validatePeerIdentity(event.peerIdentity) : undefined;
+      const headers = normalizeHeaders(event.headers, { allowInternal: isDiiLifecycle });
+      if (isDiiLifecycle) {
+        for (const name of ['host', 'content-type', 'signature', 'signature-input', 'content-digest', 'x-mas-dii-correlation-id']) {
+          if (typeof headers[name] !== 'string' || !headers[name]) {
+            throw new TypeError('Signed DII lifecycle headers are incomplete.');
+          }
+        }
+      }
       const body = requestBody(event);
       const request = Readable.from(body.length ? [body] : []);
+      if (peerIdentity) request.peerIdentity = peerIdentity;
       request.method = event.method;
       request.url = event.path;
       request.headers = headers;
