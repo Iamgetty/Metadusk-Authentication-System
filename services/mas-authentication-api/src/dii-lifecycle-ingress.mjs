@@ -1,4 +1,4 @@
-import { createPublicKey, verify as cryptoVerify } from 'node:crypto';
+import { webcrypto } from 'node:crypto';
 import { createDiiLifecycleRevocationConsumer, validateLifecycleEvent } from '@metadusk/mas-auth-state/dii-lifecycle-revocation-consumer';
 import { verifyMasRequest } from '@metadusk/mas-http-message-signatures';
 
@@ -51,10 +51,11 @@ export function createDiiLifecycleIngress({
   if (!KEY_ID.test(expectedKeyId)) throw new TypeError('DII lifecycle request key ID is invalid.');
   const fingerprint = String(expectedPeerFingerprintSha256 ?? '').replaceAll(':', '').toUpperCase();
   if (!FINGERPRINT.test(fingerprint)) throw new TypeError('A pinned DII mTLS client fingerprint is required.');
-  const publicKey = requestPublicKey?.type === 'public'
-    ? requestPublicKey : createPublicKey(requestPublicKey);
-  if (publicKey.type !== 'public' || publicKey.asymmetricKeyType !== 'ed25519') {
-    throw new TypeError('DII lifecycle request public key must be Ed25519.');
+  const publicKey = requestPublicKey;
+  if (!publicKey || publicKey.type !== 'public' ||
+      publicKey.algorithm?.name !== 'Ed25519' ||
+      !Array.isArray(publicKey.usages) || !publicKey.usages.includes('verify')) {
+    throw new TypeError('DII lifecycle request public key must be an Ed25519 verification CryptoKey.');
   }
   if (!lifecycleRepository || typeof lifecycleRepository.applyDiiLifecycleEvent !== 'function' ||
       typeof lifecycleRepository.healthCheck !== 'function') {
@@ -146,8 +147,8 @@ export function createDiiLifecycleIngress({
         validateRequestTarget,
         resolveTrustedKey,
         verifySignature: async ({ key, signature, signingString, algorithm }) =>
-          algorithm === 'ed25519' && cryptoVerify(
-            null, Buffer.from(signingString, 'utf8'), key, Buffer.from(signature),
+          algorithm === 'ed25519' && webcrypto.subtle.verify(
+            'Ed25519', key, signature, new TextEncoder().encode(signingString),
           ),
         now: () => now,
         clockSkew: { forward: futureSkewSeconds * 1000, delay: maxSignatureAgeSeconds * 1000 },
