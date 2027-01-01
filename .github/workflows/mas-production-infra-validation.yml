@@ -1,0 +1,27 @@
+name: MAS production Lambda infrastructure validation
+
+on:
+  pull_request:
+    paths:
+      - "infra/mas-production-lambda.yaml"
+      - ".github/workflows/mas-production-infra-validation.yml"
+  push:
+    branches: ["main"]
+    paths:
+      - "infra/mas-production-lambda.yaml"
+      - ".github/workflows/mas-production-infra-validation.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  validate-template:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Install cfn-lint
+        run: python -m pip install --disable-pip-version-check cfn-lint
+      - name: Validate CloudFormation template
+        run: cfn-lint --strict infra/mas-production-lambda.yaml
