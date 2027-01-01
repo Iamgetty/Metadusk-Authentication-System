@@ -1,4 +1,4 @@
-import { createHmac, createPublicKey, X509Certificate } from 'node:crypto';
+import { createHmac, createPublicKey, webcrypto, X509Certificate } from 'node:crypto';
 import { createSecureContext } from 'node:tls';
 import { isIP } from 'node:net';
 import {
@@ -331,11 +331,19 @@ export async function createMasAuthenticationLambdaDependencies({ env = process.
     const lifecycleRequestReplayLedger = new DynamoDbDiiLifecycleRequestReplayLedger({
       documentClient, tableName: TABLE_NAME,
     });
+    const lifecyclePublicKeyNode = createPublicKey(lifecyclePublicKeyPem);
+    const lifecyclePublicKey = await webcrypto.subtle.importKey(
+      'spki',
+      lifecyclePublicKeyNode.export({ format: 'der', type: 'spki' }),
+      { name: 'Ed25519' },
+      true,
+      ['verify'],
+    );
     diiLifecycleIngress = createDiiLifecycleIngress({
       expectedAuthority: config.diiLifecycle.authority,
       expectedKeyId: config.diiLifecycle.keyId,
       expectedPeerFingerprintSha256: config.diiLifecycle.peerFingerprint,
-      requestPublicKey: createPublicKey(lifecyclePublicKeyPem),
+      requestPublicKey: lifecyclePublicKey,
       lifecycleRepository,
       replayLedger: lifecycleRequestReplayLedger,
     });
