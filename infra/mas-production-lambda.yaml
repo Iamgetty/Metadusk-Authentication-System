@@ -8,7 +8,7 @@ Parameters:
   ImageUri:
     Type: String
     Description: Immutable ECR image URI including sha256 digest.
-    AllowedPattern: '^661406600284\.dkr\.ecr\.eu-north-1\.on\.aws/[a-z0-9][a-z0-9._/-]*@sha256:[a-f0-9]{64}$'
+    AllowedPattern: '^661406600284\.dkr\.ecr\.eu-north-1\.amazonaws\.com/[a-z0-9][a-z0-9._/-]*@sha256:[a-f0-9]{64}$'
   SubnetIds:
     Type: List<AWS::EC2::Subnet::Id>
     Description: Existing private MAS subnets in the MAS VPC.
