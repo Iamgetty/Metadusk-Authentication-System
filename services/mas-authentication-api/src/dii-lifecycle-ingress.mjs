@@ -154,6 +154,7 @@ export function createDiiLifecycleIngress({
         clockSkew: { forward: futureSkewSeconds * 1000, delay: maxSignatureAgeSeconds * 1000 },
         validateFreshness,
         expectedKeyId,
+        requireCorrelationNonce: true,
       });
     } catch (error) {
       fail('DII lifecycle request authentication failed.', 401, error?.code ?? 'MAS_DII_REQUEST_UNAUTHENTICATED');
