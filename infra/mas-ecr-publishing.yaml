@@ -1,0 +1,115 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >-
+  MAS production ECR image repository and GitHub Actions OIDC publisher role.
+  This stack does not create or deploy the MAS Lambda function.
+Parameters:
+  GitHubRepository:
+    Type: String
+    Default: Iamgetty/Metadusk-Authentication-System
+    AllowedPattern: '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$'
+  GitHubBranch:
+    Type: String
+    Default: main
+    AllowedPattern: '^[A-Za-z0-9._/-]+$'
+  GitHubOidcProviderArn:
+    Type: String
+    Default: arn:aws:iam::661406600284:oidc-provider/token.actions.githubusercontent.com
+    AllowedPattern: '^arn:aws:iam::661406600284:oidc-provider/token\.actions\.githubusercontent\.com$'
+Resources:
+  MasAuthenticationRepository:
+    Type: AWS::ECR::Repository
+    Properties:
+      RepositoryName: metadusk/mas-authentication
+      ImageTagMutability: IMMUTABLE
+      ImageScanningConfiguration:
+        ScanOnPush: true
+      EncryptionConfiguration:
+        EncryptionType: AES256
+      ImageLifecyclePolicy:
+        LifecyclePolicyText: |
+          {
+            "rules": [
+              {
+                "rulePriority": 1,
+                "description": "Retain the latest 30 release images",
+                "selection": {
+                  "tagStatus": "tagged",
+                  "tagPrefixList": ["sha-"],
+                  "countType": "imageCountMoreThan",
+                  "countNumber": 30
+                },
+                "action": {"type": "expire"}
+              },
+              {
+                "rulePriority": 2,
+                "description": "Expire untagged build artifacts after 7 days",
+                "selection": {
+                  "tagStatus": "untagged",
+                  "countType": "sinceImagePushed",
+                  "countUnit": "days",
+                  "countNumber": 7
+                },
+                "action": {"type": "expire"}
+              }
+            ]
+          }
+      Tags:
+        - Key: Project
+          Value: Metadusk MAS
+        - Key: Environment
+          Value: production
+        - Key: Workload
+          Value: MAS
+
+  MasGitHubEcrPublisherRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: MetaduskMASGitHubActionsECRPublisherRole
+      Description: GitHub Actions may publish immutable MAS authentication images only.
+      MaxSessionDuration: 3600
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: !Ref GitHubOidcProviderArn
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+              StringLike:
+                token.actions.githubusercontent.com:sub: !Sub 'repo:${GitHubRepository}:ref:refs/heads/${GitHubBranch}'
+      Policies:
+        - PolicyName: PublishMASAuthenticationImageOnly
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Sid: EcrAuthorization
+                Effect: Allow
+                Action: ecr:GetAuthorizationToken
+                Resource: '*'
+              - Sid: PublishOnlyMASRepository
+                Effect: Allow
+                Action:
+                  - ecr:BatchCheckLayerAvailability
+                  - ecr:InitiateLayerUpload
+                  - ecr:UploadLayerPart
+                  - ecr:CompleteLayerUpload
+                  - ecr:PutImage
+                  - ecr:BatchGetImage
+                Resource: !GetAtt MasAuthenticationRepository.Arn
+      Tags:
+        - Key: Project
+          Value: Metadusk MAS
+        - Key: Environment
+          Value: production
+        - Key: Workload
+          Value: MAS
+
+Outputs:
+  RepositoryUri:
+    Description: Immutable MAS authentication image repository.
+    Value: !GetAtt MasAuthenticationRepository.RepositoryUri
+  PublisherRoleArn:
+    Description: Configure this exact role ARN in the MAS publishing workflow.
+    Value: !GetAtt MasGitHubEcrPublisherRole.Arn
