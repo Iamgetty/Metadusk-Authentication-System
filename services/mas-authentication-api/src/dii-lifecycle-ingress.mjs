@@ -80,10 +80,13 @@ export function createDiiLifecycleIngress({
       fail('DII lifecycle request bytes are required.', 400, 'MAS_DII_REQUEST_INVALID');
     }
     let event;
-    try { event = validateLifecycleEvent(rawEvent); }
-    catch { fail('DII lifecycle event shape is invalid.', 400, 'MAS_DII_EVENT_INVALID'); }
-    if (event.identityId !== event.principalRef) {
-      fail('DII lifecycle principal binding is invalid.', 400, 'MAS_DII_EVENT_INVALID');
+    let bodyEvent;
+    try {
+      event = validateLifecycleEvent(rawEvent);
+      bodyEvent = validateLifecycleEvent(JSON.parse(Buffer.from(rawBody).toString('utf8')));
+    } catch { fail('DII lifecycle event shape is invalid.', 400, 'MAS_DII_EVENT_INVALID'); }
+    if (event.identityId !== event.principalRef || digestEvent(event) !== digestEvent(bodyEvent)) {
+      fail('DII lifecycle event does not match the signed request body.', 400, 'MAS_DII_EVENT_INVALID');
     }
 
     const now = clock();
