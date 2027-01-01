@@ -52,7 +52,7 @@ jobs:
 
   publish:
     name: Publish immutable image to MAS ECR
-    if: github.event_name != 'pull_request'
+    if: github.event_name != 'pull_request' && vars.MAS_ECR_PUBLISH_ENABLED == 'true'
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 25
