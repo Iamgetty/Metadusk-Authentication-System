@@ -33,6 +33,7 @@ Parameters:
   ParameterStoreKmsKeyArn:
     Type: String
     Description: Customer-managed KMS key encrypting MAS production SecureString parameters.
+    Default: arn:aws:kms:eu-north-1:661406600284:key/ca1f7c37-8857-4328-be2f-0b473c1b13d4
     AllowedPattern: '^arn:aws:kms:eu-north-1:661406600284:key/[A-Za-z0-9-]+$'
   ClientCertificateParameter:
     Type: String
@@ -48,6 +49,7 @@ Parameters:
     AllowedPattern: '^/metadusk/mas/production/[A-Za-z0-9._/-]+$'
   ResponsePublicKeyParameter:
     Type: String
+    Default: /metadusk/mas/production/dii-authorization/response-public-key-pem
     AllowedPattern: '^/metadusk/mas/production/[A-Za-z0-9._/-]+$'
   DummyClientVerifierParameter:
     Type: String
