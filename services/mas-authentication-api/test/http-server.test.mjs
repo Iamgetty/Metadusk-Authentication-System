@@ -226,3 +226,32 @@ test('requires a complete DII lifecycle ingress provider when the feature is ena
   const f = fixture({ diiLifecycleIngress: { async handle() { return {}; } } });
   assert.throws(() => createMasAuthenticationHttpServer(f), /fully authenticated DII lifecycle ingress provider/);
 });
+
+
+test('maps DII ingress authentication, replay and dependency failures to generic HTTP statuses', async () => {
+  for (const [status, expected, error] of [
+    [401, { error: 'dii_lifecycle_unauthorized' }, 'unauthorized'],
+    [409, { error: 'dii_lifecycle_replayed' }, 'replayed'],
+    [503, { error: 'dii_lifecycle_unavailable' }, 'unavailable'],
+  ]) {
+    const f = fixture({
+      diiLifecycleIngress: {
+        async healthCheck() { return true; },
+        async handle() {
+          const failure = new Error('private verifier detail');
+          failure.status = status;
+          throw failure;
+        },
+      },
+    });
+    await withServer(f, async base => {
+      const response = await fetch(base + '/v1/internal/dii/identity-lifecycle', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ eventId: 'dii_evt_0123456789abcdef01234567' }),
+      });
+      assert.equal(response.status, status);
+      assert.deepEqual(await response.json(), expected);
+    });
+  }
+});

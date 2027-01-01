@@ -143,7 +143,7 @@ test('Lambda edge adapter preserves signed DII headers and the pinned mTLS peer 
       signature: 'dii-mas-v1=:AQIDBA==:',
       'signature-input': 'dii-mas-v1=("@method" "@authority" "@path" "content-type" "content-digest" "x-mas-dii-correlation-id");created=1800000000;expires=1800000030;keyid="test-dii-key-v1";alg="ed25519"',
       'content-digest': 'sha-256=:AQIDBA==:',
-      'x-mas-dii-correlation-id': 'correlation-test-123456',
+      'x-mas-dii-correlation-id': '123e4567-e89b-12d3-a456-426614174000',
       'x-request-id': 'edge-request-123',
     },
     body: Buffer.from(rawBody).toString('base64'),
@@ -154,6 +154,7 @@ test('Lambda edge adapter preserves signed DII headers and the pinned mTLS peer 
   assert.deepEqual(JSON.parse(response.body), { acknowledged: true, eventId, outcome: 'applied' });
   assert.deepEqual(received.peerIdentity, peerIdentity);
   assert.equal(received.request.headers.host, 'metadusk-mas-api-edge.metadusk.workers.dev');
+  assert.equal(received.request.url, 'https://metadusk-mas-api-edge.metadusk.workers.dev/v1/internal/dii/identity-lifecycle');
   assert.equal(received.request.headers.signature, 'dii-mas-v1=:AQIDBA==:');
   assert.equal(received.request.headers['signature-input'].startsWith('dii-mas-v1='), true);
   assert.equal(Buffer.from(received.rawBody).toString('utf8'), rawBody);
@@ -171,7 +172,7 @@ test('Lambda edge adapter rejects internal lifecycle events without the exact DI
       signature: 'dii-mas-v1=:AQIDBA==:',
       'signature-input': 'dii-mas-v1=("@method");created=1800000000;expires=1800000030;keyid="test-dii-key-v1";alg="ed25519"',
       'content-digest': 'sha-256=:AQIDBA==:',
-      'x-mas-dii-correlation-id': 'correlation-test-123456',
+      'x-mas-dii-correlation-id': '123e4567-e89b-12d3-a456-426614174000',
     },
     body: '{}',
     isBase64Encoded: false,

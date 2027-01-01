@@ -1,4 +1,4 @@
-import { createHmac, createPublicKey, X509Certificate } from 'node:crypto';
+import { createHmac, createPublicKey, webcrypto, X509Certificate } from 'node:crypto';
 import { createSecureContext } from 'node:tls';
 import { isIP } from 'node:net';
 import {
@@ -11,6 +11,9 @@ import {
 } from '@metadusk/mas-http-message-signatures';
 import { DynamoDbAuditOutbox } from '@metadusk/mas-authentication/dynamodb-audit-outbox';
 import { DynamoDbDiiResponseReplayLedger } from '@metadusk/mas-authentication/dynamodb-dii-response-replay-ledger';
+import { DynamoDbDiiLifecycleRepository } from '@metadusk/mas-authentication/dynamodb-dii-lifecycle-repository';
+import { DynamoDbDiiLifecycleRequestReplayLedger } from '@metadusk/mas-authentication/dynamodb-dii-lifecycle-request-replay-ledger';
+import { createDiiLifecycleIngress } from './dii-lifecycle-ingress.mjs';
 import { DynamoDbMasAbuseGuard } from '@metadusk/mas-authentication/dynamodb-mas-abuse-guard';
 import { DynamoDbSessionEpochRepository } from '@metadusk/mas-authentication/dynamodb-session-epoch-repository';
 import { DiiMasIdentityRegistrar } from '@metadusk/mas-authentication/dii-mas-identity-registrar';
@@ -136,6 +139,43 @@ export function validateMasProductionEnvironment(env = process.env) {
     .replaceAll(':', '').toUpperCase();
   if (!/^[A-F0-9]{64}$/.test(serverFingerprint)) throw new TypeError('MAS_DII_SERVER_CERT_SHA256 must be a SHA-256 fingerprint.');
 
+  const lifecycleRaw = [
+    env.MAS_DII_LIFECYCLE_REQUEST_KEY_ID,
+    env.MAS_DII_LIFECYCLE_CLIENT_CERT_SHA256,
+    env.MAS_DII_LIFECYCLE_AUTHORITY,
+  ];
+  const lifecyclePresent = lifecycleRaw.map(value => typeof value === 'string' && value.length > 0);
+  if (lifecyclePresent.some(Boolean) && !lifecyclePresent.every(Boolean)) {
+    throw new TypeError('DII lifecycle ingress trust configuration must be supplied as a complete set.');
+  }
+  let diiLifecycle = null;
+  if (lifecyclePresent.every(Boolean)) {
+    const publicKeyParameter = parameterName(
+      env.MAS_DII_LIFECYCLE_REQUEST_PUBLIC_KEY_PARAMETER,
+      'MAS_DII_LIFECYCLE_REQUEST_PUBLIC_KEY_PARAMETER',
+    );
+    const keyId = required(env.MAS_DII_LIFECYCLE_REQUEST_KEY_ID, 'MAS_DII_LIFECYCLE_REQUEST_KEY_ID', 128);
+    if (!/^[A-Za-z0-9._-]{1,128}$/.test(keyId)) throw new TypeError('DII lifecycle request key ID is invalid.');
+    const peerFingerprint = required(
+      env.MAS_DII_LIFECYCLE_CLIENT_CERT_SHA256,
+      'MAS_DII_LIFECYCLE_CLIENT_CERT_SHA256',
+      95,
+    ).replaceAll(':', '').toUpperCase();
+    if (!/^[A-F0-9]{64}$/.test(peerFingerprint)) {
+      throw new TypeError('MAS_DII_LIFECYCLE_CLIENT_CERT_SHA256 must be a SHA-256 fingerprint.');
+    }
+    const authority = required(env.MAS_DII_LIFECYCLE_AUTHORITY, 'MAS_DII_LIFECYCLE_AUTHORITY', 255);
+    let authorityUrl;
+    try { authorityUrl = new URL('https://' + authority); }
+    catch { throw new TypeError('MAS_DII_LIFECYCLE_AUTHORITY must be a DNS authority.'); }
+    if (authorityUrl.host.toLowerCase() !== authority.toLowerCase() ||
+        authorityUrl.pathname !== '/' || authorityUrl.search || authorityUrl.hash ||
+        authorityUrl.username || authorityUrl.password || authorityUrl.port) {
+      throw new TypeError('MAS_DII_LIFECYCLE_AUTHORITY must be a hostname without a port or path.');
+    }
+    diiLifecycle = Object.freeze({ publicKeyParameter, keyId, peerFingerprint, authority });
+  }
+
   const accessTokenKeyId = required(env.MAS_ACCESS_TOKEN_SIGNING_KEY_ID, 'MAS_ACCESS_TOKEN_SIGNING_KEY_ID', 128);
   if (!/^[A-Za-z0-9._-]{1,128}$/.test(accessTokenKeyId)) throw new TypeError('MAS access-token key ID is invalid.');
 
@@ -152,6 +192,7 @@ export function validateMasProductionEnvironment(env = process.env) {
     }),
     parameterNames,
     serverFingerprint,
+    diiLifecycle,
     issuer,
     accessTokenKeyArn,
     accessTokenKeyId,
@@ -281,6 +322,32 @@ export async function createMasAuthenticationLambdaDependencies({ env = process.
 
   const documentClient = createMasDynamoDbDocumentClient({ region: REGION });
   const replayLedger = new DynamoDbDiiResponseReplayLedger({ documentClient, tableName: TABLE_NAME });
+  let diiLifecycleIngress;
+  if (config.diiLifecycle) {
+    const lifecyclePublicKeyPem = await parameter(config.diiLifecycle.publicKeyParameter, false);
+    const lifecycleRepository = new DynamoDbDiiLifecycleRepository({
+      documentClient, tableName: TABLE_NAME,
+    });
+    const lifecycleRequestReplayLedger = new DynamoDbDiiLifecycleRequestReplayLedger({
+      documentClient, tableName: TABLE_NAME,
+    });
+    const lifecyclePublicKeyNode = createPublicKey(lifecyclePublicKeyPem);
+    const lifecyclePublicKey = await webcrypto.subtle.importKey(
+      'spki',
+      lifecyclePublicKeyNode.export({ format: 'der', type: 'spki' }),
+      { name: 'Ed25519' },
+      true,
+      ['verify'],
+    );
+    diiLifecycleIngress = createDiiLifecycleIngress({
+      expectedAuthority: config.diiLifecycle.authority,
+      expectedKeyId: config.diiLifecycle.keyId,
+      expectedPeerFingerprintSha256: config.diiLifecycle.peerFingerprint,
+      requestPublicKey: lifecyclePublicKey,
+      lifecycleRepository,
+      replayLedger: lifecycleRequestReplayLedger,
+    });
+  }
   const diiKmsClient = createMasDiiKmsSdkClient({ region: REGION, client: kmsClient });
   const requestSigner = await createMasDiiKmsRequestSigner({
     env,
@@ -407,6 +474,7 @@ export async function createMasAuthenticationLambdaDependencies({ env = process.
         authorizationDecisionProvider.healthCheck(),
         signedRegistrationTransport ? signedRegistrationTransport.healthCheck() : Promise.resolve(true),
         runtime.passwordCredentialRepository?.healthCheck?.() ?? Promise.resolve(false),
+        diiLifecycleIngress ? diiLifecycleIngress.healthCheck() : Promise.resolve(true),
       ]);
       return results.every(value => value === true);
     } catch { return false; }
@@ -428,5 +496,6 @@ export async function createMasAuthenticationLambdaDependencies({ env = process.
     application,
     publicKeyProvider: accessTokenKeyProvider,
     requestContextProvider: runtime.requestContextProvider,
+    ...(diiLifecycleIngress ? { diiLifecycleIngress } : {}),
   });
 }

@@ -51,6 +51,22 @@ Parameters:
     Type: String
     Default: /metadusk/mas/production/dii-authorization/response-public-key-pem
     AllowedPattern: '^/metadusk/mas/production/[A-Za-z0-9._/-]+$'
+  DiiLifecycleRequestPublicKeyParameter:
+    Type: String
+    Default: /metadusk/mas/production/dii-lifecycle/request-public-key-pem
+    AllowedPattern: '^/metadusk/mas/production/[A-Za-z0-9._/-]+$'
+  DiiLifecycleRequestKeyId:
+    Type: String
+    Default: ''
+    AllowedPattern: '^$|^[A-Za-z0-9._-]{1,128}$'
+  DiiLifecycleClientCertificateSha256:
+    Type: String
+    Default: ''
+    AllowedPattern: '^$|^[A-Fa-f0-9:]{64,95}$'
+  DiiLifecycleAuthority:
+    Type: String
+    Default: ''
+    AllowedPattern: '^$|^[A-Za-z0-9.-]{1,255}$'
   DummyClientVerifierParameter:
     Type: String
     AllowedPattern: '^/metadusk/mas/production/[A-Za-z0-9._/-]+$'
@@ -197,6 +213,7 @@ Resources:
                   - !Join ['', ['arn:aws:ssm:eu-north-1:661406600284:parameter', !Ref ServerCaParameter]]
                   - !Join ['', ['arn:aws:ssm:eu-north-1:661406600284:parameter', !Ref ServerCertificateParameter]]
                   - !Join ['', ['arn:aws:ssm:eu-north-1:661406600284:parameter', !Ref ResponsePublicKeyParameter]]
+                  - !Join ['', ['arn:aws:ssm:eu-north-1:661406600284:parameter', !Ref DiiLifecycleRequestPublicKeyParameter]]
                   - !Join ['', ['arn:aws:ssm:eu-north-1:661406600284:parameter', !Ref DummyClientVerifierParameter]]
                   - !Join ['', ['arn:aws:ssm:eu-north-1:661406600284:parameter', !Ref IdentityBindingKeyParameterPrefix, '/*']]
               - Sid: DecryptProductionSecureParameters
@@ -251,6 +268,10 @@ Resources:
           MAS_DII_SERVER_CA_PARAMETER: !Ref ServerCaParameter
           MAS_DII_SERVER_CERT_PARAMETER: !Ref ServerCertificateParameter
           MAS_DII_RESPONSE_PUBLIC_KEY_PARAMETER: !Ref ResponsePublicKeyParameter
+          MAS_DII_LIFECYCLE_REQUEST_PUBLIC_KEY_PARAMETER: !Ref DiiLifecycleRequestPublicKeyParameter
+          MAS_DII_LIFECYCLE_REQUEST_KEY_ID: !Ref DiiLifecycleRequestKeyId
+          MAS_DII_LIFECYCLE_CLIENT_CERT_SHA256: !Ref DiiLifecycleClientCertificateSha256
+          MAS_DII_LIFECYCLE_AUTHORITY: !Ref DiiLifecycleAuthority
           MAS_CLIENT_AUTH_DUMMY_VERIFIER_PARAMETER: !Ref DummyClientVerifierParameter
           MAS_DII_SERVER_CERT_SHA256: !Ref ServerCertificateSha256
           MAS_ACCESS_TOKEN_CLOCK_SKEW_SECONDS: !Ref ClockSkewSeconds

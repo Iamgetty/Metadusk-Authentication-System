@@ -228,7 +228,14 @@ async function verifyMessage({ message, rawBody, request, role, tenantContext, p
     fail('RFC 9421 signature verification failed.', 'MAS_DII_SIGNATURE_INVALID');
   }
   if (verified !== true) fail('RFC 9421 signature verification failed.', 'MAS_DII_SIGNATURE_INVALID');
-  return Object.freeze({ verified: true, algorithm: HTTP_SIGNATURE_ALGORITHM, keyId: parsedValue.keyid, correlationId: correlation });
+  return Object.freeze({
+    verified: true,
+    algorithm: HTTP_SIGNATURE_ALGORITHM,
+    keyId: parsedValue.keyid,
+    correlationId: correlation,
+    created: parsedValue.created,
+    expires: parsedValue.expires,
+  });
 }
 
 export async function signMasRequest({ request, rawBody, keyId, signer, created, expiresAfter }) {

@@ -64,6 +64,8 @@ test('MAS request signature verifies with injected DII trust providers', async (
   assert.equal(result.verified, true);
   assert.equal(result.algorithm, 'ed25519');
   assert.equal(result.correlationId, 'corr-test-0001');
+  assert.equal(result.created, nowSeconds);
+  assert.equal(result.expires, nowSeconds + 120);
 });
 
 test('body tampering fails before message acceptance', async () => {
